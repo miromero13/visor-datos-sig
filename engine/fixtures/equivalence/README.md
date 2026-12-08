@@ -1,0 +1,34 @@
+# Casos de equivalencia (V38)
+
+Los genera `alerta-core/tests/equivalence.rs` (`ALERTA_UPDATE_FIXTURES=1 cargo test -p
+alerta-core --test equivalence`) y la misma prueba falla si lo generado difiere de lo
+versionado. Cada enlace (.NET, WASM, Android) debe cargar el `.graph` con su lector y
+reproducir **exactamente** cada `expected`. Son grafos sintéticos de prueba, no datos
+reales.
+
+## `<nombre>.json`
+
+```jsonc
+{
+  "schema": 1,
+  "format_version": 1,          // FORMAT_VERSION del archivo de grafo
+  "graph": "<nombre>.graph",    // archivo de grafo v1 (alerta-core/FORMAT.md)
+  "graph_bytes": 644,
+  "queries": [ /* ver abajo */ ]
+}
+```
+
+Campos comunes de las consultas: `id`, `kind`, `t` (segundos Unix) y `restrictions`
+(`[{ "segment_id", "kind": "Bloqueo" | "Penalizacion", "factor_permille"?, "desde", "hasta" }]`).
+Las coordenadas son `{ "lat_e7", "lon_e7" }`.
+
+| `kind` | Entrada | `expected` |
+|---|---|---|
+| `route_nodes` | `algorithm` (`dijkstra` \| `astar`), `from_osm`, `to_osm` | `{ "status": "ok", "nodes_osm", "segments", "start", "end", "cost_ms", "length_cm" }` o `{ "status": "SinRuta" }` |
+| `route_points` | `algorithm`, `from`, `to`, `max_snap_cm` | igual; `start`/`end` = `{ "segment_id", "length_cm", "cost_ms" }` de los tramos de acceso (`null` si no hay). Si origen y destino van directo por el mismo tramo, `nodes_osm` es `[]` y solo hay `start`. |
+| `snap` | `point`, `max_distance_cm` | `{ "status": "ok", "segment_id", "edge_from_osm", "edge_to_osm", "offset_cm", "distance_cm", "snapped" }` o `{ "status": "FueraDeRed", "nearest_cm" }` |
+| `accessibility` | `resolution` (9), `origins_osm`, `origin_points`?, `max_snap_cm`? | `[{ "cell": "<índice H3 en hex>", "min_cost_ms": n \| null }]` ordenado por celda |
+| `dbscan` | `points`, `eps_m`, `min_points` | etiqueta por punto (`n` o `null` = ruido) |
+
+`segments` lista en orden el `IdTramo` del acceso inicial (si hay), de cada arista
+completa y del acceso final (si hay).

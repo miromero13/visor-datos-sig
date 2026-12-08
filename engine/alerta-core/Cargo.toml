@@ -1,0 +1,29 @@
+[package]
+name = "alerta-core"
+description = "Motor geoespacial de Alerta Cruceña: grafo vial CSR, ruteo con restricciones, ajuste a la red, accesibilidad H3, Gi* y DBSCAN."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+bench = false
+
+[lints]
+workspace = true
+
+[dependencies]
+h3o = { version = "0.11.1", default-features = false }
+libm = "0.2.16"
+rstar = "0.14.0"
+
+[dev-dependencies]
+criterion = "0.8.2"
+proj4rs = "0.3.1"
+proptest = "1.12.0"
+serde_json = "1.0.157"
+
+[[bench]]
+name = "routing"
+harness = false

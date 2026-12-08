@@ -1,0 +1,506 @@
+{
+  "format_version": 1,
+  "graph": "dos_caminos.graph",
+  "graph_bytes": 316,
+  "queries": [
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 25439,
+        "end": null,
+        "length_cm": 21199,
+        "nodes_osm": [
+          50,
+          51
+        ],
+        "segments": [
+          60
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 50,
+      "id": "libre-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 1500,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 36772,
+        "end": null,
+        "length_cm": 30642,
+        "nodes_osm": [
+          50,
+          52,
+          51
+        ],
+        "segments": [
+          61,
+          62
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 50,
+      "id": "bloqueo-vigente-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [
+        {
+          "desde": 1000,
+          "hasta": 2000,
+          "kind": "Bloqueo",
+          "segment_id": 60
+        }
+      ],
+      "t": 1000,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 25439,
+        "end": null,
+        "length_cm": 21199,
+        "nodes_osm": [
+          50,
+          51
+        ],
+        "segments": [
+          60
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 50,
+      "id": "bloqueo-vencido-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [
+        {
+          "desde": 1000,
+          "hasta": 2000,
+          "kind": "Bloqueo",
+          "segment_id": 60
+        }
+      ],
+      "t": 2000,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 25439,
+        "end": null,
+        "length_cm": 21199,
+        "nodes_osm": [
+          50,
+          51
+        ],
+        "segments": [
+          60
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 50,
+      "id": "bloqueo-futuro-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [
+        {
+          "desde": 1000,
+          "hasta": 2000,
+          "kind": "Bloqueo",
+          "segment_id": 60
+        }
+      ],
+      "t": 999,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 30527,
+        "end": null,
+        "length_cm": 21199,
+        "nodes_osm": [
+          50,
+          51
+        ],
+        "segments": [
+          60
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 50,
+      "id": "penalizacion-leve-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [
+        {
+          "desde": 1000,
+          "factor_permille": 1200,
+          "hasta": 2000,
+          "kind": "Penalizacion",
+          "segment_id": 60
+        }
+      ],
+      "t": 1500,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 36772,
+        "end": null,
+        "length_cm": 30642,
+        "nodes_osm": [
+          50,
+          52,
+          51
+        ],
+        "segments": [
+          61,
+          62
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 50,
+      "id": "penalizacion-fuerte-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [
+        {
+          "desde": 1000,
+          "factor_permille": 3000,
+          "hasta": 2000,
+          "kind": "Penalizacion",
+          "segment_id": 60
+        }
+      ],
+      "t": 1500,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 25439000,
+        "end": null,
+        "length_cm": 21199,
+        "nodes_osm": [
+          50,
+          51
+        ],
+        "segments": [
+          60
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 50,
+      "id": "penalizacion-total-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [
+        {
+          "desde": 0,
+          "factor_permille": 1000000,
+          "hasta": 9999,
+          "kind": "Penalizacion",
+          "segment_id": 60
+        },
+        {
+          "desde": 0,
+          "factor_permille": 1000000,
+          "hasta": 9999,
+          "kind": "Penalizacion",
+          "segment_id": 61
+        },
+        {
+          "desde": 0,
+          "factor_permille": 1000000,
+          "hasta": 9999,
+          "kind": "Penalizacion",
+          "segment_id": 62
+        }
+      ],
+      "t": 1500,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "status": "SinRuta"
+      },
+      "from_osm": 50,
+      "id": "sin-ruta-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [
+        {
+          "desde": 1000,
+          "hasta": 2000,
+          "kind": "Bloqueo",
+          "segment_id": 60
+        },
+        {
+          "desde": 1000,
+          "hasta": 2000,
+          "kind": "Bloqueo",
+          "segment_id": 62
+        }
+      ],
+      "t": 1500,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 25439,
+        "end": null,
+        "length_cm": 21199,
+        "nodes_osm": [
+          50,
+          51
+        ],
+        "segments": [
+          60
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 50,
+      "id": "libre-astar",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 1500,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 36772,
+        "end": null,
+        "length_cm": 30642,
+        "nodes_osm": [
+          50,
+          52,
+          51
+        ],
+        "segments": [
+          61,
+          62
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 50,
+      "id": "bloqueo-vigente-astar",
+      "kind": "route_nodes",
+      "restrictions": [
+        {
+          "desde": 1000,
+          "hasta": 2000,
+          "kind": "Bloqueo",
+          "segment_id": 60
+        }
+      ],
+      "t": 1000,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 25439,
+        "end": null,
+        "length_cm": 21199,
+        "nodes_osm": [
+          50,
+          51
+        ],
+        "segments": [
+          60
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 50,
+      "id": "bloqueo-vencido-astar",
+      "kind": "route_nodes",
+      "restrictions": [
+        {
+          "desde": 1000,
+          "hasta": 2000,
+          "kind": "Bloqueo",
+          "segment_id": 60
+        }
+      ],
+      "t": 2000,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 25439,
+        "end": null,
+        "length_cm": 21199,
+        "nodes_osm": [
+          50,
+          51
+        ],
+        "segments": [
+          60
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 50,
+      "id": "bloqueo-futuro-astar",
+      "kind": "route_nodes",
+      "restrictions": [
+        {
+          "desde": 1000,
+          "hasta": 2000,
+          "kind": "Bloqueo",
+          "segment_id": 60
+        }
+      ],
+      "t": 999,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 30527,
+        "end": null,
+        "length_cm": 21199,
+        "nodes_osm": [
+          50,
+          51
+        ],
+        "segments": [
+          60
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 50,
+      "id": "penalizacion-leve-astar",
+      "kind": "route_nodes",
+      "restrictions": [
+        {
+          "desde": 1000,
+          "factor_permille": 1200,
+          "hasta": 2000,
+          "kind": "Penalizacion",
+          "segment_id": 60
+        }
+      ],
+      "t": 1500,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 36772,
+        "end": null,
+        "length_cm": 30642,
+        "nodes_osm": [
+          50,
+          52,
+          51
+        ],
+        "segments": [
+          61,
+          62
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 50,
+      "id": "penalizacion-fuerte-astar",
+      "kind": "route_nodes",
+      "restrictions": [
+        {
+          "desde": 1000,
+          "factor_permille": 3000,
+          "hasta": 2000,
+          "kind": "Penalizacion",
+          "segment_id": 60
+        }
+      ],
+      "t": 1500,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 25439000,
+        "end": null,
+        "length_cm": 21199,
+        "nodes_osm": [
+          50,
+          51
+        ],
+        "segments": [
+          60
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 50,
+      "id": "penalizacion-total-astar",
+      "kind": "route_nodes",
+      "restrictions": [
+        {
+          "desde": 0,
+          "factor_permille": 1000000,
+          "hasta": 9999,
+          "kind": "Penalizacion",
+          "segment_id": 60
+        },
+        {
+          "desde": 0,
+          "factor_permille": 1000000,
+          "hasta": 9999,
+          "kind": "Penalizacion",
+          "segment_id": 61
+        },
+        {
+          "desde": 0,
+          "factor_permille": 1000000,
+          "hasta": 9999,
+          "kind": "Penalizacion",
+          "segment_id": 62
+        }
+      ],
+      "t": 1500,
+      "to_osm": 51
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "status": "SinRuta"
+      },
+      "from_osm": 50,
+      "id": "sin-ruta-astar",
+      "kind": "route_nodes",
+      "restrictions": [
+        {
+          "desde": 1000,
+          "hasta": 2000,
+          "kind": "Bloqueo",
+          "segment_id": 60
+        },
+        {
+          "desde": 1000,
+          "hasta": 2000,
+          "kind": "Bloqueo",
+          "segment_id": 62
+        }
+      ],
+      "t": 1500,
+      "to_osm": 51
+    }
+  ],
+  "schema": 1
+}

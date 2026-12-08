@@ -1,0 +1,186 @@
+{
+  "format_version": 1,
+  "graph": "topologia.graph",
+  "graph_bytes": 644,
+  "queries": [
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 25995,
+        "end": null,
+        "length_cm": 21662,
+        "nodes_osm": [
+          1,
+          2,
+          5
+        ],
+        "segments": [
+          1,
+          4
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 1,
+      "id": "cruce-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 0,
+      "to_osm": 5
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "status": "SinRuta"
+      },
+      "from_osm": 10,
+      "id": "puente-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 0,
+      "to_osm": 12
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 12719,
+        "end": null,
+        "length_cm": 10599,
+        "nodes_osm": [
+          30,
+          31
+        ],
+        "segments": [
+          40
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 30,
+      "id": "sentido-ok-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 0,
+      "to_osm": 31
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "status": "SinRuta"
+      },
+      "from_osm": 31,
+      "id": "sentido-contramano-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 0,
+      "to_osm": 30
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 25995,
+        "end": null,
+        "length_cm": 21662,
+        "nodes_osm": [
+          1,
+          2,
+          5
+        ],
+        "segments": [
+          1,
+          4
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 1,
+      "id": "cruce-astar",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 0,
+      "to_osm": 5
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "status": "SinRuta"
+      },
+      "from_osm": 10,
+      "id": "puente-astar",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 0,
+      "to_osm": 12
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 12719,
+        "end": null,
+        "length_cm": 10599,
+        "nodes_osm": [
+          30,
+          31
+        ],
+        "segments": [
+          40
+        ],
+        "start": null,
+        "status": "ok"
+      },
+      "from_osm": 30,
+      "id": "sentido-ok-astar",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 0,
+      "to_osm": 31
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "status": "SinRuta"
+      },
+      "from_osm": 31,
+      "id": "sentido-contramano-astar",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 0,
+      "to_osm": 30
+    },
+    {
+      "expected": {
+        "distance_cm": 332,
+        "edge_from_osm": 2,
+        "edge_to_osm": 3,
+        "offset_cm": 2120,
+        "segment_id": 2,
+        "snapped": {
+          "lat_e7": -177810000,
+          "lon_e7": -631788000
+        },
+        "status": "ok"
+      },
+      "id": "snap-cruce",
+      "kind": "snap",
+      "max_distance_cm": 2000,
+      "point": {
+        "lat_e7": -177809700,
+        "lon_e7": -631788000
+      }
+    },
+    {
+      "expected": {
+        "nearest_cm": 37098,
+        "status": "FueraDeRed"
+      },
+      "id": "snap-fuera",
+      "kind": "snap",
+      "max_distance_cm": 2000,
+      "point": {
+        "lat_e7": -177810000,
+        "lon_e7": -631745000
+      }
+    }
+  ],
+  "schema": 1
+}

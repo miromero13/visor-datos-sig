@@ -1,0 +1,132 @@
+name: Rust
+
+# Motor geoespacial `engine/` (Etapa 4b, PT-59/PT-60): formato, lint, pruebas
+# (unitarias, propiedades, equivalencia), benchmarks, fuzzing y compilación para
+# linux-x64, wasm32-unknown-unknown y las ABI de Android.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "engine/**"
+      - ".github/workflows/rust.yml"
+  pull_request:
+    paths:
+      - "engine/**"
+      - ".github/workflows/rust.yml"
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    working-directory: engine
+
+jobs:
+  check:
+    name: Rust · formato, clippy, pruebas y linux-x64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Pruebas (unitarias, reglas E4.2, proptest V41, equivalencia V38)
+        run: cargo test --locked
+        env:
+          PROPTEST_CASES: "2048"
+      - name: Benchmarks compilan
+        run: cargo bench --no-run --locked
+      - name: Biblioteca linux-x64 (release)
+        run: cargo build --release --locked -p alerta-core --target x86_64-unknown-linux-gnu
+
+  wasm:
+    name: Rust · wasm32-unknown-unknown
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - run: cargo build --release --locked -p alerta-core --target wasm32-unknown-unknown
+
+  android:
+    name: Rust · Android (arm64-v8a, armeabi-v7a, x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+          add-to-path: false
+      - name: Instalar cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - run: cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 build --release --locked -p alerta-core
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+
+  fuzz:
+    name: Rust · fuzzing del lector de grafo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine/fuzz
+      - name: Instalar cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Semillas desde los casos de equivalencia
+        run: |
+          mkdir -p fuzz/corpus/graph_reader
+          cp fixtures/equivalence/*.graph fuzz/corpus/graph_reader/
+      - name: Fuzzing (5 minutos)
+        run: cargo fuzz run graph_reader -- -max_total_time=300
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-artifacts
+          path: engine/fuzz/artifacts/
+
+  bench:
+    name: Rust · benchmarks (registro)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - name: criterion sobre la grilla sintética 300×300
+        shell: bash
+        run: cargo bench --locked --bench routing -- --output-format bencher | tee bench.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: criterion-${{ github.sha }}
+          path: |
+            engine/bench.txt
+            engine/target/criterion/
