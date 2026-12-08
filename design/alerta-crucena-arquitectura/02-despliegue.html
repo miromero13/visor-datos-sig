@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alerta Cruceña · Despliegue</title>
+<style>
+:root{
+  --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --bg:#0a0d11; --panel:#11161d; --raise:#18202a; --line:rgba(255,255,255,.09); --line-2:rgba(255,255,255,.16);
+  --text:#e7edf3; --muted:#a2afbc; --dim:#8794a1;
+  --accent:#5fd4e6; --accent-ink:#06222a; --accent-soft:rgba(95,212,230,.14);
+  --ok:#62d69e; --warn:#f5b04a;
+  --c-https:#9fb2c4; --c-int:#7fd6b0; --c-vol:#c9b37a; --c-ci:#bba6ff; --c-push:#f5b04a;
+  --r-panel:12px; --r-ctl:8px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid #fff;outline-offset:2px;box-shadow:0 0 0 4px rgba(95,212,230,.55);border-radius:6px}
+.skip{position:absolute;left:12px;top:-60px;z-index:100;background:var(--accent);color:var(--accent-ink);padding:8px 12px;border-radius:8px;font-weight:600}
+.skip:focus{top:12px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+kbd{font:600 11px/1 var(--mono);padding:3px 5px;border-radius:4px;border:1px solid var(--line-2);background:rgba(255,255,255,.05);color:var(--muted)}
+
+.app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100vh;min-height:720px}
+.top{display:flex;align-items:center;gap:24px;padding:14px 20px;border-bottom:1px solid var(--line)}
+.brand h1{margin:0;font-size:17px;letter-spacing:.005em}
+.brand p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+.legend{margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;font-size:12px;color:var(--muted)}
+.legend .grp{display:flex;align-items:center;gap:10px}
+.legend .item{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.legend svg{flex:none}
+.pill{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:650;border:1px solid}
+.pill.nuevo{color:var(--ok);border-color:rgba(98,214,158,.6);background:rgba(98,214,158,.1)}
+.pill.ampliado{color:var(--accent);border-color:rgba(95,212,230,.6);background:rgba(95,212,230,.1)}
+.pill.existente{color:#c3cdd7;border-color:rgba(195,205,215,.45);background:rgba(195,205,215,.06)}
+.pill.externo{color:#d9c9ff;border-color:rgba(187,166,255,.5);background:rgba(187,166,255,.08)}
+.sep{width:1px;height:22px;background:var(--line-2)}
+
+main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:16px;padding:16px;min-height:0}
+.stage{margin:0;min-height:0;border:1px solid var(--line);border-radius:var(--r-panel);background:radial-gradient(ellipse at 30% 20%,#0f141b,#0a0d11 70%);overflow:hidden;position:relative}
+.stage svg{display:block;width:100%;height:100%}
+.hint{position:absolute;left:14px;bottom:8px;margin:0;font-size:12px;color:var(--dim);pointer-events:none}
+aside{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-panel);padding:14px}
+.card h2{margin:0 0 10px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.seg button{min-height:38px;padding:0 8px;border-radius:7px;border:1px solid transparent;background:none;font-size:13px;font-weight:600;color:var(--muted)}
+.seg button:hover{background:rgba(255,255,255,.06);color:var(--text)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.mode-note{margin:10px 0 0;font-size:12.5px;color:var(--muted)}
+.empty{color:var(--muted);font-size:13px;margin:0}
+.facts{margin:0;padding-left:18px;font-size:12.5px;color:#c3cdd7}
+.facts li{margin:3px 0}
+.detail h3{margin:0;font-size:16px}
+.detail .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 10px;color:var(--muted);font-size:12px}
+.detail dl{margin:0;display:grid;gap:9px}
+.detail dt{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);font-weight:650}
+.detail dd{margin:2px 0 0;font-size:13px}
+.detail ul{margin:2px 0 0;padding-left:18px}
+.detail li{margin:1px 0}
+.detail .env{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.detail code{font:12px var(--mono);color:#d5e2ee;background:rgba(255,255,255,.06);padding:1px 5px;border-radius:4px}
+.detail .tbd{color:var(--warn)}
+.detail .close{float:right;height:30px;padding:0 10px;border-radius:var(--r-ctl);border:1px solid var(--line-2);background:rgba(255,255,255,.03);font-size:12px}
+
+/* ---------- diagram ---------- */
+.band rect{fill:rgba(255,255,255,.022);stroke:var(--line);stroke-width:1}
+.band text,#titles .bt{fill:var(--dim);font:650 11px var(--sans);letter-spacing:.09em;text-transform:uppercase}
+.node{cursor:pointer;transition:opacity .2s}
+.node .box{fill:#121821;stroke:rgba(255,255,255,.22);stroke-width:1.2}
+.node.frame .box{fill:rgba(95,212,230,.025);stroke:rgba(255,255,255,.2);stroke-dasharray:none}
+.node.frame.host .box{fill:rgba(255,255,255,.015);stroke:rgba(255,255,255,.28);stroke-width:1.5}
+.node.ext .box{fill:#14121d;stroke:rgba(187,166,255,.35)}
+.node.job .box{stroke-dasharray:6 3}
+.node.vol .box{fill:#17150f;stroke:rgba(201,179,122,.55)}
+.node.vol .cap{fill:none;stroke:rgba(201,179,122,.55);stroke-width:1.2}
+.node .ring{fill:none;stroke:none}
+.node .t{fill:var(--text);font:650 12.5px var(--sans)}
+#titles text{paint-order:stroke;stroke:#0c1015;stroke-width:5px;stroke-linejoin:round}
+#titles .t{fill:var(--text);font:650 13px var(--sans)}
+#titles .s{fill:var(--muted);font:11px var(--mono)}
+.node .s{fill:var(--muted);font:11px var(--mono)}
+.node .l{fill:#c3cdd7;font:11.5px var(--sans)}
+.node .pl rect{stroke-width:1}
+.node .pl text{font:650 10.5px var(--sans)}
+.node .pl.nuevo rect{fill:#0f2219;stroke:#62d69e}.node .pl.nuevo text{fill:#62d69e}
+.node .pl.ampliado rect{fill:#0c2328;stroke:#5fd4e6}.node .pl.ampliado text{fill:#5fd4e6}
+.node .pl.existente rect{fill:#1a1f26;stroke:#8f9cab}.node .pl.existente text{fill:#c3cdd7}
+.node.inactivo .box{fill:#0e1217;stroke-dasharray:5 4}
+.node.inactivo .t,.node.inactivo .l{fill:#9aa6b2}
+.node:hover>.box,.node.nb>.box,.node.rel>.box{stroke:rgba(255,255,255,.6)}
+.node.rel>.box{stroke:var(--warn);stroke-dasharray:4 3}
+.node.sel>.box{stroke:var(--accent);stroke-width:2.4;stroke-dasharray:none}
+.node:focus-visible{outline:none;box-shadow:none}
+.node:focus-visible>.ring{stroke:#fff;stroke-width:2}
+.dom text{fill:#c3cdd7;font:11px var(--mono)}
+.dom .h{fill:var(--dim);font:650 10.5px var(--sans);letter-spacing:.08em;text-transform:uppercase}
+.dom .new{fill:var(--ok)}
+.edge{transition:opacity .2s}
+.edge .halo{fill:none;stroke:var(--bg);stroke-width:7;stroke-linejoin:round}
+.edge .ln{fill:none;stroke-width:1.7;stroke-linejoin:round}
+.t-https .ln{stroke:var(--c-https)}
+.t-int .ln{stroke:var(--c-int);stroke-dasharray:3 3}
+.t-vol .ln{stroke:var(--c-vol);stroke-dasharray:1.5 4;stroke-linecap:round;stroke-width:2.2}
+.t-ci .ln{stroke:var(--c-ci);stroke-width:2;stroke-dasharray:10 4}
+.t-push .ln{stroke:var(--c-push);stroke-dasharray:7 4}
+.edge.hot .ln{stroke-width:3}
+.edge.hot .halo{stroke-width:9}
+.m-prod .dm-ci,.m-ci .dm-prod{opacity:.2}
+.m-prod .dm-ci:is(.sel,.nb,.hot,.rel),.m-ci .dm-prod:is(.sel,.nb,.hot,.rel){opacity:1}
+.lbl{display:none;pointer-events:none}
+.lbl.show{display:inline}
+.lbl rect{fill:#0a0d11;stroke-width:1}
+.lbl text{fill:var(--text);font:600 11px var(--sans)}
+.lbl.t-https rect{stroke:var(--c-https)}.lbl.t-int rect{stroke:var(--c-int)}.lbl.t-vol rect{stroke:var(--c-vol)}.lbl.t-ci rect{stroke:var(--c-ci)}.lbl.t-push rect{stroke:var(--c-push)}
+@media (prefers-reduced-motion:no-preference){
+  .edge.hot .ln{animation:march 1.1s linear infinite}
+  @keyframes march{to{stroke-dashoffset:-24}}
+}
+@media (prefers-reduced-motion:reduce){.node,.edge{transition:none}}
+@media (max-width:1100px){
+  .app{height:auto;min-height:0}
+  .top{flex-wrap:wrap}
+  .legend{margin-left:0}
+  main{grid-template-columns:1fr}
+  .stage svg{height:auto}
+  aside{overflow:visible}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#enfasis">Saltar a los controles</a>
+<div class="app">
+<header class="top">
+  <div class="brand">
+    <h1>Alerta Cruceña · Despliegue</h1>
+    <p>Coolify con dos recursos de Compose, dispositivos, servicios externos, pipeline CI/CD y operación.</p>
+  </div>
+  <div class="legend" aria-label="Leyenda">
+    <div class="grp" aria-label="Estado">
+      <span class="pill nuevo">Nuevo</span>
+      <span class="pill ampliado">Ampliado</span>
+      <span class="pill existente">Existente</span>
+    </div>
+    <span class="sep" aria-hidden="true"></span>
+    <div class="grp" aria-label="Tipos de conexión">
+      <span class="item"><svg width="30" height="10" aria-hidden="true"><line x1="1" y1="5" x2="29" y2="5" stroke="#9fb2c4" stroke-width="2"/></svg>HTTPS</span>
+      <span class="item"><svg width="30" height="10" aria-hidden="true"><line x1="1" y1="5" x2="29" y2="5" stroke="#7fd6b0" stroke-width="2" stroke-dasharray="3 3"/></svg>Red interna</span>
+      <span class="item"><svg width="30" height="10" aria-hidden="true"><line x1="2" y1="5" x2="29" y2="5" stroke="#c9b37a" stroke-width="2.4" stroke-dasharray="1.5 4" stroke-linecap="round"/></svg>Volumen</span>
+      <span class="item"><svg width="30" height="10" aria-hidden="true"><line x1="1" y1="5" x2="29" y2="5" stroke="#bba6ff" stroke-width="2" stroke-dasharray="10 4"/></svg>CI/CD</span>
+      <span class="item"><svg width="30" height="10" aria-hidden="true"><line x1="1" y1="5" x2="29" y2="5" stroke="#f5b04a" stroke-width="2" stroke-dasharray="7 4"/></svg>Push</span>
+      <span class="item"><svg width="22" height="14" aria-hidden="true"><rect x="1" y="2" width="20" height="10" rx="2" fill="none" stroke="#a2afbc" stroke-dasharray="4 2"/></svg>Trabajo único</span>
+    </div>
+  </div>
+</header>
+<main>
+  <figure class="stage" aria-labelledby="fig-cap" id="stage">
+    <figcaption id="fig-cap" class="sr">Diagrama de despliegue de Alerta Cruceña en Coolify: recurso Alerta/SIG y recurso map-server detrás de Traefik, dispositivos, servicios externos, pipeline CI/CD y operación. Cada nodo es un botón que muestra su detalle en el panel lateral.</figcaption>
+    <svg id="dg" viewBox="0 -10 1160 905" role="group" aria-label="Nodos de despliegue"></svg>
+  </figure>
+  <aside aria-label="Énfasis y detalle">
+    <section class="card" id="enfasis" tabindex="-1" aria-labelledby="enf-h">
+      <h2 id="enf-h">Énfasis</h2>
+      <div class="seg" role="group" aria-label="Énfasis del diagrama" id="modes">
+        <button type="button" data-m="all" aria-pressed="true">Todo</button>
+        <button type="button" data-m="prod" aria-pressed="false">Producción</button>
+        <button type="button" data-m="ci" aria-pressed="false">Pipeline CI/CD</button>
+      </div>
+      <p class="mode-note" id="mode-note" aria-live="polite"></p>
+      <p class="mode-note">Pasá el cursor o el foco por un nodo para resaltar sus conexiones. Clic o <kbd>Enter</kbd> muestra el detalle; <kbd>Esc</kbd> lo cierra.</p>
+    </section>
+    <section class="card detail" aria-labelledby="det-h">
+      <h2 id="det-h">Detalle del nodo</h2>
+      <div id="detail" aria-live="polite"></div>
+    </section>
+  </aside>
+</main>
+</div>
+<noscript><p style="padding:16px">El diagrama interactivo necesita JavaScript.</p></noscript>
+<script>
+(function(){
+'use strict';
+var STATUS={nuevo:'Nuevo',ampliado:'Ampliado',existente:'Existente'};
+var TBD='a definir';
+
+var BANDS=[
+  {x:8,y:16,w:206,h:554,t:'Dispositivos',m:'prod'},
+  {x:932,y:16,w:220,h:554,t:'Externos',m:'all'},
+  {x:20,y:604,w:880,h:286,t:'Pipeline CI/CD',m:'ci'},
+  {x:932,y:604,w:220,h:286,t:'Operación',m:'prod'}
+];
+
+var NODES=[
+  // frames (drawn first)
+  {id:'coolify',k:'frame host',x:230,y:16,w:670,h:554,m:'all',st:'existente',title:'Servidor Coolify · proxy Traefik con HTTPS',
+   d:{img:'Coolify con su proxy Traefik',ports:'Solo HTTPS público a través de Traefik',notas:['Dos recursos de Docker Compose independientes','Cada recurso se despliega por separado']}},
+  {id:'resA',k:'frame',x:250,y:124,w:340,h:432,m:'all',st:'ampliado',title:'Recurso Compose · Alerta / SIG',
+   d:{dom:['alerta.devhooh.com (+ /panel) · nuevo','api-alerta.devhooh.com · nuevo','sig.devhooh.com · existente (módulo de agua)','api-sig.devhooh.com · existente (módulo de agua)'],
+      notas:['Los servicios nuevos se agregan a este recurso','Hoy contiene secret-init, sqlserver, init, api y frontend']}},
+  {id:'resB',k:'frame',x:606,y:124,w:274,h:432,m:'prod',st:'existente',title:'Recurso map-server',sub:'maps.devhooh.com',
+   d:{dom:['maps.devhooh.com'],notas:['Sin cambios de código ni de configuración versionada','Solo nginx se expone; el resto usa la red interna','Ajuste operativo permitido: agregar orígenes a CORS_ORIGINS']}},
+  {id:'gha',k:'frame',x:210,y:628,w:380,h:256,m:'ci',st:'nuevo',title:'GitHub Actions',sub:'host del repositorio: a confirmar',
+   d:{img:'GitHub Actions (host del repositorio: a confirmar)',notas:['Hoy no hay workflows en el repositorio','Las imágenes salen solo si todos los jobs pasan']}},
+
+  // devices
+  {id:'phones',x:20,y:50,w:180,h:140,m:'prod',st:'nuevo',title:'Teléfonos Android',sub:'app Alerta Cruceña',
+   lines:['Grafo y restricciones','descargados (sin conexión)','alerta-core · UniFFI','Instalada desde Google Play'],
+   d:{img:'App Android Alerta Cruceña (Kotlin 2.0, Compose)',notas:['Ruteo sin conexión con el grafo descargado','Cola local con Room + WorkManager'],dom:['api-alerta.devhooh.com','maps.devhooh.com']}},
+  {id:'browsers',x:20,y:210,w:180,h:110,m:'prod',st:'ampliado',title:'Navegadores',sub:'web pública y panel',
+   lines:['alerta.devhooh.com','alerta-core · WebAssembly','en la Mesa de escenarios'],
+   d:{notas:['Web pública de solo lectura y panel del equipo','La simulación de escenarios corre en el navegador'],dom:['alerta.devhooh.com (+ /panel)','api-alerta.devhooh.com','maps.devhooh.com']}},
+  {id:'geoitph',k:'inactivo',x:20,y:340,w:180,h:80,m:'prod',st:'existente',title:'Teléfonos GeoIT',sub:'módulo de agua',lines:['Sin cambios · api-sig'],
+   d:{notas:['App GeoIT Operaciones existente; no se modifica'],dom:['api-sig.devhooh.com']}},
+  {id:'estacion',x:20,y:440,w:180,h:112,m:'prod',st:'nuevo',title:'Estación local',sub:'procesamiento',
+   lines:['Python → PMTiles raster','upload-data.sh → /tiles','alerta-build: dónde corre,','a definir'],
+   d:{img:'Máquina con la copia del mapa base',notas:['Python (geopandas, rasterio, rioxarray, pystac-client) procesa Sentinel-1/2 y población','Sube PMTiles con map-server/scripts/upload-data.sh, nunca con --delete','Dónde se ejecuta alerta-build: '+TBD]}},
+
+  // traefik + resource A
+  {id:'traefik',x:250,y:48,w:630,h:60,m:'all',st:'existente',title:'Traefik · proxy de Coolify',sub:'HTTPS · enruta por dominio a cada contenedor',
+   d:{img:'Traefik (gestionado por Coolify)',ports:'443 público (HTTPS)',dom:['alerta.devhooh.com (+ /panel)','api-alerta.devhooh.com','sig.devhooh.com','api-sig.devhooh.com','maps.devhooh.com']}},
+  {id:'web',x:266,y:172,w:150,h:90,m:'prod',st:'ampliado',title:'web',sub:'frontend estático',lines:['React 19 · Vite','expose 80'],
+   d:{img:'Build de frontend/Dockerfile (archivos estáticos)',ports:'80 (expose)',dom:['alerta.devhooh.com (+ /panel)','sig.devhooh.com'],env:['VITE_API_BASE_URL (argumento de build)'],notas:['Healthcheck en /healthz']}},
+  {id:'api',x:430,y:172,w:146,h:90,m:'prod',st:'ampliado',title:'api',sub:'.NET 10',lines:['+ libalerta_core.so','(linux-x64)','puerto interno 8080'],
+   d:{img:'Build de backend/Dockerfile · .NET 10 · incluye libalerta_core.so para linux-x64',ports:'8080 (ASPNETCORE_URLS)',
+      vols:['sig-evidence-data → /app/uploads/evidencias','sig-sql-password (solo lectura)','sig-jwt-key (solo lectura)'],
+      dom:['api-alerta.devhooh.com','api-sig.devhooh.com'],
+      env:['ASPNETCORE_ENVIRONMENT','ASPNETCORE_URLS','CORS_ALLOWED_ORIGINS','MSSQL_SA_PASSWORD_FILE','Jwt__SigningKey_FILE'],envTbd:'Variables nuevas para Google, FCM y Open-Meteo: '+TBD,
+      notas:['Incluye los trabajos en segundo plano','Salida HTTPS a Google, FCM y Open-Meteo']}},
+  {id:'evidvol',k:'vol',x:266,y:300,w:150,h:62,m:'prod',st:'ampliado',title:'sig-evidence-data',sub:'evidencias · privado',
+   d:{vols:['sig-evidence-data → /app/uploads/evidencias (api)'],notas:['Privado: las fotos solo salen a través de la API','Retención de 90 días']}},
+  {id:'sqlsrv',x:430,y:300,w:146,h:76,m:'prod',st:'ampliado',title:'sqlserver',sub:'SQL Server Express',lines:['expose 1433'],
+   d:{img:'Build de backend/sqlserver/Dockerfile · SQL Server Express',ports:'1433 (expose, solo red interna)',vols:['sig-sqlserver-data → /var/opt/mssql','sig-sql-password (solo lectura)'],
+      env:['ACCEPT_EULA','MSSQL_PID','MSSQL_SA_PASSWORD_FILE','MSSQL_MEMORY_LIMIT_MB'],notas:['Límite de memoria del contenedor: 3 GB','Tablas nuevas de Alerta Cruceña y RedVial']}},
+  {id:'init',k:'job',x:266,y:384,w:150,h:60,m:'prod',st:'existente',title:'secret-init · init',sub:'arranque y secretos',
+   d:{img:'Build de backend/Dockerfile',vols:['sig-sql-password','sig-jwt-key','sig-admin-password'],env:['MSSQL_SA_PASSWORD_FILE','MIGRATION_COMMAND_TIMEOUT','SIG_BOOTSTRAP_ADMIN_USERNAME','SIG_BOOTSTRAP_ADMIN_PASSWORD_FILE'],notas:['Trabajos únicos: preparan secretos, aplican migraciones y crean la cuenta inicial']}},
+  {id:'sqlvol',k:'vol',x:430,y:400,w:146,h:56,m:'prod',st:'existente',title:'sig-sqlserver-data',sub:'persistente',
+   d:{vols:['sig-sqlserver-data → /var/opt/mssql (sqlserver)'],notas:['Respaldo diario con prueba de restauración']}},
+
+  // resource B
+  {id:'nginx',x:622,y:168,w:242,h:96,m:'prod',st:'existente',title:'nginx 1.30',sub:'único servicio expuesto · 80',lines:['GET · HEAD · OPTIONS','Límites por IP: OSRM 10 req/s,','Photon 20 req/s'],
+   d:{img:'nginx 1.30 (map-server-nginx)',ports:'80 (expose) · único servicio enrutado por Coolify',vols:['tiles: carpeta del host (MAP_TILES_DIR) → /srv/map/tiles, solo lectura'],dom:['maps.devhooh.com'],
+      env:['MAP_BASE_URL','CORS_ORIGINS','LISTEN_PORT','TILES_DIR','DEMO_DIR','OSRM_UPSTREAM','PHOTON_UPSTREAM','RESOLVER'],notas:['Sirve /styles, /tiles, /osrm y /photon','Solo GET, HEAD y OPTIONS']}},
+  {id:'osrm',x:622,y:290,w:112,h:62,m:'prod',st:'existente',title:'osrm',sub:'v26.11 · MLD',lines:['expose 5000'],
+   d:{img:'map-server-osrm:26.11.0',ports:'5000 (expose)',vols:['osrm-data (solo lectura)'],notas:['osrm-routed, algoritmo MLD, perfil auto']}},
+  {id:'photon',x:752,y:290,w:112,h:62,m:'prod',st:'existente',title:'photon',sub:'1.0',lines:['expose 2322'],
+   d:{img:'map-server-photon:1.0.0',ports:'2322 (expose)',vols:['photon-data'],env:['MAP_DATA_DIR','JAVA_OPTS']}},
+  {id:'osrmvol',k:'vol',x:622,y:378,w:112,h:46,m:'prod',st:'existente',title:'osrm-data',
+   d:{vols:['osrm-data → /data'],notas:['Grafo MLD de OSRM']}},
+  {id:'photonvol',k:'vol',x:752,y:378,w:112,h:46,m:'prod',st:'existente',title:'photon-data',
+   d:{vols:['photon-data → /data'],notas:['Índice de búsqueda de Photon']}},
+  {id:'osrmprep',k:'job',x:622,y:442,w:112,h:46,m:'prod',st:'existente',title:'osrm-prepare',
+   d:{img:'map-server-osrm:26.11.0',vols:['osrm-data'],env:['MAP_DATA_DIR','OSRM_PROFILE','OSRM_THREADS','MAP_FORCE_REBUILD'],notas:['Trabajo único: descarga el extracto de Geofabrik y construye el grafo MLD','Se omite si el grafo ya existe']}},
+  {id:'photonprep',k:'job',x:752,y:442,w:112,h:46,m:'prod',st:'existente',title:'photon-prepare',
+   d:{img:'map-server-photon:1.0.0',vols:['photon-data'],env:['MAP_DATA_DIR','PHOTON_LANGUAGES','JAVA_OPTS','MAP_FORCE_REBUILD'],notas:['Trabajo único: importa el índice de búsqueda','Se omite si el índice ya existe']}},
+  {id:'tilesvol',k:'vol',x:622,y:502,w:242,h:46,m:'prod',st:'existente',title:'tiles · carpeta del host',
+   d:{vols:['MAP_TILES_DIR → /srv/map/tiles (solo lectura en nginx)'],notas:['bolivia.pmtiles (OpenMapTiles z0–14), estilos, fuentes y sprites','Capas satelitales PMTiles nuevas, subidas con upload-data.sh']}},
+
+  // externals
+  {id:'google',k:'ext',x:948,y:50,w:186,h:62,m:'prod',title:'Google',sub:'OAuth · Sign-In',d:{notas:['La app inicia sesión; la API valida el token']}},
+  {id:'fcm',k:'ext',x:948,y:120,w:186,h:62,m:'prod',title:'Firebase Cloud Messaging',sub:'push',d:{notas:['La API envía; los teléfonos reciben']}},
+  {id:'meteo',k:'ext',x:948,y:190,w:186,h:62,m:'prod',title:'Open-Meteo',sub:'pronóstico y lluvia',d:{notas:['Lo consultan los trabajos de la API']}},
+  {id:'geofabrik',k:'ext',x:948,y:260,w:186,h:62,m:'prod',title:'Geofabrik',sub:'extracto OSM Bolivia',d:{notas:['osrm-prepare y alerta-build usan el mismo extracto .osm.pbf']}},
+  {id:'copernicus',k:'ext',x:948,y:330,w:186,h:62,m:'prod',title:'Copernicus',sub:'Sentinel-1 / 2',d:{notas:['Lo descarga la estación local de procesamiento']}},
+  {id:'kontur',k:'ext',x:948,y:400,w:186,h:62,m:'prod',title:'Kontur · WorldPop',sub:'población',d:{notas:['Lo usa la estación local de procesamiento']}},
+  {id:'play',k:'ext',x:948,y:470,w:186,h:62,m:'all',title:'Google Play',sub:'distribución',d:{notas:['Publica la app que instalan los teléfonos']}},
+
+  // pipeline
+  {id:'repo',x:36,y:676,w:150,h:70,m:'ci',st:'nuevo',title:'Repositorio privado',sub:'host: a confirmar',
+   d:{notas:['Host del repositorio: a confirmar','Cada cambio dispara el pipeline']}},
+  {id:'jdotnet',k:'job',c:1,x:224,y:672,w:352,h:40,m:'ci',st:'nuevo',title:'.NET · build + pruebas',lines:['xUnit · Testcontainers (SQL Server en contenedor)'],
+   d:{notas:['Compila la API y ejecuta xUnit','Pruebas de integración con Testcontainers']}},
+  {id:'jweb',k:'job',c:1,x:224,y:718,w:352,h:40,m:'ci',st:'nuevo',title:'Web · build + pruebas',lines:['Vitest · Playwright'],
+   d:{notas:['Compila la web y el panel','Pruebas unitarias con Vitest y de extremo a extremo con Playwright']}},
+  {id:'jandroid',k:'job',c:1,x:224,y:764,w:352,h:40,m:'ci',st:'nuevo',title:'Android · build + pruebas',lines:['App Alerta Cruceña'],
+   d:{notas:['Compila la app y ejecuta sus pruebas','Publica en Play Console']}},
+  {id:'jrust',k:'job',c:1,x:224,y:810,w:352,h:68,m:'ci',st:'nuevo',title:'Rust · matriz de alerta-core',lines:['linux-x64 · wasm32-unknown-unknown','ABIs Android con cargo-ndk','proptest · cargo-fuzz · criterion · equivalencia'],
+   d:{notas:['Objetivos: linux-x64, wasm32-unknown-unknown y ABIs Android (cargo-ndk)','proptest, cargo-fuzz, criterion y pruebas de equivalencia entre objetivos']}},
+  {id:'images',x:620,y:650,w:140,h:64,m:'ci',st:'nuevo',title:'Imágenes',sub:'registro: a definir',
+   d:{img:'Imágenes de web y api (con libalerta_core.so)',notas:['Registro de contenedores: '+TBD]}},
+  {id:'deploy',x:775,y:650,w:115,h:64,m:'ci',st:'nuevo',title:'Despliegue',sub:'en Coolify',
+   d:{notas:['Actualiza el recurso Alerta / SIG','map-server no se despliega desde este pipeline']}},
+  {id:'playconsole',x:620,y:770,w:270,h:100,m:'ci',st:'nuevo',title:'Play Console',sub:'canales de prueba',lines:['Prueba cerrada → abierta → producción'],
+   d:{notas:['Prueba cerrada, luego abierta y luego producción']}},
+
+  // operations
+  {id:'backups',c:1,x:948,y:636,w:186,h:56,m:'prod',st:'nuevo',title:'Respaldos diarios de SQL',lines:['con prueba de restauración','herramienta: a definir'],rel:['sqlsrv','sqlvol'],
+   d:{notas:['Respaldo diario de la base','Prueba de restauración periódica','Herramienta: '+TBD]}},
+  {id:'monitor',c:1,x:948,y:700,w:186,h:56,m:'prod',st:'nuevo',title:'Monitoreo de disponibilidad',lines:['con alertas · a definir'],rel:['traefik','web','api','nginx'],
+   d:{notas:['Comprueba los dominios públicos y avisa si caen','Herramienta: '+TBD]}},
+  {id:'logs',c:1,x:948,y:764,w:186,h:56,m:'prod',st:'nuevo',title:'Registro de errores',lines:['herramienta: a definir'],rel:['api','web'],
+   d:{notas:['Errores de la API y de la web','Herramienta: '+TBD]}},
+  {id:'metrics',c:1,x:948,y:828,w:186,h:56,m:'prod',st:'nuevo',title:'Métricas operativas',lines:['sin rastreo · a definir'],rel:['api'],
+   d:{notas:['Métricas de operación, sin rastreo de personas','Herramienta: '+TBD]}}
+];
+
+var EDGES=[
+  {id:'ph_tr',f:'phones',to:'traefik',t:'https',l:'HTTPS',m:'prod',p:[[200,66],[250,66]]},
+  {id:'br_tr',f:'browsers',to:'traefik',t:'https',l:'HTTPS',m:'prod',p:[[200,262],[212,262],[212,84],[250,84]]},
+  {id:'gp_tr',f:'geoitph',to:'traefik',t:'https',l:'HTTPS · api-sig',m:'prod',p:[[200,380],[224,380],[224,100],[250,100]]},
+  {id:'fcm_ph',f:'fcm',to:'phones',t:'push',l:'push',m:'prod',p:[[1134,151],[1144,151],[1144,0],[110,0],[110,50]]},
+  {id:'play_ph',f:'play',to:'phones',t:'https',l:'instala la app',m:'all',la:[300,586],p:[[948,490],[912,490],[912,586],[12,586],[12,120],[20,120]]},
+  {id:'tr_web',f:'traefik',to:'web',t:'https',l:'alerta · sig',m:'prod',p:[[341,108],[341,172]]},
+  {id:'tr_api',f:'traefik',to:'api',t:'https',l:'api-alerta · api-sig',m:'prod',la:[503,116],p:[[503,108],[503,172]]},
+  {id:'tr_ngx',f:'traefik',to:'nginx',t:'https',l:'maps',m:'prod',la:[743,116],p:[[743,108],[743,168]]},
+  {id:'api_sql',f:'api',to:'sqlsrv',t:'int',l:'1433',m:'prod',p:[[503,262],[503,300]]},
+  {id:'api_ev',f:'api',to:'evidvol',t:'vol',l:'montaje',m:'prod',p:[[445,262],[445,282],[341,282],[341,300]]},
+  {id:'sql_vol',f:'sqlsrv',to:'sqlvol',t:'vol',l:'montaje',m:'prod',p:[[503,376],[503,400]]},
+  {id:'api_goo',f:'api',to:'google',t:'https',l:'valida el token',m:'prod',la:[760,116],p:[[576,200],[596,200],[596,116],[916,116],[916,81],[948,81]]},
+  {id:'api_fcm',f:'api',to:'fcm',t:'https',l:'envía push',m:'prod',la:[916,151],p:[[576,200],[596,200],[596,116],[916,116],[916,151],[948,151]]},
+  {id:'api_met',f:'api',to:'meteo',t:'https',l:'pronóstico',m:'prod',la:[916,221],p:[[576,200],[596,200],[596,116],[916,116],[916,221],[948,221]]},
+  {id:'ngx_osrm',f:'nginx',to:'osrm',t:'int',l:'5000',m:'prod',la:[700,272],p:[[678,264],[678,290]]},
+  {id:'ngx_pho',f:'nginx',to:'photon',t:'int',l:'2322',m:'prod',la:[830,272],p:[[808,264],[808,290]]},
+  {id:'ngx_til',f:'nginx',to:'tilesvol',t:'vol',l:'PMTiles (solo lectura)',m:'prod',la:[612,495],p:[[622,216],[612,216],[612,520],[622,520]]},
+  {id:'osrm_vol',f:'osrm',to:'osrmvol',t:'vol',l:'lectura',m:'prod',p:[[678,352],[678,378]]},
+  {id:'pho_vol',f:'photon',to:'photonvol',t:'vol',l:'lectura y escritura',m:'prod',p:[[808,352],[808,378]]},
+  {id:'oprep_vol',f:'osrmprep',to:'osrmvol',t:'vol',l:'escribe',m:'prod',p:[[678,442],[678,424]]},
+  {id:'pprep_vol',f:'photonprep',to:'photonvol',t:'vol',l:'escribe',m:'prod',p:[[808,442],[808,424]]},
+  {id:'geo_prep',f:'geofabrik',to:'osrmprep',t:'https',l:'descarga .osm.pbf',m:'prod',la:[892,400],p:[[948,291],[892,291],[892,495],[700,495],[700,488]]},
+  {id:'est_til',f:'estacion',to:'tilesvol',t:'vol',l:'upload-data.sh',m:'prod',la:[300,576],p:[[110,552],[110,576],[600,576],[600,536],[622,536]]},
+  {id:'repo_gha',f:'repo',to:'gha',t:'ci',l:'push',m:'ci',p:[[186,711],[210,711]]},
+  {id:'gha_img',f:'gha',to:'images',t:'ci',l:'web · api',m:'ci',la:[605,664],p:[[590,682],[620,682]]},
+  {id:'img_dep',f:'images',to:'deploy',t:'ci',l:'',m:'ci',p:[[760,682],[775,682]]},
+  {id:'dep_resA',f:'deploy',to:'resA',t:'ci',l:'despliega',m:'ci',la:[620,594],p:[[835,650],[835,594],[420,594],[420,556]]},
+  {id:'and_pc',f:'jandroid',to:'playconsole',t:'ci',l:'app Android',m:'ci',la:[604,800],p:[[576,784],[604,784],[604,820],[620,820]]},
+  {id:'pc_play',f:'playconsole',to:'play',t:'ci',l:'publica',m:'ci',la:[926,700],p:[[890,820],[926,820],[926,515],[948,515]]}
+];
+
+var MODE_NOTES={
+  all:'Se ve todo. Elegí Producción o Pipeline CI/CD para atenuar lo demás.',
+  prod:'Producción: tráfico de dispositivos, Traefik, contenedores, volúmenes, servicios externos y operación.',
+  ci:'Pipeline CI/CD: del repositorio a las imágenes y al recurso Alerta / SIG; la app Android va a Play Console.'
+};
+
+var svg=document.getElementById('dg');
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function q(id){return document.getElementById(id);}
+var nodeById={},edgeById={};
+NODES.forEach(function(n){nodeById[n.id]=n;});
+EDGES.forEach(function(e){edgeById[e.id]=e;});
+function anchor(p){var best=0,bi=0;for(var i=0;i<p.length-1;i++){var d=Math.abs(p[i+1][0]-p[i][0])+Math.abs(p[i+1][1]-p[i][1]);if(d>best){best=d;bi=i;}}return [(p[bi][0]+p[bi+1][0])/2,(p[bi][1]+p[bi+1][1])/2];}
+function mcls(m){return m==='all'?'':' dm-'+m;}
+
+var h='<defs>';
+[['https','#9fb2c4'],['int','#7fd6b0'],['vol','#c9b37a'],['ci','#bba6ff'],['push','#f5b04a']].forEach(function(m){
+  h+='<marker id="ar-'+m[0]+'" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="'+m[1]+'"/></marker>';
+});
+h+='</defs><g aria-hidden="true">';
+BANDS.forEach(function(b){h+='<g class="band'+mcls(b.m)+'"><rect x="'+b.x+'" y="'+b.y+'" width="'+b.w+'" height="'+b.h+'" rx="10"/><text x="'+(b.x+12)+'" y="'+(b.y+17)+'">'+esc(b.t)+'</text></g>';});
+h+='</g><g id="nodes">';
+var edgesHtml='';
+NODES.forEach(function(n){
+  var kinds=(n.k||'').split(' ').filter(Boolean);
+  var isFrame=kinds.indexOf('frame')>=0;
+  var cls='node'+(kinds.length?' '+kinds.join(' '):'')+mcls(n.m);
+  var lbl=n.title+(n.st?' ('+STATUS[n.st]+')':' (externo)')+': ver detalle';
+  var g='<g class="'+cls+'" id="n-'+n.id+'" data-id="'+n.id+'" tabindex="0" role="button" aria-label="'+esc(lbl)+'">';
+  g+='<rect class="ring" x="'+(n.x-4)+'" y="'+(n.y-4)+'" width="'+(n.w+8)+'" height="'+(n.h+8)+'" rx="11"/>';
+  g+='<rect class="box" x="'+n.x+'" y="'+n.y+'" width="'+n.w+'" height="'+n.h+'" rx="'+(kinds.indexOf('vol')>=0?12:8)+'"/>';
+  var y;
+  if(kinds.indexOf('vol')>=0){
+    g+='<path class="cap" d="M'+(n.x+1)+' '+(n.y+12)+' Q'+(n.x+n.w/2)+' '+(n.y+20)+' '+(n.x+n.w-1)+' '+(n.y+12)+'"/>';
+    y=n.y+30;
+    g+='<text class="t" x="'+(n.x+10)+'" y="'+y+'">'+esc(n.title)+'</text>';
+    if(n.sub){y+=15;g+='<text class="s" x="'+(n.x+10)+'" y="'+y+'">'+esc(n.sub)+'</text>';}
+  } else if(isFrame){
+    g+='<text class="t" x="'+(n.x+12)+'" y="'+(n.y+20)+'">'+esc(n.title)+'</text>';
+    if(n.sub)g+='<text class="s" x="'+(n.x+12)+'" y="'+(n.y+35)+'">'+esc(n.sub)+'</text>';
+  } else if(n.c){
+    y=n.y+21;g+='<text class="t" x="'+(n.x+10)+'" y="'+y+'">'+esc(n.title)+'</text>';
+    (n.lines||[]).forEach(function(l){y+=14.5;g+='<text class="l" x="'+(n.x+10)+'" y="'+y+'">'+esc(l)+'</text>';});
+  } else {
+    y=n.y+22;g+='<text class="t" x="'+(n.x+10)+'" y="'+y+'">'+esc(n.title)+'</text>';
+    if(n.sub){y+=15;g+='<text class="s" x="'+(n.x+10)+'" y="'+y+'">'+esc(n.sub)+'</text>';}
+    y+=2;(n.lines||[]).forEach(function(l){y+=14.5;g+='<text class="l" x="'+(n.x+10)+'" y="'+y+'">'+esc(l)+'</text>';});
+  }
+  if(n.st){var pw=STATUS[n.st].length*6.4+16;g+='<g class="pl '+n.st+'" aria-hidden="true"><rect x="'+(n.x+n.w-pw-8)+'" y="'+(n.y-9)+'" width="'+pw+'" height="18" rx="9"/><text x="'+(n.x+n.w-pw/2-8)+'" y="'+(n.y+4)+'" text-anchor="middle">'+STATUS[n.st]+'</text></g>';}
+  g+='</g>';
+  h+=g;
+  if(n.id==='resA'){
+    // domain table inside resource A (decorative, also in its detail)
+    h+='<g class="dom dm-prod" aria-hidden="true"><text class="h" x="266" y="478">Dominios</text>'+
+      '<text x="266" y="494"><tspan class="new">alerta.devhooh.com</tspan> (+ /panel) → web</text>'+
+      '<text x="266" y="509"><tspan class="new">api-alerta.devhooh.com</tspan> → api</text>'+
+      '<text x="266" y="524">sig.devhooh.com → web · actual</text>'+
+      '<text x="266" y="539">api-sig.devhooh.com → api · actual</text></g>';
+  }
+});
+h+='</g>';
+svg.innerHTML=h;
+// layer order: frames, then edges, then the inner nodes (edges stay above frames, below boxes)
+var nodesG=q('nodes');
+var edgeLayer='<g id="edges" aria-hidden="true">';
+EDGES.forEach(function(e){
+  var d='M'+e.p.map(function(p){return p[0]+' '+p[1];}).join(' L');
+  edgeLayer+='<g class="edge t-'+e.t+mcls(e.m)+'" id="e-'+e.id+'"><path class="halo" d="'+d+'"/><path class="ln" d="'+d+'" marker-end="url(#ar-'+e.t+')"/></g>';
+});
+edgeLayer+='</g>';
+// insert: frames first, then edges, then the rest of nodes
+var frameIds=NODES.filter(function(n){return (n.k||'').indexOf('frame')>=0;}).map(function(n){return 'n-'+n.id;});
+svg.insertAdjacentHTML('beforeend','<g id="frames"></g>');
+var framesLayer=q('frames');
+svg.insertBefore(framesLayer,nodesG);
+frameIds.forEach(function(id){framesLayer.appendChild(q(id));});
+var domG=svg.querySelector('.dom');framesLayer.appendChild(domG);
+nodesG.insertAdjacentHTML('beforebegin',edgeLayer);
+// titles of bands and frames above the edges, with a halo so crossing lines read as interrupted
+nodesG.insertAdjacentHTML('beforebegin','<g id="titles" aria-hidden="true" pointer-events="none"></g>');
+var titles=q('titles');
+Array.prototype.forEach.call(svg.querySelectorAll('.band'),function(b,i){
+  titles.insertAdjacentHTML('beforeend','<g class="'+mcls(BANDS[i].m).trim()+'" id="tb-'+i+'"></g>');
+  var t=b.querySelector('text');t.setAttribute('class','bt');q('tb-'+i).appendChild(t);
+});
+NODES.forEach(function(n){if((n.k||'').indexOf('frame')<0)return;
+  titles.insertAdjacentHTML('beforeend','<g class="'+mcls(n.m).trim()+'" id="tf-'+n.id+'"></g>');
+  Array.prototype.forEach.call(q('n-'+n.id).querySelectorAll(':scope > text'),function(t){q('tf-'+n.id).appendChild(t);});
+});
+
+var lh='<g id="labels" aria-hidden="true">';
+EDGES.forEach(function(e){if(!e.l)return;var a=e.la||anchor(e.p);
+  lh+='<g class="lbl t-'+e.t+'" id="l-'+e.id+'" data-x="'+a[0]+'" data-y="'+a[1]+'"><rect rx="5" height="20"/><text>'+esc(e.l)+'</text></g>';});
+svg.insertAdjacentHTML('beforeend',lh+'</g>');
+EDGES.forEach(function(e){
+  var g=q('l-'+e.id);if(!g)return;var t=g.querySelector('text'),r=g.querySelector('rect');
+  g.classList.add('show');var w=t.getComputedTextLength()+14;g.classList.remove('show');
+  var x=+g.dataset.x,y=+g.dataset.y;
+  r.setAttribute('x',x-w/2);r.setAttribute('y',y-10);r.setAttribute('width',w);
+  t.setAttribute('x',x-w/2+7);t.setAttribute('y',y+4);
+});
+
+var adj={};
+EDGES.forEach(function(e){(adj[e.f]=adj[e.f]||[]).push(e);(adj[e.to]=adj[e.to]||[]).push(e);});
+var mode='all',selected=null,hoverNode=null;
+var detail=q('detail'),modes=q('modes'),note=q('mode-note');
+function clearClass(c){Array.prototype.forEach.call(svg.querySelectorAll('.'+c),function(x){x.classList.remove(c);});}
+
+function refresh(){
+  clearClass('hot');clearClass('nb');clearClass('rel');
+  var id=hoverNode||selected;
+  if(id){
+    (adj[id]||[]).forEach(function(e){q('e-'+e.id).classList.add('hot');q('n-'+(e.f===id?e.to:e.f)).classList.add('nb');});
+    (nodeById[id].rel||[]).forEach(function(r){q('n-'+r).classList.add('rel');});
+  }
+  EDGES.forEach(function(e){var l=q('l-'+e.id);if(l)l.classList.toggle('show',q('e-'+e.id).classList.contains('hot'));});
+}
+function setMode(m){
+  mode=m;svg.classList.remove('m-prod','m-ci');if(m!=='all')svg.classList.add('m-'+m);
+  Array.prototype.forEach.call(modes.querySelectorAll('button'),function(b){b.setAttribute('aria-pressed',String(b.dataset.m===m));});
+  note.textContent=MODE_NOTES[m];
+}
+function list(arr,code){return '<ul>'+arr.map(function(x){return '<li>'+(code?'<code>'+esc(x)+'</code>':esc(x))+'</li>';}).join('')+'</ul>';}
+function emptyDetail(){
+  detail.innerHTML='<p class="empty">Seleccioná un nodo para ver imagen y versión, puertos internos, volúmenes, dominio y variables de entorno (solo nombres, nunca valores).</p>'+
+  '<ul class="facts"><li>Solo Traefik recibe tráfico público; en map-server solo nginx está expuesto.</li><li>SQL Server, OSRM y Photon solo escuchan en la red interna de cada recurso.</li><li>Los valores sin decidir figuran como <strong>a definir</strong>.</li></ul>';
+}
+function select(id){
+  selected=id;clearClass('sel');
+  if(!id){emptyDetail();refresh();return;}
+  var n=nodeById[id],d=n.d||{};q('n-'+id).classList.add('sel');
+  var pill=n.st?'<span class="pill '+n.st+'">'+STATUS[n.st]+'</span>':'<span class="pill externo">Externo</span>';
+  var o='<button type="button" class="close" id="det-close">Cerrar</button><h3>'+esc(n.title)+'</h3><div class="meta">'+pill+(n.sub?'<span>'+esc(n.sub)+'</span>':'')+'</div><dl>';
+  if(d.img)o+='<div><dt>Imagen y versión</dt><dd>'+esc(d.img)+'</dd></div>';
+  if(d.ports)o+='<div><dt>Puertos internos</dt><dd>'+esc(d.ports)+'</dd></div>';
+  if(d.vols)o+='<div><dt>Volúmenes</dt><dd>'+list(d.vols)+'</dd></div>';
+  if(d.dom)o+='<div><dt>Dominio</dt><dd>'+list(d.dom)+'</dd></div>';
+  if(d.env||d.envTbd){o+='<div><dt>Variables de entorno (solo nombres)</dt><dd>';
+    if(d.env)o+='<div class="env">'+d.env.map(function(v){return '<code>'+esc(v)+'</code>';}).join('')+'</div>';
+    if(d.envTbd)o+='<p style="margin:6px 0 0" class="tbd">'+esc(d.envTbd)+'</p>';
+    o+='</dd></div>';}
+  if(d.notas)o+='<div><dt>Notas</dt><dd>'+list(d.notas)+'</dd></div>';
+  var con=(adj[id]||[]).map(function(e){return (e.f===id?'→ '+nodeById[e.to].title:'← '+nodeById[e.f].title)+(e.l?' · '+e.l:'');});
+  if(con.length)o+='<div><dt>Conexiones</dt><dd>'+list(con)+'</dd></div>';
+  if(n.rel)o+='<div><dt>Cubre</dt><dd>'+list(n.rel.map(function(r){return nodeById[r].title;}))+'</dd></div>';
+  detail.innerHTML=o+'</dl>';
+  q('det-close').addEventListener('click',function(){var prev=selected;select(null);q('n-'+prev).focus();});
+  refresh();
+}
+
+modes.addEventListener('click',function(ev){var b=ev.target.closest('button');if(b)setMode(b.dataset.m);});
+function nodeFrom(ev){var g=ev.target.closest&&ev.target.closest('.node');return g&&svg.contains(g)?g:null;}
+svg.addEventListener('click',function(ev){var g=nodeFrom(ev);if(!g)return;select(selected===g.dataset.id?null:g.dataset.id);});
+svg.addEventListener('keydown',function(ev){var g=nodeFrom(ev);if(!g)return;if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();select(selected===g.dataset.id?null:g.dataset.id);}});
+svg.addEventListener('mouseover',function(ev){var g=nodeFrom(ev);var id=g?g.dataset.id:null;if(id!==hoverNode){hoverNode=id;refresh();}});
+svg.addEventListener('mouseleave',function(){hoverNode=null;refresh();});
+svg.addEventListener('focusin',function(ev){var g=nodeFrom(ev);hoverNode=g?g.dataset.id:null;refresh();});
+svg.addEventListener('focusout',function(){hoverNode=null;refresh();});
+document.addEventListener('keydown',function(ev){if(ev.key==='Escape'&&selected){var prev=selected;select(null);q('n-'+prev).focus();}});
+
+setMode('all');emptyDetail();
+})();
+</script>
+</body>
+</html>

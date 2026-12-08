@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alerta Cruceña · Arquitectura lógica</title>
+<style>
+:root{
+  --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --bg:#0a0d11; --panel:#11161d; --raise:#18202a; --line:rgba(255,255,255,.09); --line-2:rgba(255,255,255,.16);
+  --text:#e7edf3; --muted:#a2afbc; --dim:#8794a1;
+  --accent:#5fd4e6; --accent-ink:#06222a; --accent-soft:rgba(95,212,230,.14);
+  --ok:#62d69e; --warn:#f5b04a; --rust:#ffa36b;
+  --c-sync:#9fb2c4; --c-rt:#5fd4e6; --c-push:#f5b04a; --c-batch:#bba6ff;
+  --r-panel:12px; --r-ctl:8px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid #fff;outline-offset:2px;box-shadow:0 0 0 4px rgba(95,212,230,.55);border-radius:6px}
+.skip{position:absolute;left:12px;top:-60px;z-index:100;background:var(--accent);color:var(--accent-ink);padding:8px 12px;border-radius:8px;font-weight:600}
+.skip:focus{top:12px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+kbd{font:600 11px/1 var(--mono);padding:3px 5px;border-radius:4px;border:1px solid var(--line-2);background:rgba(255,255,255,.05);color:var(--muted)}
+
+.app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100vh;min-height:720px}
+.top{display:flex;align-items:center;gap:24px;padding:14px 20px;border-bottom:1px solid var(--line)}
+.brand h1{margin:0;font-size:17px;letter-spacing:.005em}
+.brand p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+.legend{margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;font-size:12px;color:var(--muted)}
+.legend .grp{display:flex;align-items:center;gap:10px}
+.legend .item{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.legend svg{flex:none}
+.pill{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:650;border:1px solid}
+.pill.nuevo{color:var(--ok);border-color:rgba(98,214,158,.6);background:rgba(98,214,158,.1)}
+.pill.ampliado{color:var(--accent);border-color:rgba(95,212,230,.6);background:rgba(95,212,230,.1)}
+.pill.existente{color:#c3cdd7;border-color:rgba(195,205,215,.45);background:rgba(195,205,215,.06)}
+.pill.externo{color:#d9c9ff;border-color:rgba(187,166,255,.5);background:rgba(187,166,255,.08)}
+.sep{width:1px;height:22px;background:var(--line-2)}
+
+main{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:16px;padding:16px;min-height:0}
+.stage{margin:0;min-height:0;border:1px solid var(--line);border-radius:var(--r-panel);background:radial-gradient(ellipse at 30% 20%,#0f141b,#0a0d11 70%);overflow:hidden;position:relative}
+.stage svg{display:block;width:100%;height:100%}
+.hint{position:absolute;left:14px;bottom:10px;font-size:12px;color:var(--dim);pointer-events:none}
+aside{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-panel);padding:14px}
+.card h2{margin:0 0 10px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.flows{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.flows button{display:flex;align-items:center;gap:8px;min-height:40px;padding:6px 10px;text-align:left;border-radius:var(--r-ctl);border:1px solid var(--line-2);background:rgba(255,255,255,.03);font-size:13px;line-height:1.25}
+.flows button .n{flex:none;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;font:700 11px var(--mono);background:rgba(255,255,255,.08);color:var(--muted)}
+.flows button:hover{background:rgba(255,255,255,.08)}
+.flows button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:#fff}
+.flows button[aria-pressed="true"] .n{background:var(--accent);color:var(--accent-ink)}
+.flows .all{grid-column:1 / -1}
+.steps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
+.steps li button{width:100%;display:flex;gap:10px;align-items:flex-start;text-align:left;padding:7px 8px;border:1px solid transparent;border-radius:var(--r-ctl);background:none;font-size:13px;line-height:1.4}
+.steps li button:hover,.steps li button.hot{background:rgba(255,255,255,.05);border-color:var(--line-2)}
+.steps .b{flex:none;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font:700 11.5px var(--mono);margin-top:-1px}
+.steps .via{display:block;color:var(--muted);font-size:11.5px;font-family:var(--mono);margin-top:2px}
+.empty{color:var(--muted);font-size:13px;margin:0}
+.detail h3{margin:0;font-size:16px}
+.detail .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 10px;color:var(--muted);font-size:12px}
+.detail dl{margin:0;display:grid;gap:10px}
+.detail dt{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);font-weight:650}
+.detail dd{margin:2px 0 0;font-size:13px}
+.detail ul{margin:2px 0 0;padding-left:18px}
+.detail li{margin:1px 0}
+.detail code{font:12px var(--mono);color:#d5e2ee;background:rgba(255,255,255,.06);padding:1px 4px;border-radius:4px}
+.detail .close{float:right;height:30px;padding:0 10px;border-radius:var(--r-ctl);border:1px solid var(--line-2);background:rgba(255,255,255,.03);font-size:12px}
+
+/* ---------- diagram ---------- */
+.band rect{fill:rgba(255,255,255,.022);stroke:var(--line);stroke-width:1}
+.band text{fill:var(--dim);font:650 11px var(--sans);letter-spacing:.09em;text-transform:uppercase}
+.node{cursor:pointer;transition:opacity .2s}
+.node .box{fill:#121821;stroke:rgba(255,255,255,.22);stroke-width:1.2}
+.node.ext .box{fill:#14121d;stroke:rgba(187,166,255,.35)}
+.node .ring{fill:none;stroke:none}
+.node .t{fill:var(--text);font:650 13px var(--sans)}
+.node .s{fill:var(--muted);font:11px var(--mono)}
+.node .l{fill:#c3cdd7;font:11.5px var(--sans)}
+.node .pl rect{stroke-width:1}
+.node .pl text{font:650 10.5px var(--sans)}
+.node .pl.nuevo rect{fill:#0f2219;stroke:#62d69e}.node .pl.nuevo text{fill:#62d69e}
+.node .pl.ampliado rect{fill:#0c2328;stroke:#5fd4e6}.node .pl.ampliado text{fill:#5fd4e6}
+.node .pl.existente rect{fill:#1a1f26;stroke:#8f9cab}.node .pl.existente text{fill:#c3cdd7}
+.node.inactivo .box{fill:#0e1217;stroke-dasharray:5 4}
+.node.inactivo .t,.node.inactivo .l{fill:#9aa6b2}
+.node:hover .box,.node.nb .box{stroke:rgba(255,255,255,.55)}
+.node.sel .box{stroke:var(--accent);stroke-width:2.4}
+.node:focus-visible{outline:none;box-shadow:none}
+.node:focus-visible .ring{stroke:#fff;stroke-width:2;stroke-dasharray:none}
+.chip rect{fill:rgba(255,163,107,.1);stroke:rgba(255,163,107,.7);stroke-width:1}
+.chip text{fill:var(--rust);font:600 11px var(--mono)}
+.chip.on rect,.chip.hot rect{fill:rgba(255,163,107,.24);stroke:var(--rust);stroke-width:2}
+.edge{transition:opacity .2s}
+.edge .halo{fill:none;stroke:var(--bg);stroke-width:7;stroke-linejoin:round}
+.edge .ln{fill:none;stroke-width:1.7;stroke-linejoin:round}
+.t-sync .ln{stroke:var(--c-sync)}
+.t-rt .ln{stroke:var(--c-rt);stroke-width:2.1;stroke-dasharray:12 3 2 3}
+.t-push .ln{stroke:var(--c-push);stroke-dasharray:7 4}
+.t-batch .ln{stroke:var(--c-batch);stroke-dasharray:1.5 4.5;stroke-linecap:round;stroke-width:2.2}
+.edge.hot .ln,.edge.on .ln{stroke-width:3}
+.edge.hot .halo,.edge.on .halo{stroke-width:9}
+.flow-on .node:not(.on),.flow-on .edge:not(.on){opacity:.22}
+.flow-on .edge.hot:not(.on){opacity:.7}
+.flow-on .node.sel{opacity:1}
+.flow-on .band text{opacity:.6}
+.lbl{display:none;pointer-events:none}
+.lbl.show{display:inline}
+.lbl rect{fill:#0a0d11;stroke-width:1}
+.lbl text{fill:var(--text);font:600 11px var(--sans)}
+.lbl.t-sync rect{stroke:var(--c-sync)}.lbl.t-rt rect{stroke:var(--c-rt)}.lbl.t-push rect{stroke:var(--c-push)}.lbl.t-batch rect{stroke:var(--c-batch)}
+.badge circle{fill:var(--accent);stroke:var(--bg);stroke-width:2}
+.badge text{fill:var(--accent-ink);font:700 11px var(--mono)}
+@media (prefers-reduced-motion:no-preference){
+  .flow-on .edge.on .ln{animation:march 1.1s linear infinite}
+  @keyframes march{to{stroke-dashoffset:-24}}
+}
+@media (prefers-reduced-motion:reduce){
+  .node,.edge{transition:none}
+}
+@media (max-width:1100px){
+  .app{height:auto;min-height:0}
+  .top{flex-wrap:wrap}
+  .legend{margin-left:0}
+  main{grid-template-columns:1fr}
+  .stage svg{height:auto}
+  aside{overflow:visible}
+  .hint{position:static;padding:0 14px 10px}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#flujos">Saltar a los flujos</a>
+<div class="app">
+<header class="top">
+  <div class="brand">
+    <h1>Alerta Cruceña · Arquitectura lógica</h1>
+    <p>Componentes por capa y los seis flujos principales. Elegí un flujo o un componente para ver el detalle.</p>
+  </div>
+  <div class="legend" aria-label="Leyenda">
+    <div class="grp" aria-label="Estado">
+      <span class="pill nuevo">Nuevo</span>
+      <span class="pill ampliado">Ampliado</span>
+      <span class="pill existente">Existente</span>
+      <span class="item"><svg width="20" height="14" aria-hidden="true"><rect x="1" y="2" width="18" height="10" rx="3" fill="rgba(255,163,107,.15)" stroke="#ffa36b"/></svg>alerta-core embebido</span>
+    </div>
+    <span class="sep" aria-hidden="true"></span>
+    <div class="grp" aria-label="Tipos de conexión">
+      <span class="item"><svg width="34" height="10" aria-hidden="true"><line x1="1" y1="5" x2="33" y2="5" stroke="#9fb2c4" stroke-width="2"/></svg>Síncrono HTTP</span>
+      <span class="item"><svg width="34" height="10" aria-hidden="true"><line x1="1" y1="5" x2="33" y2="5" stroke="#5fd4e6" stroke-width="2.2" stroke-dasharray="12 3 2 3"/></svg>Tiempo real</span>
+      <span class="item"><svg width="34" height="10" aria-hidden="true"><line x1="1" y1="5" x2="33" y2="5" stroke="#f5b04a" stroke-width="2" stroke-dasharray="7 4"/></svg>Push</span>
+      <span class="item"><svg width="34" height="10" aria-hidden="true"><line x1="2" y1="5" x2="33" y2="5" stroke="#bba6ff" stroke-width="2.4" stroke-dasharray="1.5 4.5" stroke-linecap="round"/></svg>Batch / sin conexión</span>
+    </div>
+  </div>
+</header>
+<main>
+  <figure class="stage" aria-labelledby="fig-cap">
+    <figcaption id="fig-cap" class="sr">Diagrama de arquitectura lógica de Alerta Cruceña: clientes, servicios, motor geoespacial, datos y servicios externos. Cada componente es un botón que muestra su detalle en el panel lateral.</figcaption>
+    <svg id="dg" viewBox="0 -10 1160 905" role="group" aria-label="Componentes de la arquitectura"></svg>
+    <p class="hint" aria-hidden="true">Clic o <kbd>Enter</kbd> en un componente para ver su detalle · <kbd>Esc</kbd> limpia la selección</p>
+  </figure>
+  <aside aria-label="Flujos y detalle">
+    <section class="card" id="flujos" tabindex="-1" aria-labelledby="flujos-h">
+      <h2 id="flujos-h">Flujos</h2>
+      <div class="flows" role="group" aria-label="Elegir flujo" id="flow-btns"></div>
+    </section>
+    <section class="card" aria-labelledby="pasos-h">
+      <h2 id="pasos-h">Pasos</h2>
+      <div id="steps" aria-live="polite"></div>
+    </section>
+    <section class="card detail" aria-labelledby="det-h" id="detail-card">
+      <h2 id="det-h">Detalle del componente</h2>
+      <div id="detail" aria-live="polite"><p class="empty">Seleccioná un componente del diagrama para ver su tecnología, responsabilidad e interfaces.</p></div>
+    </section>
+  </aside>
+</main>
+</div>
+<noscript><p style="padding:16px">El diagrama interactivo necesita JavaScript.</p></noscript>
+<script>
+(function(){
+'use strict';
+var STATUS={nuevo:'Nuevo',ampliado:'Ampliado',existente:'Existente'};
+
+var BANDS=[
+  {x:48,y:34,w:914,h:202,t:'Clientes'},
+  {x:48,y:292,w:914,h:174,t:'Servicios'},
+  {x:48,y:506,w:914,h:148,t:'Motor geoespacial y procesamiento'},
+  {x:48,y:694,w:914,h:180,t:'Datos'},
+  {x:998,y:34,w:158,h:840,t:'Externos'}
+];
+
+var NODES=[
+  {id:'android',x:60,y:62,w:270,h:164,st:'nuevo',title:'Alerta Cruceña · Android',sub:'app nativa · una sola app',
+   lines:['Roles: Ciudadano, Validador,','Cuadrilla y Administrador','Kotlin 2.0 · Jetpack Compose · CameraX','MapLibre Native · Google Sign-In · FCM','Room + WorkManager (cola sin conexión)'],chip:{id:'uniffi',t:'◆ alerta-core · UniFFI'},
+   d:{tech:['Kotlin 2.0, Jetpack Compose','MapLibre Native con estilos de maps.devhooh.com','Room + WorkManager para la cola sin conexión','CameraX, Google Sign-In, FCM','alerta-core vía UniFFI (ruteo sin conexión)'],
+      resp:'Una sola app con cuatro roles: el ciudadano reporta y recibe avisos; el validador revisa; la cuadrilla ejecuta órdenes aun sin señal; el administrador gestiona cuentas.',
+      ifs:['REST a la API (api-alerta.devhooh.com)','Tiles, /osrm y /photon de maps.devhooh.com','Push desde FCM','Google Sign-In (token de identidad)']}},
+  {id:'web',x:350,y:62,w:180,h:164,st:'ampliado',title:'Web pública',sub:'alerta.devhooh.com',
+   lines:['Mapa de solo lectura','Rutas: se abren en Google','React 19 · TypeScript','Vite · Tailwind 4','MapLibre GL JS'],
+   d:{tech:['React 19, TypeScript, Vite, Tailwind 4','MapLibre GL JS'],resp:'Mapa público de incidentes validados, sin cuenta. Las rutas se delegan a Google.',ifs:['REST de lectura a la API','Estilos y tiles de maps.devhooh.com']}},
+  {id:'panel',x:550,y:62,w:220,h:164,st:'ampliado',title:'Panel del equipo',sub:'alerta.devhooh.com/panel',
+   lines:['Sala de situación','Mesa de escenarios','Modo feria','React 19 · TypeScript · Vite','Tailwind 4 · MapLibre GL JS'],chip:{id:'wasm',t:'◆ alerta-core · WebAssembly'},
+   d:{tech:['React 19, TypeScript, Vite, Tailwind 4','MapLibre GL JS','alerta-core compilado a WebAssembly'],resp:'Trabajo del equipo: bandeja en vivo y validación, simulación de escenarios en el navegador y modo de presentación para la feria.',ifs:['REST a la API','SignalR /hubs/operacion (tiempo real)','Tiles y /photon de maps.devhooh.com']}},
+  {id:'geoit',x:790,y:62,w:160,h:164,st:'existente',cls:'inactivo',title:'GeoIT Operaciones',sub:'app Android existente',
+   lines:['Módulo de agua','Sin cambios','Usa api-sig.devhooh.com'],
+   d:{tech:['App Android existente (mobile/app)'],resp:'Cortes y reconexiones del módulo de agua. No se modifica en este proyecto.',ifs:['API existente en api-sig.devhooh.com']}},
+
+  {id:'api',x:60,y:318,w:440,h:138,st:'ampliado',title:'API ASP.NET Core · .NET 10',sub:'api-alerta.devhooh.com',
+   lines:['REST + SignalR /hubs/operacion · valida el token de Google','Incidentes · restricciones · cuadrillas · análisis'],chip:{id:'nativo',t:'◆ alerta-core · biblioteca nativa (csbindgen / P-Invoke)'},
+   d:{tech:['ASP.NET Core sobre .NET 10','SignalR en /hubs/operacion','alerta-core como biblioteca nativa (csbindgen, P-Invoke)'],resp:'Reglas del negocio: incidentes, restricciones temporales, cuadrillas, órdenes y análisis. Valida el token de Google y emite eventos en tiempo real.',ifs:['REST para la app Android, la web y el panel','SignalR hacia el panel','SQL Server y almacenamiento de evidencias','Google (validación del token)']}},
+  {id:'maps',x:540,y:318,w:200,h:138,st:'existente',title:'Servidor de mapas',sub:'maps.devhooh.com · nginx',
+   lines:['/styles Bright · Dark','/tiles OpenMapTiles z0–14','  + capas satelitales PMTiles','/osrm ruteo normal','/photon búsqueda'],
+   d:{tech:['nginx','bolivia.pmtiles (OpenMapTiles, z0–14)','OSRM','Photon'],resp:'Mapa base, estilos, ruteo normal y búsqueda. Se consume tal cual; las capas satelitales se suben como PMTiles sin cambiar su código.',ifs:['/styles, /tiles, /osrm, /photon (GET, HEAD, OPTIONS)']}},
+  {id:'jobs',x:790,y:318,w:160,h:138,st:'nuevo',title:'Trabajos',sub:'segundo plano · API',
+   lines:['Expiración de incidentes','Retención fotos 90 días','Alertas de lluvia','Notificaciones'],
+   d:{tech:['Servicios en segundo plano de la API (.NET 10)'],resp:'Vence incidentes, borra fotos después de 90 días, evalúa el pronóstico de lluvia y envía notificaciones por zona.',ifs:['Cola interna desde la API','Open-Meteo (lluvia)','FCM (push)']}},
+
+  {id:'core',x:60,y:532,w:340,h:112,st:'nuevo',title:'alerta-core',sub:'Rust · engine/',
+   lines:['Grafo CSR · Dijkstra / A* · Bloqueo, Penalización, SinRuta','Accesibilidad multi-origen por hexágono H3 (h3o)','R-tree (rstar) · Gi* · DBSCAN','Compila a: nativo .NET · WebAssembly · UniFFI'],
+   d:{tech:['Rust (engine/)','Grafo CSR, Dijkstra y A*','h3o (H3), rstar (R-tree)','Gi* y DBSCAN'],resp:'Un solo motor geoespacial: rutas con restricciones (Bloqueo, Penalización; SinRuta cuando no hay camino), accesibilidad por hexágono, agrupamiento y puntos calientes.',ifs:['Biblioteca nativa para .NET (csbindgen, P-Invoke)','WebAssembly para el panel','UniFFI para Android','Lee el archivo del grafo']}},
+  {id:'build',x:540,y:532,w:200,h:112,st:'nuevo',title:'alerta-build',sub:'CLI Rust · engine/',
+   lines:['Geofabrik .osm.pbf →','tablas RedVial (SQL Server)','+ archivo del grafo','  con fecha OSM'],
+   d:{tech:['Rust, línea de comandos'],resp:'Construye la red vial de Santa Cruz desde el extracto OSM: tablas RedVial en SQL Server y archivo del grafo con la fecha OSM.',ifs:['Descarga de Geofabrik (.osm.pbf)','Escritura en SQL Server','Archivo del grafo']}},
+  {id:'python',x:790,y:532,w:160,h:112,st:'nuevo',title:'Análisis Python',sub:'fuera de línea',
+   lines:['geopandas · rasterio','rioxarray · pystac-client','→ PMTiles raster'],
+   d:{tech:['Python: geopandas, rasterio, rioxarray, pystac-client'],resp:'Teledetección y susceptibilidad: procesa Sentinel-1/2 y población, y genera PMTiles raster.',ifs:['Copernicus (STAC)','Kontur / WorldPop','upload-data.sh hacia maps.devhooh.com']}},
+
+  {id:'sql',x:60,y:722,w:270,h:132,st:'ampliado',title:'SQL Server',sub:'geometry SRID 4326',
+   lines:['Índices espaciales','Incidentes · restricciones · cuentas','Órdenes · análisis','Tablas RedVial'],
+   d:{tech:['SQL Server con tipos espaciales (geometry, SRID 4326)'],resp:'Fuente de verdad de incidentes, restricciones, cuentas, órdenes, análisis y la red vial.',ifs:['API (lectura y escritura)','alerta-build (carga de RedVial)']}},
+  {id:'evid',x:350,y:722,w:150,h:132,st:'ampliado',title:'Evidencias',sub:'archivos privados',
+   lines:['Fotos de reportes','Sin acceso público','Retención 90 días'],
+   d:{tech:['Volumen privado de archivos'],resp:'Guarda las fotos de los reportes; solo la API las entrega a quien tiene permiso.',ifs:['API (subida y descarga autorizada)','Trabajos (retención de 90 días)']}},
+  {id:'grafo',x:540,y:722,w:200,h:132,st:'nuevo',title:'Archivo del grafo',sub:'CSR · fecha OSM',
+   lines:['Lo carga alerta-core en la API','Se descarga a Android','para ruteo sin conexión'],
+   d:{tech:['Archivo binario versionado'],resp:'Red vial lista para el motor, con la fecha del extracto OSM para saber qué versión usa cada cliente.',ifs:['Lo escribe alerta-build','Lo leen la API y la app Android']}},
+
+  {id:'google',x:1010,y:62,w:136,h:92,ext:1,title:'Google',sub:'OAuth · Sign-In',lines:['Token de identidad'],
+   d:{tech:['Google OAuth'],resp:'Inicio de sesión con Google en la app; la API valida el token.',ifs:['App Android','API']}},
+  {id:'fcm',x:1010,y:170,w:136,h:92,ext:1,title:'Firebase',sub:'Cloud Messaging',lines:['Push a teléfonos'],
+   d:{tech:['Firebase Cloud Messaging'],resp:'Entrega los avisos push a los teléfonos.',ifs:['Trabajos de la API','App Android']}},
+  {id:'meteo',x:1010,y:278,w:136,h:92,ext:1,title:'Open-Meteo',sub:'pronóstico',lines:['Lluvia prevista','y observada'],
+   d:{tech:['Open-Meteo'],resp:'Pronóstico y lluvia para las alertas preventivas.',ifs:['Trabajos de la API']}},
+  {id:'play',x:1010,y:386,w:136,h:92,ext:1,title:'Google Play',sub:'distribución',lines:['Instalación de la app'],
+   d:{tech:['Google Play'],resp:'Distribuye la app Android.',ifs:['Usuarios de Android']}},
+  {id:'geofabrik',x:1010,y:494,w:136,h:92,ext:1,title:'Geofabrik',sub:'OpenStreetMap',lines:['Extracto .osm.pbf'],
+   d:{tech:['Geofabrik'],resp:'Extracto OSM de Bolivia para la red vial.',ifs:['alerta-build']}},
+  {id:'copernicus',x:1010,y:602,w:136,h:92,ext:1,title:'Copernicus',sub:'Sentinel-1 / 2',lines:['Radar y óptico'],
+   d:{tech:['Copernicus Sentinel-1 y Sentinel-2'],resp:'Imágenes satelitales para detectar agua y cambios.',ifs:['Análisis Python']}},
+  {id:'kontur',x:1010,y:710,w:136,h:92,ext:1,title:'Kontur · WorldPop',sub:'población',lines:['Población estimada'],
+   d:{tech:['Kontur, WorldPop'],resp:'Población por área para medir impacto y accesibilidad.',ifs:['Análisis Python']}}
+];
+
+var EDGES=[
+  {id:'and_api',f:'android',to:'api',t:'sync',l:'HTTPS · REST',p:[[195,226],[195,318]]},
+  {id:'web_api',f:'web',to:'api',t:'sync',l:'REST · lectura',p:[[400,226],[400,318]]},
+  {id:'pan_api',f:'panel',to:'api',t:'sync',l:'REST',la:[440,250],p:[[570,226],[570,250],[470,250],[470,318]]},
+  {id:'api_pan',f:'api',to:'panel',t:'rt',l:'SignalR /hubs/operacion',p:[[490,318],[490,266],[610,266],[610,226]]},
+  {id:'and_maps',f:'android',to:'maps',t:'sync',l:'tiles · /osrm · /photon',p:[[300,226],[300,282],[560,282],[560,318]]},
+  {id:'web_maps',f:'web',to:'maps',t:'sync',l:'estilos · tiles',p:[[510,226],[510,274],[600,274],[600,318]]},
+  {id:'pan_maps',f:'panel',to:'maps',t:'sync',l:'tiles · /photon',p:[[700,226],[700,318]]},
+  {id:'and_goo',f:'android',to:'google',t:'sync',l:'Google Sign-In',p:[[160,62],[160,14],[1100,14],[1100,62]]},
+  {id:'api_goo',f:'api',to:'google',t:'sync',l:'valida el token',p:[[60,340],[22,340],[22,4],[1128,4],[1128,62]]},
+  {id:'fcm_and',f:'fcm',to:'android',t:'push',l:'aviso push',p:[[1010,192],[990,192],[990,26],[250,26],[250,62]]},
+  {id:'api_core',f:'api',to:'core',t:'sync',l:'P-Invoke (en proceso)',p:[[370,456],[370,532]]},
+  {id:'api_sql',f:'api',to:'sql',t:'sync',l:'SQL · geometry',la:[84,674],p:[[60,410],[36,410],[36,790],[60,790]]},
+  {id:'api_evid',f:'api',to:'evid',t:'sync',l:'fotos',p:[[440,456],[440,722]]},
+  {id:'api_jobs',f:'api',to:'jobs',t:'sync',l:'cola interna',p:[[480,456],[480,486],[870,486],[870,456]]},
+  {id:'jobs_fcm',f:'jobs',to:'fcm',t:'push',l:'envía aviso',p:[[950,336],[978,336],[978,216],[1010,216]]},
+  {id:'jobs_meteo',f:'jobs',to:'meteo',t:'sync',l:'pronóstico',p:[[950,356],[1010,356]]},
+  {id:'geo_build',f:'geofabrik',to:'build',t:'batch',l:'.osm.pbf',la:[900,516],p:[[1010,516],[700,516],[700,532]]},
+  {id:'build_sql',f:'build',to:'sql',t:'batch',l:'tablas RedVial',la:[320,680],p:[[560,644],[560,680],[250,680],[250,722]]},
+  {id:'build_grafo',f:'build',to:'grafo',t:'batch',l:'grafo + fecha OSM',p:[[640,644],[640,722]]},
+  {id:'grafo_core',f:'grafo',to:'core',t:'batch',l:'carga el grafo',la:[480,696],p:[[700,722],[700,696],[380,696],[380,644]]},
+  {id:'cop_py',f:'copernicus',to:'python',t:'batch',l:'Sentinel-1/2 (STAC)',la:[890,664],p:[[1010,615],[950,615]]},
+  {id:'kon_py',f:'kontur',to:'python',t:'batch',l:'población',p:[[1010,740],[975,740],[975,630],[950,630]]},
+  {id:'py_maps',f:'python',to:'maps',t:'batch',l:'upload-data.sh · PMTiles',p:[[820,532],[820,502],[720,502],[720,456]]}
+];
+
+var FLOWS=[
+  {id:'f1',t:'Reportar incidente',steps:[
+    {r:['e:and_api'],t:'El ciudadano envía el reporte con foto y ubicación desde la app.',v:'Android → API'},
+    {r:['e:api_sql'],t:'La API guarda el incidente como pendiente.',v:'API → SQL Server'},
+    {r:['e:api_evid'],t:'La foto queda en el almacenamiento privado de evidencias.',v:'API → Evidencias'},
+    {r:['e:api_pan'],t:'SignalR avisa al panel en tiempo real.',v:'API → Panel · /hubs/operacion'},
+    {r:['n:panel'],t:'El reporte aparece en la bandeja de la Sala de situación.',v:'Panel'}]},
+  {id:'f2',t:'Validar y restringir',steps:[
+    {r:['e:pan_api'],t:'El validador aprueba y elige tramos, Bloqueo o Penalización y vigencia.',v:'Panel → API'},
+    {r:['e:api_sql'],t:'La API guarda la restricción temporal.',v:'API → SQL Server'},
+    {r:['e:api_core'],t:'alerta-core aplica la restricción al grafo.',v:'API → alerta-core (nativo)'},
+    {r:['e:api_jobs'],t:'Se encola el aviso para la zona afectada.',v:'API → Trabajos'},
+    {r:['e:jobs_fcm'],t:'Los trabajos envían el aviso a FCM.',v:'Trabajos → FCM'},
+    {r:['e:fcm_and'],t:'Los ciudadanos cercanos reciben el push.',v:'FCM → Android'}]},
+  {id:'f3',t:'Pedir ruta',steps:[
+    {r:['e:and_maps'],t:'Ruta normal: el cliente consulta /osrm del servidor de mapas.',v:'Cliente → maps.devhooh.com/osrm'},
+    {r:['e:and_api'],t:'Ruta que evita incidentes: el cliente la pide a la API.',v:'Cliente → API'},
+    {r:['e:api_core','c:nativo'],t:'alerta-core calcula con Bloqueo y Penalización; si no hay camino responde SinRuta.',v:'API → alerta-core'},
+    {r:['n:web'],t:'En la web pública, la ruta se abre en Google.',v:'Web pública'}]},
+  {id:'f4',t:'Simular escenario',steps:[
+    {r:['e:pan_maps'],t:'La Mesa de escenarios carga el mapa base.',v:'Panel → maps.devhooh.com'},
+    {r:['c:wasm'],t:'Al cortar calles, alerta-core en WebAssembly recalcula la accesibilidad por hexágono en el navegador.',v:'Panel · WebAssembly'},
+    {r:['n:core'],t:'Es el mismo motor que usa la API: la simulación no llama al servidor.',v:'alerta-core'}]},
+  {id:'f5',t:'Cuadrilla sin conexión',steps:[
+    {r:['e:and_api'],t:'Con señal, la app descarga el grafo, las restricciones vigentes y sus órdenes.',v:'Android ↔ API'},
+    {r:['n:grafo'],t:'El archivo del grafo, con su fecha OSM, queda en el teléfono.',v:'Archivo del grafo'},
+    {r:['c:uniffi'],t:'Sin señal, alerta-core vía UniFFI calcula rutas en el teléfono.',v:'Android · UniFFI'},
+    {r:['n:android'],t:'Avances y fotos esperan en la cola (Room + WorkManager).',v:'Android · cola local'},
+    {r:['e:and_api'],t:'Al volver la señal, la cola se sincroniza con la API.',v:'Android → API'}]},
+  {id:'f6',t:'Construir datos',steps:[
+    {r:['e:geo_build'],t:'alerta-build descarga el extracto OSM de Geofabrik.',v:'Geofabrik → alerta-build'},
+    {r:['e:build_sql'],t:'Escribe las tablas RedVial en SQL Server.',v:'alerta-build → SQL Server'},
+    {r:['e:build_grafo'],t:'Genera el archivo del grafo con la fecha OSM.',v:'alerta-build → Archivo del grafo'},
+    {r:['e:grafo_core'],t:'La API carga el grafo en alerta-core.',v:'Archivo del grafo → alerta-core'},
+    {r:['e:cop_py','e:kon_py'],t:'Python procesa Sentinel-1/2 y población.',v:'Copernicus · Kontur/WorldPop → Python'},
+    {r:['e:py_maps'],t:'Sube los PMTiles raster con upload-data.sh, sin cambiar el servidor de mapas.',v:'Python → maps.devhooh.com/tiles'}]}
+];
+
+var svg=document.getElementById('dg');
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+var nodeById={},edgeById={};
+NODES.forEach(function(n){nodeById[n.id]=n;});
+EDGES.forEach(function(e){edgeById[e.id]=e;});
+
+function anchor(p){ // midpoint of the longest segment
+  var best=0,bi=0;
+  for(var i=0;i<p.length-1;i++){var d=Math.abs(p[i+1][0]-p[i][0])+Math.abs(p[i+1][1]-p[i][1]);if(d>best){best=d;bi=i;}}
+  return [(p[bi][0]+p[bi+1][0])/2,(p[bi][1]+p[bi+1][1])/2];
+}
+
+var h='';
+h+='<defs>';
+[['sync','#9fb2c4'],['rt','#5fd4e6'],['push','#f5b04a'],['batch','#bba6ff']].forEach(function(m){
+  h+='<marker id="ar-'+m[0]+'" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="'+m[1]+'"/></marker>';
+});
+h+='</defs>';
+h+='<g aria-hidden="true">';
+BANDS.forEach(function(b){h+='<g class="band"><rect x="'+b.x+'" y="'+b.y+'" width="'+b.w+'" height="'+b.h+'" rx="10"/><text x="'+(b.x+12)+'" y="'+(b.y+17)+'">'+esc(b.t)+'</text></g>';});
+h+='</g>';
+h+='<g id="edges" aria-hidden="true">';
+EDGES.forEach(function(e){
+  var d='M'+e.p.map(function(q){return q[0]+' '+q[1];}).join(' L');
+  h+='<g class="edge t-'+e.t+'" id="e-'+e.id+'"><path class="halo" d="'+d+'"/><path class="ln" d="'+d+'" marker-end="url(#ar-'+e.t+')"/></g>';
+});
+h+='</g><g id="nodes">';
+NODES.forEach(function(n){
+  var cls='node'+(n.ext?' ext':'')+(n.cls?' '+n.cls:'');
+  var lbl=n.title+(n.st?' ('+STATUS[n.st]+')':n.ext?' (externo)':'')+': ver detalle';
+  h+='<g class="'+cls+'" id="n-'+n.id+'" data-id="'+n.id+'" tabindex="0" role="button" aria-label="'+esc(lbl)+'">';
+  h+='<rect class="ring" x="'+(n.x-4)+'" y="'+(n.y-4)+'" width="'+(n.w+8)+'" height="'+(n.h+8)+'" rx="11"/>';
+  h+='<rect class="box" x="'+n.x+'" y="'+n.y+'" width="'+n.w+'" height="'+n.h+'" rx="8"/>';
+  h+='<text class="t" x="'+(n.x+12)+'" y="'+(n.y+24)+'">'+esc(n.title)+'</text>';
+  var y=n.y+24;
+  if(n.sub){y+=16;h+='<text class="s" x="'+(n.x+12)+'" y="'+y+'">'+esc(n.sub)+'</text>';}
+  y+=4;
+  (n.lines||[]).forEach(function(l){y+=15.5;h+='<text class="l" x="'+(n.x+12)+'" y="'+y+'" xml:space="preserve">'+esc(l)+'</text>';});
+  if(n.chip){h+='<g class="chip" id="c-'+n.chip.id+'"><rect x="'+(n.x+10)+'" y="'+(n.y+n.h-30)+'" width="'+(n.w-20)+'" height="21" rx="5"/><text x="'+(n.x+20)+'" y="'+(n.y+n.h-15.5)+'">'+esc(n.chip.t)+'</text></g>';}
+  if(n.st){var pw=STATUS[n.st].length*6.4+16;h+='<g class="pl '+n.st+'" aria-hidden="true"><rect x="'+(n.x+n.w-pw-10)+'" y="'+(n.y-9)+'" width="'+pw+'" height="18" rx="9"/><text x="'+(n.x+n.w-pw/2-10)+'" y="'+(n.y+4)+'" text-anchor="middle">'+STATUS[n.st]+'</text></g>';}
+  h+='</g>';
+});
+h+='</g><g id="labels" aria-hidden="true">';
+EDGES.forEach(function(e){
+  var a=e.la||anchor(e.p);
+  h+='<g class="lbl t-'+e.t+'" id="l-'+e.id+'" data-x="'+a[0]+'" data-y="'+a[1]+'"><rect rx="5" height="20"/><text>'+esc(e.l)+'</text></g>';
+});
+h+='</g><g id="badges" aria-hidden="true"></g>';
+svg.innerHTML=h;
+
+// size labels after layout
+function sizeLabels(){
+  EDGES.forEach(function(e){
+    var g=document.getElementById('l-'+e.id),t=g.querySelector('text'),r=g.querySelector('rect');
+    var was=g.classList.contains('show');g.classList.add('show');
+    var w=t.getComputedTextLength()+14;g.classList.toggle('show',was);
+    var x=+g.dataset.x,y=+g.dataset.y;
+    r.setAttribute('x',x-w/2);r.setAttribute('y',y-10);r.setAttribute('width',w);
+    t.setAttribute('x',x-w/2+7);t.setAttribute('y',y+4);
+    e.lw=w;
+  });
+}
+sizeLabels();
+
+// adjacency
+var adj={};
+EDGES.forEach(function(e){(adj[e.f]=adj[e.f]||[]).push(e);(adj[e.to]=adj[e.to]||[]).push(e);});
+
+var activeFlow=null,selected=null;
+var flowBox=document.getElementById('flow-btns'),stepsBox=document.getElementById('steps'),detail=document.getElementById('detail');
+
+function q(id){return document.getElementById(id);}
+function refEl(r){var k=r.slice(0,1),id=r.slice(2);return k==='e'?q('e-'+id):k==='c'?q('c-'+id):q('n-'+id);}
+function refNodes(r){var k=r.slice(0,1),id=r.slice(2);
+  if(k==='e'){var e=edgeById[id];return [e.f,e.to];}
+  if(k==='c'){for(var i=0;i<NODES.length;i++){if(NODES[i].chip&&NODES[i].chip.id===id)return [NODES[i].id];}return [];}
+  return [id];}
+function clearClass(c){Array.prototype.forEach.call(svg.querySelectorAll('.'+c),function(x){x.classList.remove(c);});}
+
+function renderBadges(flow){
+  var bg=q('badges');bg.innerHTML='';
+  if(!flow)return;
+  var map={},order=[];
+  flow.steps.forEach(function(s,i){s.r.forEach(function(r){if(!map[r]){map[r]=[];order.push(r);}map[r].push(i+1);});});
+  var out='';
+  order.forEach(function(r){
+    var k=r.slice(0,1),id=r.slice(2),x,y,txt=map[r].join('·');
+    if(k==='e'){var e=edgeById[id],l=q('l-'+id);x=null;y=+l.dataset.y;}
+    else if(k==='c'){var cr=q('c-'+id).querySelector('rect');x=+cr.getAttribute('x')+cr.getAttribute('width')-4;y=+cr.getAttribute('y')+10;}
+    else {var n=nodeById[id];x=n.x+6;y=n.y+n.h-14;}
+    var w=Math.max(20,txt.length*7+10);
+    if(x===null){x=+q('l-'+id).dataset.x-edgeById[id].lw/2-w/2-1;}
+    out+='<g class="badge"><rect x="'+(x-w/2)+'" y="'+(y-10)+'" width="'+w+'" height="20" rx="10" fill="#5fd4e6" stroke="#0a0d11" stroke-width="2"/><text x="'+x+'" y="'+(y+4)+'" text-anchor="middle">'+txt+'</text></g>';
+  });
+  bg.innerHTML=out;
+}
+
+function applyFlow(){
+  clearClass('on');
+  svg.classList.toggle('flow-on',!!activeFlow);
+  Array.prototype.forEach.call(svg.querySelectorAll('.lbl'),function(l){l.classList.remove('show');});
+  if(activeFlow){
+    activeFlow.steps.forEach(function(s){s.r.forEach(function(r){
+      var el=refEl(r);if(el)el.classList.add('on');
+      if(r[0]==='e'){q('l-'+r.slice(2)).classList.add('show');}
+      refNodes(r).forEach(function(id){q('n-'+id).classList.add('on');});
+    });});
+  }
+  renderBadges(activeFlow);
+  Array.prototype.forEach.call(flowBox.querySelectorAll('button'),function(b){b.setAttribute('aria-pressed',String((activeFlow?activeFlow.id:'all')===b.dataset.f));});
+  renderSteps();
+  refreshHot();
+}
+
+function renderSteps(){
+  if(!activeFlow){stepsBox.innerHTML='<p class="empty">Vista general: se ven todas las conexiones. Elegí un flujo para seguirlo paso a paso; al pasar por un paso se resalta en el diagrama.</p>';return;}
+  var o='<ol class="steps" aria-label="Pasos de '+esc(activeFlow.t)+'">';
+  activeFlow.steps.forEach(function(s,i){
+    o+='<li><button type="button" data-i="'+i+'"><span class="b" aria-hidden="true">'+(i+1)+'</span><span><span class="sr">Paso '+(i+1)+': </span>'+esc(s.t)+'<span class="via">'+esc(s.v)+'</span></span></button></li>';
+  });
+  stepsBox.innerHTML=o+'</ol>';
+}
+
+var hoverNode=null,hoverStep=null;
+function refreshHot(){
+  clearClass('hot');clearClass('nb');
+  var focusId=hoverNode||selected;
+  if(focusId){
+    (adj[focusId]||[]).forEach(function(e){
+      q('e-'+e.id).classList.add('hot');
+      q('n-'+(e.f===focusId?e.to:e.f)).classList.add('nb');
+    });
+    var n=nodeById[focusId];if(n&&n.id==='core'){['uniffi','wasm','nativo'].forEach(function(c){q('c-'+c).classList.add('hot');});}
+  }
+  if(activeFlow&&hoverStep!==null){
+    activeFlow.steps[hoverStep].r.forEach(function(r){var el=refEl(r);if(el)el.classList.add('hot');refNodes(r).forEach(function(id){q('n-'+id).classList.add('nb');});});
+  }
+  EDGES.forEach(function(e){q('l-'+e.id).classList.toggle('show',isFlowEdge(e.id)||q('e-'+e.id).classList.contains('hot'));});
+}
+function isFlowEdge(id){if(!activeFlow)return false;return activeFlow.steps.some(function(s){return s.r.indexOf('e:'+id)>=0;});}
+
+function li(arr){return '<ul>'+arr.map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ul>';}
+function select(id,fromKey){
+  selected=id;clearClass('sel');
+  if(!id){detail.innerHTML='<p class="empty">Seleccioná un componente del diagrama para ver su tecnología, responsabilidad e interfaces.</p>';refreshHot();return;}
+  var n=nodeById[id];q('n-'+id).classList.add('sel');
+  var pill=n.st?'<span class="pill '+n.st+'">'+STATUS[n.st]+'</span>':'<span class="pill externo">Externo</span>';
+  var con=(adj[id]||[]).map(function(e){var o=e.f===id?'→ '+nodeById[e.to].title:'← '+nodeById[e.f].title;return o+' · '+e.l;});
+  detail.innerHTML='<button type="button" class="close" id="det-close">Cerrar</button><h3>'+esc(n.title)+'</h3><div class="meta">'+pill+(n.sub?'<span>'+esc(n.sub)+'</span>':'')+'</div>'+
+    '<dl><div><dt>Tecnología</dt><dd>'+li(n.d.tech)+'</dd></div><div><dt>Responsabilidad</dt><dd>'+esc(n.d.resp)+'</dd></div><div><dt>Interfaces</dt><dd>'+li(n.d.ifs)+'</dd></div>'+
+    (con.length?'<div><dt>Conexiones en el diagrama</dt><dd>'+li(con)+'</dd></div>':'')+'</dl>';
+  q('det-close').addEventListener('click',function(){var prev=selected;select(null);var el=q('n-'+prev);if(el)el.focus();});
+  refreshHot();
+}
+
+// flow buttons
+var fb='<button type="button" class="all" data-f="all" aria-pressed="true">Vista general · todas las conexiones</button>';
+FLOWS.forEach(function(f,i){fb+='<button type="button" data-f="'+f.id+'" aria-pressed="false"><span class="n" aria-hidden="true">'+(i+1)+'</span>'+esc(f.t)+'</button>';});
+flowBox.innerHTML=fb;
+flowBox.addEventListener('click',function(ev){var b=ev.target.closest('button');if(!b)return;
+  activeFlow=b.dataset.f==='all'?null:FLOWS.filter(function(f){return f.id===b.dataset.f;})[0];hoverStep=null;applyFlow();});
+
+stepsBox.addEventListener('mouseover',function(ev){var b=ev.target.closest('button[data-i]');if(!b)return;hoverStep=+b.dataset.i;refreshHot();});
+stepsBox.addEventListener('mouseleave',function(){hoverStep=null;refreshHot();});
+stepsBox.addEventListener('focusin',function(ev){var b=ev.target.closest('button[data-i]');if(!b)return;hoverStep=+b.dataset.i;refreshHot();});
+stepsBox.addEventListener('focusout',function(){hoverStep=null;refreshHot();});
+stepsBox.addEventListener('click',function(ev){var b=ev.target.closest('button[data-i]');if(!b)return;
+  var s=activeFlow.steps[+b.dataset.i],ids=refNodes(s.r[s.r.length-1]);select(ids[ids.length-1]);});
+
+// node interactions
+var nodesG=q('nodes');
+nodesG.addEventListener('click',function(ev){var g=ev.target.closest('.node');if(!g)return;select(selected===g.dataset.id?null:g.dataset.id);});
+nodesG.addEventListener('keydown',function(ev){var g=ev.target.closest('.node');if(!g)return;
+  if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();select(selected===g.dataset.id?null:g.dataset.id);}});
+nodesG.addEventListener('mouseover',function(ev){var g=ev.target.closest('.node');var id=g?g.dataset.id:null;if(id!==hoverNode){hoverNode=id;refreshHot();}});
+nodesG.addEventListener('mouseleave',function(){hoverNode=null;refreshHot();});
+nodesG.addEventListener('focusin',function(ev){var g=ev.target.closest('.node');hoverNode=g?g.dataset.id:null;refreshHot();});
+nodesG.addEventListener('focusout',function(){hoverNode=null;refreshHot();});
+document.addEventListener('keydown',function(ev){if(ev.key==='Escape'&&selected){var prev=selected;select(null);var el=q('n-'+prev);if(el)el.focus();}});
+
+applyFlow();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "title": "Alerta Cruceña · Arquitectura y despliegue",
+  "brief": "Diagramas navegables de la arquitectura lógica y del despliegue de Alerta Cruceña: app Android con roles, web pública y panel del equipo, API .NET 10 con SignalR, motor geoespacial Rust alerta-core (nativo, WebAssembly y UniFFI), SQL Server espacial, servidor de mapas maps.devhooh.com, servicios externos, procesamiento en Python, Coolify con dos recursos de Compose, pipeline CI/CD y operación.",
+  "artboards": [
+    { "file": "01-arquitectura.html", "title": "Arquitectura lógica", "tradeoff": "Seis flujos paso a paso con el resto atenuado y detalle por componente; prioriza responsabilidades y conexiones lógicas, no muestra contenedores, puertos ni volúmenes", "width": 1600, "height": 1000 },
+    { "file": "02-despliegue.html", "title": "Despliegue", "tradeoff": "Muestra contenedores, volúmenes, dominios, variables (solo nombres) y el pipeline CI/CD con énfasis Producción o CI/CD; denso, y no explica el recorrido de cada flujo de negocio", "width": 1600, "height": 1000 }
+  ]
+}
