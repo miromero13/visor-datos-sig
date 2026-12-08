@@ -1,0 +1,137 @@
+# Production map server for Coolify (Docker Compose build pack).
+#
+# Coolify: repository = this repo, base directory = /map-server,
+# compose file = docker-compose.yml. Build contexts are relative to map-server/.
+# Assign the domain (https://maps.devhooh.com) to the "nginx" service, port 80;
+# Coolify's proxy terminates HTTPS. No host ports are published: every service
+# only uses "expose" on the internal compose network.
+#
+# Guide: docs/coolify.md
+
+services:
+  # One-shot: downloads the Geofabrik Bolivia extract and builds the OSRM MLD
+  # graph into the osrm-data volume. Skips when the graph already exists;
+  # MAP_FORCE_REBUILD=true rebuilds it.
+  osrm-prepare:
+    build:
+      context: .
+      dockerfile: osrm/Dockerfile
+    image: map-server-osrm:26.11.0
+    command: ["/opt/map-server/osrm/run-prepare.sh"]
+    environment:
+      MAP_DATA_DIR: /data
+      OSRM_PROFILE: /opt/car.lua
+      # Empty = all CPUs.
+      OSRM_THREADS: ${OSRM_THREADS:-}
+      MAP_FORCE_REBUILD: ${MAP_FORCE_REBUILD:-false}
+    volumes:
+      # The volume holds /data/osrm and /data/osrm.new so the build can be
+      # swapped in with a rename (a mount point itself cannot be renamed).
+      - osrm-data:/data
+    restart: "no"
+
+  osrm:
+    image: map-server-osrm:26.11.0
+    build:
+      context: .
+      dockerfile: osrm/Dockerfile
+    command:
+      - osrm-routed
+      - --algorithm
+      - mld
+      - --max-table-size
+      - "1000"
+      - /data/osrm/bolivia-latest.osrm
+    expose:
+      - "5000"
+    volumes:
+      - osrm-data:/data:ro
+    depends_on:
+      osrm-prepare:
+        condition: service_completed_successfully
+    healthcheck:
+      # Nearest road to central Santa Cruz de la Sierra.
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:5000/nearest/v1/driving/-63.1821,-17.7834"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    restart: unless-stopped
+
+  # One-shot: downloads the GraphHopper Bolivia dump and imports the Photon
+  # index into the photon-data volume. Skips when the index already exists;
+  # MAP_FORCE_REBUILD=true re-imports it.
+  photon-prepare:
+    build:
+      context: .
+      dockerfile: photon/Dockerfile
+    image: map-server-photon:1.0.0
+    command: ["/opt/map-server/photon/run-prepare.sh"]
+    environment:
+      MAP_DATA_DIR: /data
+      PHOTON_LANGUAGES: ${PHOTON_LANGUAGES:-es,en}
+      JAVA_OPTS: ${PHOTON_PREPARE_JAVA_OPTS:--Xmx3g}
+      MAP_FORCE_REBUILD: ${MAP_FORCE_REBUILD:-false}
+    volumes:
+      # Holds /data/photon, /data/photon.new and /data/downloads.
+      - photon-data:/data
+    restart: "no"
+
+  photon:
+    image: map-server-photon:1.0.0
+    build:
+      context: .
+      dockerfile: photon/Dockerfile
+    command: ["/opt/map-server/photon/serve.sh"]
+    environment:
+      MAP_DATA_DIR: /data
+      JAVA_OPTS: ${PHOTON_JAVA_OPTS:--Xmx2g}
+    expose:
+      - "2322"
+    volumes:
+      # Read-write: the embedded OpenSearch node keeps lock/state files.
+      - photon-data:/data
+    depends_on:
+      photon-prepare:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:2322/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    restart: unless-stopped
+
+  # The only service Coolify routes to. It starts immediately (no dependency on
+  # osrm/photon health): upstreams are resolved lazily through Docker DNS, so
+  # tiles, styles and the demo work while routing/search are still preparing.
+  nginx:
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+    image: map-server-nginx:latest
+    environment:
+      MAP_BASE_URL: "${MAP_BASE_URL:?Set MAP_BASE_URL to the public URL, e.g. https://maps.devhooh.com}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-*}"
+      LISTEN_PORT: "80"
+      TILES_DIR: /srv/map/tiles
+      DEMO_DIR: /srv/map/demo
+      OSRM_UPSTREAM: osrm:5000
+      PHOTON_UPSTREAM: photon:2322
+      RESOLVER: 127.0.0.11
+    expose:
+      - "80"
+    volumes:
+      # Tiles uploaded once to the server with scripts/upload-data.sh.
+      - ${MAP_TILES_DIR:-/data/map-server/tiles}:/srv/map/tiles:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  osrm-data:
+  photon-data:

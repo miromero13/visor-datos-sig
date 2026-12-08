@@ -1,0 +1,7 @@
+# Build context is map-server/. Keep large data and local runtime state out of it.
+data/
+.run/
+.git
+.DS_Store
+**/.DS_Store
+docs/
