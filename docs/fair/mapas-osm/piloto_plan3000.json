@@ -1,0 +1,739 @@
+{
+ "extent": "piloto_plan3000",
+ "attribution": "© OpenStreetMap contributors (ODbL) - https://www.openstreetmap.org/copyright",
+ "osm_snapshot": "2026-12-08T03:31:31Z",
+ "bbox": {
+  "south": -17.852,
+  "west": -63.148,
+  "north": -17.812,
+  "east": -63.103
+ },
+ "projection": {
+  "type": "equirectangular",
+  "center_lat": -17.832,
+  "center_lon": -63.1255,
+  "origin": "top-left = (west, north); x east, y south; units = meters",
+  "meters_per_deg_lon": 105972.0215,
+  "meters_per_deg_lat": 110574.0
+ },
+ "viewBox": [
+  0,
+  0,
+  4769,
+  4423
+ ],
+ "simplification": {
+  "algorithm": "Douglas-Peucker",
+  "tolerance_m": 3.0,
+  "coord_rounding": "integer meters"
+ },
+ "counts": {
+  "parks": {
+   "path_elements": 1,
+   "polylines": 25
+  },
+  "water": {
+   "path_elements": 0,
+   "polylines": 0
+  },
+  "canals": {
+   "path_elements": 2,
+   "polylines": 183
+  },
+  "roads-minor": {
+   "path_elements": 3,
+   "polylines": 898
+  },
+  "roads-tertiary": {
+   "path_elements": 2,
+   "polylines": 85
+  },
+  "roads-secondary": {
+   "path_elements": 2,
+   "polylines": 112
+  },
+  "roads-primary": {
+   "path_elements": 0,
+   "polylines": 0
+  }
+ },
+ "toXY": "function toXY(lon,lat){return [(lon-(-63.148))*105972.0215,(-17.812-lat)*110574.0000];}",
+ "pois": [
+  {
+   "type": "clinic",
+   "name": "Clinica Medicos San Isidro",
+   "osm": "way/441812462",
+   "lat": -17.812599,
+   "lon": -63.132864,
+   "x": 1604.0,
+   "y": 66.3
+  },
+  {
+   "type": "clinic",
+   "name": "Clínica el Buen Samaritano",
+   "osm": "way/475943242",
+   "lat": -17.823503,
+   "lon": -63.138796,
+   "x": 975.4,
+   "y": 1271.9
+  },
+  {
+   "type": "clinic",
+   "name": "Red de Salud Este",
+   "osm": "way/475943224",
+   "lat": -17.815249,
+   "lon": -63.134758,
+   "x": 1403.2,
+   "y": 359.3
+  },
+  {
+   "type": "hospital",
+   "name": "",
+   "osm": "way/475943279",
+   "lat": -17.830417,
+   "lon": -63.122938,
+   "x": 2655.8,
+   "y": 2036.5
+  },
+  {
+   "type": "hospital",
+   "name": "Centro de Salud Municipal 12 de Diciembre",
+   "osm": "node/7473536538",
+   "lat": -17.819103,
+   "lon": -63.130541,
+   "x": 1850.1,
+   "y": 785.4
+  },
+  {
+   "type": "hospital",
+   "name": "Centro de Salud Municipal 12 de Diciembre",
+   "osm": "way/1084564609",
+   "lat": -17.819842,
+   "lon": -63.130309,
+   "x": 1874.8,
+   "y": 867.1
+  },
+  {
+   "type": "hospital",
+   "name": "Centro de Salud Municipal 25 de Diciembre",
+   "osm": "way/475891701",
+   "lat": -17.815457,
+   "lon": -63.142131,
+   "x": 621.9,
+   "y": 382.3
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Municipal Plan 3000",
+   "osm": "way/449120472",
+   "lat": -17.839153,
+   "lon": -63.109221,
+   "x": 4109.5,
+   "y": 3002.4
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Virgen Milagrosa Proyecto Hombres Nuevos",
+   "osm": "way/1086930353",
+   "lat": -17.824973,
+   "lon": -63.132392,
+   "x": 1654.1,
+   "y": 1434.5
+  },
+  {
+   "type": "police",
+   "name": "",
+   "osm": "way/614129480",
+   "lat": -17.836889,
+   "lon": -63.126972,
+   "x": 2228.3,
+   "y": 2752.0
+  },
+  {
+   "type": "police",
+   "name": "Estación Policial Integral",
+   "osm": "way/705637888",
+   "lat": -17.851687,
+   "lon": -63.116821,
+   "x": 3304.1,
+   "y": 4388.3
+  },
+  {
+   "type": "police",
+   "name": "Policia - Comando Regional Plan 3000",
+   "osm": "node/4696228145",
+   "lat": -17.836932,
+   "lon": -63.127001,
+   "x": 2225.3,
+   "y": 2756.8
+  }
+ ],
+ "places": [
+  {
+   "type": "neighbourhood",
+   "name": "12 de Diciembre",
+   "lat": -17.8221989,
+   "lon": -63.1317965,
+   "x": 1717.1,
+   "y": 1127.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "13 de Julio",
+   "lat": -17.8348637,
+   "lon": -63.1202857,
+   "x": 2936.9,
+   "y": 2528.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "15 de Septiembre",
+   "lat": -17.8143346,
+   "lon": -63.1268254,
+   "x": 2243.9,
+   "y": 258.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "16 de Julio",
+   "lat": -17.8203119,
+   "lon": -63.1326127,
+   "x": 1630.6,
+   "y": 919.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "18 de Marzo",
+   "lat": -17.8209043,
+   "lon": -63.1387496,
+   "x": 980.3,
+   "y": 984.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "24 de Septiembre",
+   "lat": -17.8205767,
+   "lon": -63.1289722,
+   "x": 2016.4,
+   "y": 948.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "27 de Mayo",
+   "lat": -17.8310895,
+   "lon": -63.1322256,
+   "x": 1671.6,
+   "y": 2110.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "27 de Septiembre",
+   "lat": -17.8351224,
+   "lon": -63.1106566,
+   "x": 3957.4,
+   "y": 2556.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "7 de Julio",
+   "lat": -17.8301309,
+   "lon": -63.1090816,
+   "x": 4124.3,
+   "y": 2004.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Copacabana",
+   "lat": -17.8247733,
+   "lon": -63.1295322,
+   "x": 1957.1,
+   "y": 1412.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Cristal",
+   "lat": -17.8236838,
+   "lon": -63.1111734,
+   "x": 3902.6,
+   "y": 1291.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Cupesí Terrado",
+   "lat": -17.8288187,
+   "lon": -63.1147891,
+   "x": 3519.4,
+   "y": 1859.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Daniel Campos",
+   "lat": -17.8313791,
+   "lon": -63.1214868,
+   "x": 2809.7,
+   "y": 2142.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Internacional",
+   "lat": -17.8197962,
+   "lon": -63.1113904,
+   "x": 3879.6,
+   "y": 862.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Mauro Bertero",
+   "lat": -17.8139598,
+   "lon": -63.1147416,
+   "x": 3524.5,
+   "y": 216.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Mineros",
+   "lat": -17.8229563,
+   "lon": -63.1208123,
+   "x": 2881.1,
+   "y": 1211.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Miraflores",
+   "lat": -17.8317867,
+   "lon": -63.11882,
+   "x": 3092.3,
+   "y": 2187.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Municipal 30 de Octubre",
+   "lat": -17.8238864,
+   "lon": -63.1239816,
+   "x": 2545.3,
+   "y": 1314.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Nelson Nuñez",
+   "lat": -17.8120578,
+   "lon": -63.146361,
+   "x": 173.7,
+   "y": 6.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Nuevo Mundo",
+   "lat": -17.8282468,
+   "lon": -63.1275526,
+   "x": 2166.9,
+   "y": 1796.5
+  },
+  {
+   "type": "suburb",
+   "name": "Plan 3000",
+   "lat": -17.8367037,
+   "lon": -63.125691,
+   "x": 2364.1,
+   "y": 2731.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Antonio",
+   "lat": -17.8295894,
+   "lon": -63.1239687,
+   "x": 2546.6,
+   "y": 1944.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Isidro",
+   "lat": -17.812944,
+   "lon": -63.1328995,
+   "x": 1600.2,
+   "y": 104.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Jorge",
+   "lat": -17.8351224,
+   "lon": -63.1059877,
+   "x": 4452.1,
+   "y": 2556.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Martín",
+   "lat": -17.8157707,
+   "lon": -63.1214464,
+   "x": 2813.9,
+   "y": 416.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Santa Elena",
+   "lat": -17.8259356,
+   "lon": -63.115488,
+   "x": 3445.4,
+   "y": 1540.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Simón Bolívar",
+   "lat": -17.8257049,
+   "lon": -63.1363463,
+   "x": 1235.0,
+   "y": 1515.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización Cañada Pailita",
+   "lat": -17.8159247,
+   "lon": -63.146216,
+   "x": 189.1,
+   "y": 434.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urkupiña",
+   "lat": -17.834568,
+   "lon": -63.1163836,
+   "x": 3350.5,
+   "y": 2495.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Gladys",
+   "lat": -17.8216595,
+   "lon": -63.1181805,
+   "x": 3160.0,
+   "y": 1068.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Unión",
+   "lat": -17.8216398,
+   "lon": -63.1416035,
+   "x": 677.9,
+   "y": 1065.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Victoria",
+   "lat": -17.8154823,
+   "lon": -63.1109664,
+   "x": 3924.5,
+   "y": 385.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Zona Central",
+   "lat": -17.8261405,
+   "lon": -63.1315248,
+   "x": 1745.9,
+   "y": 1563.6
+  }
+ ],
+ "labels": [
+  {
+   "name": "Avenida 16 de Julio",
+   "kind": "road",
+   "x": 1923.7,
+   "y": 1053.2,
+   "angle": -28.4,
+   "lon": -63.129847,
+   "lat": -17.821525,
+   "length_m_in_extent": 2053
+  },
+  {
+   "name": "Avenida 18 de Marzo",
+   "kind": "road",
+   "x": 1416.5,
+   "y": 1120.3,
+   "angle": 45.4,
+   "lon": -63.134633,
+   "lat": -17.822132,
+   "length_m_in_extent": 2416
+  },
+  {
+   "name": "Avenida 24 de Septiembre",
+   "kind": "road",
+   "x": 2191.5,
+   "y": 589.0,
+   "angle": 61.9,
+   "lon": -63.12732,
+   "lat": -17.817326,
+   "length_m_in_extent": 1865
+  },
+  {
+   "name": "Avenida 30 de Octubre",
+   "kind": "road",
+   "x": 4245.3,
+   "y": 93.8,
+   "angle": -28.9,
+   "lon": -63.107939,
+   "lat": -17.812848,
+   "length_m_in_extent": 433
+  },
+  {
+   "name": "Avenida 8 de Septiembre",
+   "kind": "road",
+   "x": 2299.7,
+   "y": 449.2,
+   "angle": 28.9,
+   "lon": -63.126299,
+   "lat": -17.816063,
+   "length_m_in_extent": 1100
+  },
+  {
+   "name": "Avenida 8vo Anillo",
+   "kind": "road",
+   "x": 4071.0,
+   "y": 90.2,
+   "angle": -86.8,
+   "lon": -63.109585,
+   "lat": -17.812816,
+   "length_m_in_extent": 421
+  },
+  {
+   "name": "Avenida Arroyitos",
+   "kind": "road",
+   "x": 3910.6,
+   "y": 627.6,
+   "angle": 23.8,
+   "lon": -63.111098,
+   "lat": -17.817676,
+   "length_m_in_extent": 1961
+  },
+  {
+   "name": "Avenida Belén",
+   "kind": "road",
+   "x": 686.6,
+   "y": 278.2,
+   "angle": -40.1,
+   "lon": -63.141521,
+   "lat": -17.814516,
+   "length_m_in_extent": 1306
+  },
+  {
+   "name": "Avenida Bolivia",
+   "kind": "road",
+   "x": 1676.0,
+   "y": 669.3,
+   "angle": -41.5,
+   "lon": -63.132185,
+   "lat": -17.818053,
+   "length_m_in_extent": 1029
+  },
+  {
+   "name": "Avenida El Fuerte",
+   "kind": "road",
+   "x": 81.6,
+   "y": 3976.6,
+   "angle": 78.9,
+   "lon": -63.14723,
+   "lat": -17.847963,
+   "length_m_in_extent": 818
+  },
+  {
+   "name": "Avenida El Mechero",
+   "kind": "road",
+   "x": 2018.5,
+   "y": 1993.2,
+   "angle": 61.8,
+   "lon": -63.128953,
+   "lat": -17.830026,
+   "length_m_in_extent": 2677
+  },
+  {
+   "name": "Avenida La Campana",
+   "kind": "road",
+   "x": 3234.7,
+   "y": 628.2,
+   "angle": -27.0,
+   "lon": -63.117476,
+   "lat": -17.817681,
+   "length_m_in_extent": 5195
+  },
+  {
+   "name": "Avenida Marcelo Quiroga Santa Cruz",
+   "kind": "road",
+   "x": 3511.1,
+   "y": 2148.0,
+   "angle": 17.9,
+   "lon": -63.114867,
+   "lat": -17.831426,
+   "length_m_in_extent": 1856
+  },
+  {
+   "name": "Avenida Monseñor Nicolás Castellanos Franco",
+   "kind": "road",
+   "x": 978.9,
+   "y": 447.2,
+   "angle": -43.5,
+   "lon": -63.138762,
+   "lat": -17.816044,
+   "length_m_in_extent": 3291
+  },
+  {
+   "name": "Avenida Octavo Anillo",
+   "kind": "road",
+   "x": 3842.4,
+   "y": 1237.6,
+   "angle": -29.1,
+   "lon": -63.111742,
+   "lat": -17.823192,
+   "length_m_in_extent": 452
+  },
+  {
+   "name": "Avenida Paurito",
+   "kind": "road",
+   "x": 4126.8,
+   "y": 3433.2,
+   "angle": 57.6,
+   "lon": -63.109058,
+   "lat": -17.843049,
+   "length_m_in_extent": 12353
+  },
+  {
+   "name": "Avenida Plan Tres Mil",
+   "kind": "road",
+   "x": 1340.2,
+   "y": 1670.6,
+   "angle": -26.9,
+   "lon": -63.135353,
+   "lat": -17.827109,
+   "length_m_in_extent": 1739
+  },
+  {
+   "name": "Avenida Radial 10",
+   "kind": "road",
+   "x": 2566.0,
+   "y": 115.8,
+   "angle": 3.4,
+   "lon": -63.123786,
+   "lat": -17.813047,
+   "length_m_in_extent": 5635
+  },
+  {
+   "name": "Avenida San Aurelio",
+   "kind": "road",
+   "x": 269.7,
+   "y": 1322.2,
+   "angle": 44.9,
+   "lon": -63.145455,
+   "lat": -17.823957,
+   "length_m_in_extent": 2564
+  },
+  {
+   "name": "Avenida Transcontinental",
+   "kind": "road",
+   "x": 3166.2,
+   "y": 1562.5,
+   "angle": -28.2,
+   "lon": -63.118122,
+   "lat": -17.826131,
+   "length_m_in_extent": 5308
+  },
+  {
+   "name": "Calle 10 de Octubre",
+   "kind": "road",
+   "x": 3282.7,
+   "y": 1065.3,
+   "angle": 62.3,
+   "lon": -63.117023,
+   "lat": -17.821634,
+   "length_m_in_extent": 1958
+  },
+  {
+   "name": "Calle 8",
+   "kind": "road",
+   "x": 3334.1,
+   "y": 1304.5,
+   "angle": -26.9,
+   "lon": -63.116538,
+   "lat": -17.823797,
+   "length_m_in_extent": 5433
+  },
+  {
+   "name": "Calle A",
+   "kind": "road",
+   "x": 196.0,
+   "y": 159.7,
+   "angle": -39.6,
+   "lon": -63.14615,
+   "lat": -17.813445,
+   "length_m_in_extent": 1625
+  },
+  {
+   "name": "Calle C",
+   "kind": "road",
+   "x": 2555.9,
+   "y": 1704.1,
+   "angle": 60.9,
+   "lon": -63.123881,
+   "lat": -17.827411,
+   "length_m_in_extent": 719
+  },
+  {
+   "name": "Calle Libertadores",
+   "kind": "road",
+   "x": 3630.7,
+   "y": 3762.1,
+   "angle": -25.1,
+   "lon": -63.113739,
+   "lat": -17.846024,
+   "length_m_in_extent": 1253
+  },
+  {
+   "name": "Calle Pacífico",
+   "kind": "road",
+   "x": 2618.8,
+   "y": 2182.0,
+   "angle": -27.6,
+   "lon": -63.123288,
+   "lat": -17.831733,
+   "length_m_in_extent": 882
+  },
+  {
+   "name": "Calle Palmar Viruez",
+   "kind": "road",
+   "x": 2428.7,
+   "y": 3647.8,
+   "angle": 52.1,
+   "lon": -63.125082,
+   "lat": -17.84499,
+   "length_m_in_extent": 2020
+  },
+  {
+   "name": "Calle Piraícito",
+   "kind": "road",
+   "x": 3088.0,
+   "y": 2496.9,
+   "angle": -70.3,
+   "lon": -63.11886,
+   "lat": -17.834581,
+   "length_m_in_extent": 946
+  },
+  {
+   "name": "Calle Virgen de Cotoca",
+   "kind": "road",
+   "x": 2117.4,
+   "y": 2533.5,
+   "angle": -28.1,
+   "lon": -63.128019,
+   "lat": -17.834912,
+   "length_m_in_extent": 334
+  },
+  {
+   "name": "Canal Palamar Viruez",
+   "kind": "waterway",
+   "x": 1516.3,
+   "y": 2734.7,
+   "angle": 50.1,
+   "lon": -63.133692,
+   "lat": -17.836732,
+   "length_m_in_extent": 4417
+  }
+ ]
+}

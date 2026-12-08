@@ -1,0 +1,3131 @@
+{
+ "extent": "ciudad",
+ "attribution": "© OpenStreetMap contributors (ODbL) - https://www.openstreetmap.org/copyright",
+ "osm_snapshot": "2026-12-08T03:31:31Z",
+ "bbox": {
+  "south": -17.86,
+  "west": -63.24,
+  "north": -17.72,
+  "east": -63.1
+ },
+ "projection": {
+  "type": "equirectangular",
+  "center_lat": -17.79,
+  "center_lon": -63.17,
+  "origin": "top-left = (west, north); x east, y south; units = meters",
+  "meters_per_deg_lon": 105996.9817,
+  "meters_per_deg_lat": 110574.0
+ },
+ "viewBox": [
+  0,
+  0,
+  14840,
+  15480
+ ],
+ "simplification": {
+  "algorithm": "Douglas-Peucker",
+  "tolerance_m": 12.0,
+  "coord_rounding": "integer meters"
+ },
+ "counts": {
+  "parks": {
+   "path_elements": 1,
+   "polylines": 7
+  },
+  "water": {
+   "path_elements": 1,
+   "polylines": 106
+  },
+  "canals": {
+   "path_elements": 4,
+   "polylines": 1211
+  },
+  "roads-minor": {
+   "path_elements": 0,
+   "polylines": 0
+  },
+  "roads-tertiary": {
+   "path_elements": 2,
+   "polylines": 1155
+  },
+  "roads-secondary": {
+   "path_elements": 2,
+   "polylines": 1663
+  },
+  "roads-primary": {
+   "path_elements": 4,
+   "polylines": 1287
+  }
+ },
+ "toXY": "function toXY(lon,lat){return [(lon-(-63.24))*105996.9817,(-17.72-lat)*110574.0000];}",
+ "pois": [
+  {
+   "type": "fire_station",
+   "name": "Bombero Voluntarios",
+   "osm": "way/288302623",
+   "lat": -17.764093,
+   "lon": -63.148468,
+   "x": 9702.1,
+   "y": 4875.5
+  },
+  {
+   "type": "fire_station",
+   "name": "Bomberos",
+   "osm": "node/11221659048",
+   "lat": -17.783284,
+   "lon": -63.206287,
+   "x": 3573.5,
+   "y": 6997.6
+  },
+  {
+   "type": "fire_station",
+   "name": "Bomberos UDEM",
+   "osm": "way/838426508",
+   "lat": -17.764451,
+   "lon": -63.145421,
+   "x": 10025.1,
+   "y": 4915.1
+  },
+  {
+   "type": "fire_station",
+   "name": "Fundación Rescate Urbano",
+   "osm": "way/863637064",
+   "lat": -17.801976,
+   "lon": -63.133665,
+   "x": 11271.2,
+   "y": 9064.4
+  },
+  {
+   "type": "fire_station",
+   "name": "Unidad de Bomberos",
+   "osm": "node/4411576932",
+   "lat": -17.800637,
+   "lon": -63.175029,
+   "x": 6886.7,
+   "y": 8916.4
+  },
+  {
+   "type": "fire_station",
+   "name": "Unidad de Bomberos",
+   "osm": "way/840706760",
+   "lat": -17.800897,
+   "lon": -63.17497,
+   "x": 6892.9,
+   "y": 8945.1
+  },
+  {
+   "type": "hospital",
+   "name": "C.S. Bolinter",
+   "osm": "way/617199779",
+   "lat": -17.763133,
+   "lon": -63.113886,
+   "x": 13367.7,
+   "y": 4769.3
+  },
+  {
+   "type": "hospital",
+   "name": "C.S. Brígida",
+   "osm": "way/1567716010",
+   "lat": -17.756458,
+   "lon": -63.194968,
+   "x": 4773.3,
+   "y": 4031.3
+  },
+  {
+   "type": "hospital",
+   "name": "C.S. Elvira Wunderlich",
+   "osm": "way/756663353",
+   "lat": -17.802075,
+   "lon": -63.183499,
+   "x": 5989.0,
+   "y": 9075.4
+  },
+  {
+   "type": "hospital",
+   "name": "C.S. Lazareto",
+   "osm": "way/1316953768",
+   "lat": -17.783726,
+   "lon": -63.159579,
+   "x": 8524.4,
+   "y": 7046.4
+  },
+  {
+   "type": "hospital",
+   "name": "C.S. Santa Isabel",
+   "osm": "node/10740022828",
+   "lat": -17.769791,
+   "lon": -63.150672,
+   "x": 9468.5,
+   "y": 5505.6
+  },
+  {
+   "type": "hospital",
+   "name": "C.S. Universitario Norte",
+   "osm": "way/624721950",
+   "lat": -17.721917,
+   "lon": -63.159601,
+   "x": 8522.1,
+   "y": 212.0
+  },
+  {
+   "type": "hospital",
+   "name": "C.S. Virgen de Fátima",
+   "osm": "node/11173585109",
+   "lat": -17.815161,
+   "lon": -63.199727,
+   "x": 4268.8,
+   "y": 10522.3
+  },
+  {
+   "type": "hospital",
+   "name": "Caja Petrolera de Salud",
+   "osm": "way/737473915",
+   "lat": -17.77714,
+   "lon": -63.18614,
+   "x": 5708.9,
+   "y": 6318.2
+  },
+  {
+   "type": "hospital",
+   "name": "Caja Petrolera de Salud \"Andrés Ibañez\"",
+   "osm": "node/10768964005",
+   "lat": -17.792775,
+   "lon": -63.179198,
+   "x": 6444.8,
+   "y": 8047.1
+  },
+  {
+   "type": "hospital",
+   "name": "Caja Petrolera de Salud Guaracachi",
+   "osm": "way/410560752",
+   "lat": -17.785825,
+   "lon": -63.146663,
+   "x": 9893.4,
+   "y": 7278.6
+  },
+  {
+   "type": "hospital",
+   "name": "Caja de Salud de Caminos",
+   "osm": "way/431047249",
+   "lat": -17.77571,
+   "lon": -63.154694,
+   "x": 9042.2,
+   "y": 6160.1
+  },
+  {
+   "type": "hospital",
+   "name": "Caja de Salud de la Banca Privada",
+   "osm": "node/11826385569",
+   "lat": -17.776998,
+   "lon": -63.185347,
+   "x": 5793.1,
+   "y": 6302.5
+  },
+  {
+   "type": "hospital",
+   "name": "Centro Médico ProSalud La Morita",
+   "osm": "way/165839525",
+   "lat": -17.815695,
+   "lon": -63.179942,
+   "x": 6366.0,
+   "y": 10581.4
+  },
+  {
+   "type": "hospital",
+   "name": "Centro de Salud Mental",
+   "osm": "way/501838531",
+   "lat": -17.81349,
+   "lon": -63.18531,
+   "x": 5797.0,
+   "y": 10337.6
+  },
+  {
+   "type": "hospital",
+   "name": "Centro de Salud Municipal 12 de Diciembre",
+   "osm": "node/7473536538",
+   "lat": -17.819103,
+   "lon": -63.130541,
+   "x": 11602.3,
+   "y": 10958.2
+  },
+  {
+   "type": "hospital",
+   "name": "Centro de Salud Municipal 12 de Diciembre",
+   "osm": "way/1084564609",
+   "lat": -17.819842,
+   "lon": -63.130309,
+   "x": 11626.9,
+   "y": 11039.9
+  },
+  {
+   "type": "hospital",
+   "name": "Centro de Salud Municipal 25 de Diciembre",
+   "osm": "way/475891701",
+   "lat": -17.815457,
+   "lon": -63.142131,
+   "x": 10373.8,
+   "y": 10555.1
+  },
+  {
+   "type": "hospital",
+   "name": "Centro de Salud Municipal DM 9",
+   "osm": "way/150699097",
+   "lat": -17.829611,
+   "lon": -63.178045,
+   "x": 6567.0,
+   "y": 12120.1
+  },
+  {
+   "type": "hospital",
+   "name": "Clinca Dental La Vie",
+   "osm": "node/9437776987",
+   "lat": -17.772669,
+   "lon": -63.175942,
+   "x": 6789.9,
+   "y": 5823.8
+  },
+  {
+   "type": "hospital",
+   "name": "Clinica Medica Policial",
+   "osm": "way/216864009",
+   "lat": -17.807949,
+   "lon": -63.20023,
+   "x": 4215.5,
+   "y": 9724.9
+  },
+  {
+   "type": "hospital",
+   "name": "Clínica CIES Regional Santa Cruz",
+   "osm": "way/1573149532",
+   "lat": -17.760565,
+   "lon": -63.16672,
+   "x": 7767.4,
+   "y": 4485.4
+  },
+  {
+   "type": "hospital",
+   "name": "Clínica Hermanas Padilla SRL",
+   "osm": "way/1573150061",
+   "lat": -17.856968,
+   "lon": -63.192143,
+   "x": 5072.7,
+   "y": 15145.0
+  },
+  {
+   "type": "hospital",
+   "name": "Clínica MedicalCenter Neurocenter",
+   "osm": "way/437873841",
+   "lat": -17.745722,
+   "lon": -63.174129,
+   "x": 6982.1,
+   "y": 2844.2
+  },
+  {
+   "type": "hospital",
+   "name": "Clínica Niño Jesús",
+   "osm": "way/441339160",
+   "lat": -17.778673,
+   "lon": -63.187904,
+   "x": 5522.0,
+   "y": 6487.7
+  },
+  {
+   "type": "hospital",
+   "name": "Clínica Ángel Foianini",
+   "osm": "way/442131848",
+   "lat": -17.791521,
+   "lon": -63.180128,
+   "x": 6346.2,
+   "y": 7908.4
+  },
+  {
+   "type": "hospital",
+   "name": "Cns Los Tusequis",
+   "osm": "node/13279808701",
+   "lat": -17.742427,
+   "lon": -63.154532,
+   "x": 9059.4,
+   "y": 2479.9
+  },
+  {
+   "type": "hospital",
+   "name": "Cossmil",
+   "osm": "way/959734226",
+   "lat": -17.783967,
+   "lon": -63.186962,
+   "x": 5621.9,
+   "y": 7073.1
+  },
+  {
+   "type": "hospital",
+   "name": "Critical Center Los Ángeles",
+   "osm": "way/1575887576",
+   "lat": -17.791028,
+   "lon": -63.181878,
+   "x": 6160.7,
+   "y": 7853.8
+  },
+  {
+   "type": "hospital",
+   "name": "Fundación Adolfo Kolping - Centro Multifuncional",
+   "osm": "way/441716089",
+   "lat": -17.773542,
+   "lon": -63.171677,
+   "x": 7242.1,
+   "y": 5920.3
+  },
+  {
+   "type": "hospital",
+   "name": "GAVADENT Clínica Dental",
+   "osm": "node/7270607381",
+   "lat": -17.736273,
+   "lon": -63.103594,
+   "x": 14458.7,
+   "y": 1799.4
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Católico",
+   "osm": "way/83624247",
+   "lat": -17.736116,
+   "lon": -63.161433,
+   "x": 8327.9,
+   "y": 1782.0
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Japonés",
+   "osm": "way/288306603",
+   "lat": -17.773327,
+   "lon": -63.155015,
+   "x": 9008.2,
+   "y": 5896.6
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Materno Infantil",
+   "osm": "way/674542562",
+   "lat": -17.777537,
+   "lon": -63.187267,
+   "x": 5589.6,
+   "y": 6362.1
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Municipal Bajío del Oriente",
+   "osm": "way/582169328",
+   "lat": -17.832209,
+   "lon": -63.20934,
+   "x": 3249.8,
+   "y": 12407.4
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Municipal Francés",
+   "osm": "way/1085321150",
+   "lat": -17.854736,
+   "lon": -63.189741,
+   "x": 5327.3,
+   "y": 14898.3
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Municipal Pampa de la Isla",
+   "osm": "way/1154827246",
+   "lat": -17.759368,
+   "lon": -63.107127,
+   "x": 14084.1,
+   "y": 4353.1
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Municipal Plan 3000",
+   "osm": "way/449120472",
+   "lat": -17.839153,
+   "lon": -63.109221,
+   "x": 13862.2,
+   "y": 13175.2
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Municipal Villa Primero de Mayo",
+   "osm": "way/725960592",
+   "lat": -17.799539,
+   "lon": -63.117768,
+   "x": 12956.3,
+   "y": 8794.9
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Obrero 3",
+   "osm": "way/380593388",
+   "lat": -17.767162,
+   "lon": -63.157627,
+   "x": 8731.3,
+   "y": 5214.9
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Obrero Villa 1 de Mayo",
+   "osm": "way/442218504",
+   "lat": -17.807566,
+   "lon": -63.138385,
+   "x": 10770.8,
+   "y": 9682.5
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Psiquiátrico Benito Menni",
+   "osm": "node/9329021700",
+   "lat": -17.807227,
+   "lon": -63.228092,
+   "x": 1262.2,
+   "y": 9645.1
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital San Juan de Dios",
+   "osm": "way/442501831",
+   "lat": -17.778732,
+   "lon": -63.186545,
+   "x": 5666.0,
+   "y": 6494.2
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Universitario Hernández Vera",
+   "osm": "way/728096581",
+   "lat": -17.79774,
+   "lon": -63.135679,
+   "x": 11057.7,
+   "y": 8596.0
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital Virgen Milagrosa Proyecto Hombres Nuevos",
+   "osm": "way/1086930353",
+   "lat": -17.824973,
+   "lon": -63.132392,
+   "x": 11406.2,
+   "y": 11607.3
+  },
+  {
+   "type": "hospital",
+   "name": "Hospital de Niños",
+   "osm": "way/442807024",
+   "lat": -17.780712,
+   "lon": -63.186665,
+   "x": 5653.3,
+   "y": 6713.2
+  },
+  {
+   "type": "hospital",
+   "name": "Instituto Oncológico del Oriente Boliviano",
+   "osm": "way/1084552956",
+   "lat": -17.762864,
+   "lon": -63.194198,
+   "x": 4854.8,
+   "y": 4739.7
+  },
+  {
+   "type": "hospital",
+   "name": "Maternidad Percy Boland",
+   "osm": "node/6404500966",
+   "lat": -17.778352,
+   "lon": -63.187133,
+   "x": 5603.8,
+   "y": 6452.2
+  },
+  {
+   "type": "hospital",
+   "name": "ProSalud La Madre",
+   "osm": "node/1005942010",
+   "lat": -17.790479,
+   "lon": -63.211081,
+   "x": 3065.3,
+   "y": 7793.2
+  },
+  {
+   "type": "hospital",
+   "name": "Prosalud Especialidades Médicas",
+   "osm": "way/1085332243",
+   "lat": -17.766141,
+   "lon": -63.171138,
+   "x": 7299.1,
+   "y": 5102.0
+  },
+  {
+   "type": "hospital",
+   "name": "Prosalud La Morita",
+   "osm": "way/319238434",
+   "lat": -17.815813,
+   "lon": -63.179865,
+   "x": 6374.1,
+   "y": 10594.4
+  },
+  {
+   "type": "hospital",
+   "name": "SISME",
+   "osm": "node/4474337289",
+   "lat": -17.804975,
+   "lon": -63.14734,
+   "x": 9821.7,
+   "y": 9396.1
+  },
+  {
+   "type": "hospital",
+   "name": "Salud Intercultural - Clínica de Medicina Natural",
+   "osm": "node/4352967488",
+   "lat": -17.778355,
+   "lon": -63.181212,
+   "x": 6231.4,
+   "y": 6452.6
+  }
+ ],
+ "places": [
+  {
+   "type": "neighbourhood",
+   "name": "10 de Abril",
+   "lat": -17.8457318,
+   "lon": -63.1741633,
+   "x": 6978.5,
+   "y": 13902.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "12 de Diciembre",
+   "lat": -17.8221989,
+   "lon": -63.1317965,
+   "x": 11469.2,
+   "y": 11300.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "13 de Enero",
+   "lat": -17.8243943,
+   "lon": -63.2206172,
+   "x": 2054.5,
+   "y": 11543.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "13 de Julio",
+   "lat": -17.8348637,
+   "lon": -63.1202857,
+   "x": 12689.4,
+   "y": 12700.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "15 de Diciembre",
+   "lat": -17.7371837,
+   "lon": -63.1445581,
+   "x": 10116.6,
+   "y": 1900.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "15 de Septiembre",
+   "lat": -17.8143346,
+   "lon": -63.1268254,
+   "x": 11996.2,
+   "y": 10431.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "16 de Julio",
+   "lat": -17.7501104,
+   "lon": -63.1118439,
+   "x": 13584.2,
+   "y": 3329.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "16 de Julio",
+   "lat": -17.8203119,
+   "lon": -63.1326127,
+   "x": 11382.7,
+   "y": 11091.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "16 de Noviembre",
+   "lat": -17.8251483,
+   "lon": -63.1750822,
+   "x": 6881.1,
+   "y": 11626.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "18 de Marzo",
+   "lat": -17.8209043,
+   "lon": -63.1387496,
+   "x": 10732.2,
+   "y": 11157.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "18 de Marzo",
+   "lat": -17.7900328,
+   "lon": -63.1191918,
+   "x": 12805.3,
+   "y": 7743.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "2 de Abril",
+   "lat": -17.7506783,
+   "lon": -63.1950618,
+   "x": 4763.3,
+   "y": 3392.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "2 de Agosto",
+   "lat": -17.7505154,
+   "lon": -63.1540724,
+   "x": 9108.1,
+   "y": 3374.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "2 de Febrero",
+   "lat": -17.7408521,
+   "lon": -63.1722302,
+   "x": 7183.4,
+   "y": 2305.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "2 de Mayo",
+   "lat": -17.7949261,
+   "lon": -63.1197872,
+   "x": 12742.2,
+   "y": 8284.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "21 de Enero",
+   "lat": -17.7772284,
+   "lon": -63.1341668,
+   "x": 11218.0,
+   "y": 6328.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "23 de Marzo",
+   "lat": -17.7602481,
+   "lon": -63.1809655,
+   "x": 6257.5,
+   "y": 4450.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "23 de Marzo",
+   "lat": -17.8238259,
+   "lon": -63.2075943,
+   "x": 3434.9,
+   "y": 11480.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "23 de Noviembre",
+   "lat": -17.7224041,
+   "lon": -63.1564423,
+   "x": 8856.9,
+   "y": 265.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "24 de Septiembre",
+   "lat": -17.7543386,
+   "lon": -63.1862642,
+   "x": 5695.8,
+   "y": 3797.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "24 de Septiembre",
+   "lat": -17.8185401,
+   "lon": -63.2056079,
+   "x": 3645.5,
+   "y": 10896.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "24 de Septiembre",
+   "lat": -17.8205767,
+   "lon": -63.1289722,
+   "x": 11768.6,
+   "y": 11121.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "24 de Septiembre",
+   "lat": -17.7224137,
+   "lon": -63.1784383,
+   "x": 6525.4,
+   "y": 266.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "26 de Abril",
+   "lat": -17.8274306,
+   "lon": -63.1727014,
+   "x": 7133.4,
+   "y": 11879.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "26 de Enero",
+   "lat": -17.8184923,
+   "lon": -63.2127777,
+   "x": 2885.5,
+   "y": 10890.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "27 de Mayo",
+   "lat": -17.8310895,
+   "lon": -63.1322256,
+   "x": 11423.8,
+   "y": 12283.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "27 de Septiembre",
+   "lat": -17.8351224,
+   "lon": -63.1106566,
+   "x": 13710.0,
+   "y": 12729.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "3 de Mayo",
+   "lat": -17.8042016,
+   "lon": -63.1055823,
+   "x": 14247.9,
+   "y": 9310.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "30 de Agosto",
+   "lat": -17.723041,
+   "lon": -63.1346198,
+   "x": 11170.0,
+   "y": 336.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "30 de Agosto",
+   "lat": -17.8390718,
+   "lon": -63.2108725,
+   "x": 3087.4,
+   "y": 13166.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "4 de Noviembre",
+   "lat": -17.780759,
+   "lon": -63.2099536,
+   "x": 3184.8,
+   "y": 6718.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "5 de Noviembre",
+   "lat": -17.8086042,
+   "lon": -63.1308648,
+   "x": 11568.0,
+   "y": 9797.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "5 de Octubre",
+   "lat": -17.8538674,
+   "lon": -63.2030553,
+   "x": 3916.0,
+   "y": 14802.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "7 de Julio",
+   "lat": -17.8301309,
+   "lon": -63.1090816,
+   "x": 13877.0,
+   "y": 12177.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "8 de Diciembre",
+   "lat": -17.7322451,
+   "lon": -63.1324388,
+   "x": 11401.2,
+   "y": 1354.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "9 de Junio",
+   "lat": -17.8107493,
+   "lon": -63.126305,
+   "x": 12051.3,
+   "y": 10034.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Aerosur",
+   "lat": -17.7276078,
+   "lon": -63.1504325,
+   "x": 9493.9,
+   "y": 841.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Alto Olivo",
+   "lat": -17.8332386,
+   "lon": -63.179736,
+   "x": 6387.8,
+   "y": 12521.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Ambrosio Villarroel",
+   "lat": -17.7913169,
+   "lon": -63.2272947,
+   "x": 1346.7,
+   "y": 7885.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Avaroa",
+   "lat": -17.7652319,
+   "lon": -63.1892422,
+   "x": 5380.2,
+   "y": 5001.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Bajo Olivo",
+   "lat": -17.8296157,
+   "lon": -63.179809,
+   "x": 6380.1,
+   "y": 12120.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Bajío Sur",
+   "lat": -17.8307338,
+   "lon": -63.2257867,
+   "x": 1506.6,
+   "y": 12244.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Bancario",
+   "lat": -17.7828183,
+   "lon": -63.1917534,
+   "x": 5114.0,
+   "y": 6946.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Banzer",
+   "lat": -17.8094524,
+   "lon": -63.1141478,
+   "x": 13340.0,
+   "y": 9891.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Barrio La Colorada UV 106 DM 9",
+   "lat": -17.8222546,
+   "lon": -63.1690981,
+   "x": 7515.4,
+   "y": 11306.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Barrio La Moliendita",
+   "lat": -17.7999482,
+   "lon": -63.1119734,
+   "x": 13570.4,
+   "y": 8840.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Barrio La Ramada",
+   "lat": -17.7946266,
+   "lon": -63.1883892,
+   "x": 5470.6,
+   "y": 8251.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Barrio Militar",
+   "lat": -17.7970748,
+   "lon": -63.1832119,
+   "x": 6019.4,
+   "y": 8522.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Barrio Máquina Vieja",
+   "lat": -17.7730284,
+   "lon": -63.175387,
+   "x": 6848.8,
+   "y": 5863.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Barrio San Javier",
+   "lat": -17.7669661,
+   "lon": -63.1335678,
+   "x": 11281.5,
+   "y": 5193.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Barrio San Juan",
+   "lat": -17.7900447,
+   "lon": -63.1389459,
+   "x": 10711.4,
+   "y": 7745.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Barrio Toborochi",
+   "lat": -17.8520302,
+   "lon": -63.2048939,
+   "x": 3721.1,
+   "y": 14599.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Barrio Toronjal U.V. 195",
+   "lat": -17.7222705,
+   "lon": -63.1399075,
+   "x": 10609.5,
+   "y": 251.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Barrio Venezuela",
+   "lat": -17.7784263,
+   "lon": -63.1247742,
+   "x": 12213.6,
+   "y": 6460.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Bartos",
+   "lat": -17.7718005,
+   "lon": -63.1853312,
+   "x": 5794.7,
+   "y": 5727.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Belén",
+   "lat": -17.7550464,
+   "lon": -63.1889571,
+   "x": 5410.4,
+   "y": 3875.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Berea",
+   "lat": -17.8323371,
+   "lon": -63.2355669,
+   "x": 469.9,
+   "y": 12421.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Blooming",
+   "lat": -17.8569901,
+   "lon": -63.2081278,
+   "x": 3378.4,
+   "y": 15147.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Bolívar",
+   "lat": -17.7949261,
+   "lon": -63.124744,
+   "x": 12216.8,
+   "y": 8284.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Braniff",
+   "lat": -17.8068722,
+   "lon": -63.1828595,
+   "x": 6056.7,
+   "y": 9605.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "CONAVI",
+   "lat": -17.7695128,
+   "lon": -63.1509263,
+   "x": 9441.5,
+   "y": 5474.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "CONAVI Sur",
+   "lat": -17.8080137,
+   "lon": -63.1654212,
+   "x": 7905.1,
+   "y": 9732.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "CONVIFAG",
+   "lat": -17.7966233,
+   "lon": -63.146198,
+   "x": 9942.7,
+   "y": 8472.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "CONVIFAG Norte",
+   "lat": -17.7412666,
+   "lon": -63.1680137,
+   "x": 7630.3,
+   "y": 2351.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "COTAS Norte",
+   "lat": -17.7494018,
+   "lon": -63.1663168,
+   "x": 7810.2,
+   "y": 3251.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "COTAS Norte",
+   "lat": -17.7298359,
+   "lon": -63.1473762,
+   "x": 9817.8,
+   "y": 1087.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "COTECAR",
+   "lat": -17.7918716,
+   "lon": -63.1641556,
+   "x": 8039.3,
+   "y": 7947.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "CRE - La Morita",
+   "lat": -17.8209141,
+   "lon": -63.1805668,
+   "x": 6299.7,
+   "y": 11158.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "California",
+   "lat": -17.8219718,
+   "lon": -63.2174815,
+   "x": 2386.9,
+   "y": 11275.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Canada Dry",
+   "lat": -17.7451824,
+   "lon": -63.1678336,
+   "x": 7649.4,
+   "y": 2784.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Carmen Zabala",
+   "lat": -17.8513806,
+   "lon": -63.1794672,
+   "x": 6416.3,
+   "y": 14527.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Casanova",
+   "lat": -17.838383,
+   "lon": -63.1675928,
+   "x": 7674.9,
+   "y": 13090.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Cañada Pailita",
+   "lat": -17.813238,
+   "lon": -63.1509237,
+   "x": 9441.8,
+   "y": 10309.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Cañada Tres Lagunas",
+   "lat": -17.8051191,
+   "lon": -63.1379173,
+   "x": 10820.5,
+   "y": 9412.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Centenario",
+   "lat": -17.7740075,
+   "lon": -63.2038371,
+   "x": 3833.2,
+   "y": 5971.8
+  },
+  {
+   "type": "suburb",
+   "name": "Centro",
+   "lat": -17.7829223,
+   "lon": -63.1819695,
+   "x": 6151.1,
+   "y": 6957.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Cervecería",
+   "lat": -17.7748492,
+   "lon": -63.2007484,
+   "x": 4160.6,
+   "y": 6064.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Chacarilla",
+   "lat": -17.7743066,
+   "lon": -63.1582817,
+   "x": 8661.9,
+   "y": 6004.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Chacarilla",
+   "lat": -17.7735212,
+   "lon": -63.1501457,
+   "x": 9524.3,
+   "y": 5918.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Choferes",
+   "lat": -17.7962072,
+   "lon": -63.1707467,
+   "x": 7340.6,
+   "y": 8426.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Claracuta",
+   "lat": -17.7309148,
+   "lon": -63.1532076,
+   "x": 9199.7,
+   "y": 1206.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Condominio Club Privado Los Mangos",
+   "lat": -17.7204743,
+   "lon": -63.1668162,
+   "x": 7757.3,
+   "y": 52.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Condominio El Bosque",
+   "lat": -17.7453874,
+   "lon": -63.189375,
+   "x": 5366.1,
+   "y": 2807.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Constructor 11 de Enero",
+   "lat": -17.8028736,
+   "lon": -63.1217989,
+   "x": 12529.0,
+   "y": 9163.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Convipet",
+   "lat": -17.7900887,
+   "lon": -63.1476143,
+   "x": 9792.6,
+   "y": 7750.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Coop. La Bélgica",
+   "lat": -17.7776478,
+   "lon": -63.1501257,
+   "x": 9526.4,
+   "y": 6374.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Cooper",
+   "lat": -17.7935018,
+   "lon": -63.1990077,
+   "x": 4345.1,
+   "y": 8127.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Copacabana",
+   "lat": -17.8225181,
+   "lon": -63.2049565,
+   "x": 3714.5,
+   "y": 11335.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Copacabana",
+   "lat": -17.8247733,
+   "lon": -63.1295322,
+   "x": 11709.3,
+   "y": 11585.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Cordecruz Norte",
+   "lat": -17.7420678,
+   "lon": -63.1643227,
+   "x": 8021.6,
+   "y": 2440.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Cristal",
+   "lat": -17.8236838,
+   "lon": -63.1111734,
+   "x": 13655.2,
+   "y": 11464.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Cupesí Terrado",
+   "lat": -17.8288187,
+   "lon": -63.1147891,
+   "x": 13272.0,
+   "y": 12032.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Daniel Campos",
+   "lat": -17.8313791,
+   "lon": -63.1214868,
+   "x": 12562.0,
+   "y": 12315.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Denny Guzmán",
+   "lat": -17.7297066,
+   "lon": -63.1770147,
+   "x": 6676.3,
+   "y": 1073.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Dr. Melchor Pinto Parada",
+   "lat": -17.747805,
+   "lon": -63.1467421,
+   "x": 9885.1,
+   "y": 3074.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Dulce Hogar",
+   "lat": -17.8462103,
+   "lon": -63.1987009,
+   "x": 4377.6,
+   "y": 13955.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "ENDE",
+   "lat": -17.7843265,
+   "lon": -63.154909,
+   "x": 9019.4,
+   "y": 7112.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "ENDE",
+   "lat": -17.7506842,
+   "lon": -63.1823357,
+   "x": 6112.2,
+   "y": 3392.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "El Bajío",
+   "lat": -17.8253437,
+   "lon": -63.2281069,
+   "x": 1260.6,
+   "y": 11648.3
+  },
+  {
+   "type": "suburb",
+   "name": "El Bajío",
+   "lat": -17.824637,
+   "lon": -63.2227828,
+   "x": 1825.0,
+   "y": 11570.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "El Carmen",
+   "lat": -17.7686644,
+   "lon": -63.2055269,
+   "x": 3654.0,
+   "y": 5381.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "El Carmen",
+   "lat": -17.8092109,
+   "lon": -63.1925857,
+   "x": 5025.8,
+   "y": 9864.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "El Paquió",
+   "lat": -17.8092681,
+   "lon": -63.1052389,
+   "x": 14284.3,
+   "y": 9870.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "El Paraíso",
+   "lat": -17.7736916,
+   "lon": -63.1706625,
+   "x": 7349.6,
+   "y": 5936.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "El Pari",
+   "lat": -17.7964757,
+   "lon": -63.1886357,
+   "x": 5444.5,
+   "y": 8456.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "El Pari",
+   "lat": -17.802313,
+   "lon": -63.1929226,
+   "x": 4990.1,
+   "y": 9101.7
+  },
+  {
+   "type": "suburb",
+   "name": "El Pari",
+   "lat": -17.8105864,
+   "lon": -63.1952435,
+   "x": 4744.1,
+   "y": 10016.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "El Porvenir",
+   "lat": -17.7895634,
+   "lon": -63.1324211,
+   "x": 11403.0,
+   "y": 7691.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "El Recreo",
+   "lat": -17.8173549,
+   "lon": -63.229536,
+   "x": 1109.2,
+   "y": 10764.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "El Trompillo",
+   "lat": -17.8019759,
+   "lon": -63.1706044,
+   "x": 7355.7,
+   "y": 9064.4
+  },
+  {
+   "type": "suburb",
+   "name": "Estación Argentina",
+   "lat": -17.8003154,
+   "lon": -63.1549644,
+   "x": 9013.5,
+   "y": 8880.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Fabril 18 de Mayo",
+   "lat": -17.8048553,
+   "lon": -63.1207582,
+   "x": 12639.3,
+   "y": 9382.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Fabril 26 de Septiembre",
+   "lat": -17.8402572,
+   "lon": -63.2294538,
+   "x": 1117.9,
+   "y": 13297.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Faremafu",
+   "lat": -17.7704134,
+   "lon": -63.196444,
+   "x": 4616.8,
+   "y": 5574.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Ferbo",
+   "lat": -17.7355643,
+   "lon": -63.17513,
+   "x": 6876.0,
+   "y": 1721.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Fátima I",
+   "lat": -17.8562543,
+   "lon": -63.1767884,
+   "x": 6700.2,
+   "y": 15066.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Fé y Alegría",
+   "lat": -17.7870689,
+   "lon": -63.1912825,
+   "x": 5163.9,
+   "y": 7416.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Gil Reyes",
+   "lat": -17.7651943,
+   "lon": -63.1529664,
+   "x": 9225.3,
+   "y": 4997.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Guadalupe",
+   "lat": -17.7289391,
+   "lon": -63.1246127,
+   "x": 12230.7,
+   "y": 988.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Guaracachi",
+   "lat": -17.7797128,
+   "lon": -63.146336,
+   "x": 9928.1,
+   "y": 6602.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Guaracal",
+   "lat": -17.8153104,
+   "lon": -63.1744142,
+   "x": 6951.9,
+   "y": 10538.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Hamacas",
+   "lat": -17.7525288,
+   "lon": -63.173528,
+   "x": 7045.8,
+   "y": 3596.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Hilanderia",
+   "lat": -17.8049298,
+   "lon": -63.2186794,
+   "x": 2259.9,
+   "y": 9391.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Héroes del Chaco",
+   "lat": -17.8015087,
+   "lon": -63.1474259,
+   "x": 9812.6,
+   "y": 9012.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Internacional",
+   "lat": -17.8197962,
+   "lon": -63.1113904,
+   "x": 13632.2,
+   "y": 11034.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Internacional",
+   "lat": -17.7952939,
+   "lon": -63.1065693,
+   "x": 14143.3,
+   "y": 8325.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Jardín Latino",
+   "lat": -17.8106534,
+   "lon": -63.2258003,
+   "x": 1505.1,
+   "y": 10023.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Jenecherú",
+   "lat": -17.726144,
+   "lon": -63.1536254,
+   "x": 9155.4,
+   "y": 679.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Juan Pablo II",
+   "lat": -17.7338658,
+   "lon": -63.1808663,
+   "x": 6268.0,
+   "y": 1533.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Juan Pablo de la Cruz",
+   "lat": -17.733177,
+   "lon": -63.1531485,
+   "x": 9206.0,
+   "y": 1457.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "La Adobería",
+   "lat": -17.7914818,
+   "lon": -63.1843714,
+   "x": 5896.5,
+   "y": 7904.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "La Cuchilla",
+   "lat": -17.8207832,
+   "lon": -63.2050418,
+   "x": 3705.5,
+   "y": 11144.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "La Merced",
+   "lat": -17.7464258,
+   "lon": -63.1697843,
+   "x": 7442.7,
+   "y": 2922.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "La Morita",
+   "lat": -17.8180134,
+   "lon": -63.1868963,
+   "x": 5628.8,
+   "y": 10837.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "La Morita",
+   "lat": -17.8165633,
+   "lon": -63.1800625,
+   "x": 6353.2,
+   "y": 10677.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "La Pradera",
+   "lat": -17.8039205,
+   "lon": -63.1020129,
+   "x": 14626.2,
+   "y": 9279.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "La Santa Cruz",
+   "lat": -17.7661605,
+   "lon": -63.1789419,
+   "x": 6472.0,
+   "y": 5104.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Las Delicias",
+   "lat": -17.8459773,
+   "lon": -63.2358382,
+   "x": 441.1,
+   "y": 13929.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Las Palmas",
+   "lat": -17.8034243,
+   "lon": -63.2055177,
+   "x": 3655.0,
+   "y": 9224.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Las Vegas",
+   "lat": -17.8309138,
+   "lon": -63.2013888,
+   "x": 4092.7,
+   "y": 12264.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Libertad",
+   "lat": -17.7998472,
+   "lon": -63.1206611,
+   "x": 12649.6,
+   "y": 8829.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Los Andes",
+   "lat": -17.7896772,
+   "lon": -63.1267534,
+   "x": 12003.8,
+   "y": 7704.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Los Bosques",
+   "lat": -17.8116721,
+   "lon": -63.2139092,
+   "x": 2765.5,
+   "y": 10136.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Los Chinos",
+   "lat": -17.7742221,
+   "lon": -63.2078967,
+   "x": 3402.9,
+   "y": 5995.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Los Jororis",
+   "lat": -17.7338073,
+   "lon": -63.1510098,
+   "x": 9432.7,
+   "y": 1526.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Los Mangales",
+   "lat": -17.7912733,
+   "lon": -63.2110915,
+   "x": 3064.2,
+   "y": 7881.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Los Milagros",
+   "lat": -17.7812261,
+   "lon": -63.2158583,
+   "x": 2558.9,
+   "y": 6770.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Los Pinos",
+   "lat": -17.7317896,
+   "lon": -63.1368345,
+   "x": 10935.2,
+   "y": 1303.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Los Totaises",
+   "lat": -17.7951917,
+   "lon": -63.1139508,
+   "x": 13360.8,
+   "y": 8314.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Los Tusequis",
+   "lat": -17.7664069,
+   "lon": -63.1663641,
+   "x": 7805.2,
+   "y": 5131.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Los Tusequis",
+   "lat": -17.7361258,
+   "lon": -63.1482566,
+   "x": 9724.5,
+   "y": 1783.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Luis Soruco Barba",
+   "lat": -17.8020348,
+   "lon": -63.1388414,
+   "x": 10722.5,
+   "y": 9070.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Luz",
+   "lat": -17.8074635,
+   "lon": -63.2098503,
+   "x": 3195.8,
+   "y": 9671.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Mac Petrol",
+   "lat": -17.8058006,
+   "lon": -63.2040448,
+   "x": 3811.1,
+   "y": 9487.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Magisterio",
+   "lat": -17.760872,
+   "lon": -63.1560736,
+   "x": 8895.9,
+   "y": 4519.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Magisterio",
+   "lat": -17.751323,
+   "lon": -63.1602672,
+   "x": 8451.4,
+   "y": 3463.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Malvinas",
+   "lat": -17.8208086,
+   "lon": -63.2342998,
+   "x": 604.2,
+   "y": 11146.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Mauro Bertero",
+   "lat": -17.8139598,
+   "lon": -63.1147416,
+   "x": 13277.0,
+   "y": 10389.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Mc Donald",
+   "lat": -17.7619033,
+   "lon": -63.1778559,
+   "x": 6587.1,
+   "y": 4633.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Melgar",
+   "lat": -17.8353307,
+   "lon": -63.1023802,
+   "x": 14587.3,
+   "y": 12752.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Metalmec",
+   "lat": -17.7324412,
+   "lon": -63.1574508,
+   "x": 8750.0,
+   "y": 1375.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Metropolitano",
+   "lat": -17.7925596,
+   "lon": -63.1423844,
+   "x": 10347.0,
+   "y": 8023.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Militar",
+   "lat": -17.8049983,
+   "lon": -63.1257471,
+   "x": 12110.5,
+   "y": 9398.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Mineros",
+   "lat": -17.8229563,
+   "lon": -63.1208123,
+   "x": 12633.5,
+   "y": 11384.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Miraflores",
+   "lat": -17.8317867,
+   "lon": -63.11882,
+   "x": 12844.7,
+   "y": 12360.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Mundial Alas de Paz",
+   "lat": -17.8423083,
+   "lon": -63.2260113,
+   "x": 1482.8,
+   "y": 13524.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Municipal 30 de Octubre",
+   "lat": -17.8238864,
+   "lon": -63.1239816,
+   "x": 12297.6,
+   "y": 11487.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Máquina Vieja",
+   "lat": -17.7725394,
+   "lon": -63.1774074,
+   "x": 6634.6,
+   "y": 5809.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Navidad",
+   "lat": -17.7915108,
+   "lon": -63.151168,
+   "x": 9415.9,
+   "y": 7907.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Nelson Nuñez",
+   "lat": -17.8120578,
+   "lon": -63.146361,
+   "x": 9925.5,
+   "y": 10179.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Nestor Martinez",
+   "lat": -17.8524331,
+   "lon": -63.2118431,
+   "x": 2984.5,
+   "y": 14643.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Noel Kempff",
+   "lat": -17.8106369,
+   "lon": -63.1237408,
+   "x": 12323.1,
+   "y": 10022.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Norte",
+   "lat": -17.7456969,
+   "lon": -63.1756964,
+   "x": 6816.0,
+   "y": 2841.4
+  },
+  {
+   "type": "suburb",
+   "name": "Norte",
+   "lat": -17.7376296,
+   "lon": -63.1571768,
+   "x": 8779.0,
+   "y": 1949.4
+  },
+  {
+   "type": "suburb",
+   "name": "Norte Interno",
+   "lat": -17.7647179,
+   "lon": -63.1608327,
+   "x": 8391.5,
+   "y": 4944.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Nueva Esperanza",
+   "lat": -17.7441986,
+   "lon": -63.148782,
+   "x": 9668.8,
+   "y": 2675.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Nuevo Mundo",
+   "lat": -17.8282468,
+   "lon": -63.1275526,
+   "x": 11919.1,
+   "y": 11969.3
+  },
+  {
+   "type": "suburb",
+   "name": "Nuevo Palmar",
+   "lat": -17.8538,
+   "lon": -63.1655378,
+   "x": 7892.8,
+   "y": 14794.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Nuevo Progreso Yotaú",
+   "lat": -17.7272121,
+   "lon": -63.1314796,
+   "x": 11502.8,
+   "y": 797.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Obrero",
+   "lat": -17.7750112,
+   "lon": -63.1721935,
+   "x": 7187.3,
+   "y": 6082.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Olender",
+   "lat": -17.8057323,
+   "lon": -63.1483933,
+   "x": 9710.0,
+   "y": 9479.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Palermo",
+   "lat": -17.7802912,
+   "lon": -63.1914389,
+   "x": 5147.3,
+   "y": 6666.6
+  },
+  {
+   "type": "suburb",
+   "name": "Palmasola",
+   "lat": -17.8454187,
+   "lon": -63.1880372,
+   "x": 5507.9,
+   "y": 13868.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Palmicruz",
+   "lat": -17.8092784,
+   "lon": -63.125951,
+   "x": 12088.8,
+   "y": 9871.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Pampa de la Cruz",
+   "lat": -17.7933276,
+   "lon": -63.1289373,
+   "x": 11772.3,
+   "y": 8108.1
+  },
+  {
+   "type": "suburb",
+   "name": "Pampa de la Isla",
+   "lat": -17.7595354,
+   "lon": -63.115801,
+   "x": 13164.7,
+   "y": 4371.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Panamericano",
+   "lat": -17.7754036,
+   "lon": -63.1907503,
+   "x": 5220.3,
+   "y": 6126.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Percy Fernández",
+   "lat": -17.8378562,
+   "lon": -63.1548607,
+   "x": 9024.5,
+   "y": 13031.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Petrolero Guaracachi",
+   "lat": -17.7925202,
+   "lon": -63.1458951,
+   "x": 9974.8,
+   "y": 8018.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Petrolero Norte",
+   "lat": -17.7673513,
+   "lon": -63.1738669,
+   "x": 7009.9,
+   "y": 5235.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Petrolero Sur",
+   "lat": -17.8000847,
+   "lon": -63.1598279,
+   "x": 8498.0,
+   "y": 8855.3
+  },
+  {
+   "type": "suburb",
+   "name": "Piraí",
+   "lat": -17.7722103,
+   "lon": -63.2026443,
+   "x": 3959.6,
+   "y": 5773.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Plan 12 Hamacas",
+   "lat": -17.748498,
+   "lon": -63.1711948,
+   "x": 7293.1,
+   "y": 3151.1
+  },
+  {
+   "type": "suburb",
+   "name": "Plan 3000",
+   "lat": -17.8367037,
+   "lon": -63.125691,
+   "x": 12116.4,
+   "y": 12904.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Polanco",
+   "lat": -17.8023369,
+   "lon": -63.1559684,
+   "x": 8907.1,
+   "y": 9104.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Primavera",
+   "lat": -17.7493682,
+   "lon": -63.1076464,
+   "x": 14029.1,
+   "y": 3247.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Progreso",
+   "lat": -17.7297143,
+   "lon": -63.133259,
+   "x": 11314.2,
+   "y": 1074.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Ramafa",
+   "lat": -17.8022659,
+   "lon": -63.183054,
+   "x": 6036.1,
+   "y": 9096.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Residencias del Norte",
+   "lat": -17.7421383,
+   "lon": -63.1704746,
+   "x": 7369.5,
+   "y": 2447.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Roberto Fernández",
+   "lat": -17.8280561,
+   "lon": -63.1028222,
+   "x": 14540.4,
+   "y": 11948.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Roca y Coronado",
+   "lat": -17.8334578,
+   "lon": -63.159645,
+   "x": 8517.4,
+   "y": 12545.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Roman Valencia  antes San Andrés",
+   "lat": -17.7227186,
+   "lon": -63.1420112,
+   "x": 10386.5,
+   "y": 300.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Román Vaca",
+   "lat": -17.7582164,
+   "lon": -63.1802596,
+   "x": 6332.3,
+   "y": 4225.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Salud",
+   "lat": -17.8451601,
+   "lon": -63.1839704,
+   "x": 5939.0,
+   "y": 13839.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Antonio",
+   "lat": -17.8247071,
+   "lon": -63.199072,
+   "x": 4338.2,
+   "y": 11577.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Antonio",
+   "lat": -17.8295894,
+   "lon": -63.1239687,
+   "x": 12299.0,
+   "y": 12117.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Isidro",
+   "lat": -17.812944,
+   "lon": -63.1328995,
+   "x": 11352.3,
+   "y": 10277.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Jorge",
+   "lat": -17.7458201,
+   "lon": -63.1581543,
+   "x": 8675.4,
+   "y": 2855.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Jorge",
+   "lat": -17.7254002,
+   "lon": -63.160683,
+   "x": 8407.4,
+   "y": 597.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Jorge",
+   "lat": -17.7264567,
+   "lon": -63.1630372,
+   "x": 8157.8,
+   "y": 713.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Jorge",
+   "lat": -17.8351224,
+   "lon": -63.1059877,
+   "x": 14204.9,
+   "y": 12729.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San José Obrero",
+   "lat": -17.7798415,
+   "lon": -63.160201,
+   "x": 8458.5,
+   "y": 6616.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Juan",
+   "lat": -17.8312058,
+   "lon": -63.1667554,
+   "x": 7763.7,
+   "y": 12296.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Martín",
+   "lat": -17.7235361,
+   "lon": -63.140269,
+   "x": 10571.2,
+   "y": 391.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Martín",
+   "lat": -17.7273476,
+   "lon": -63.140905,
+   "x": 10503.8,
+   "y": 812.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Martín",
+   "lat": -17.8157707,
+   "lon": -63.1214464,
+   "x": 12566.3,
+   "y": 10589.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "San Silvestre",
+   "lat": -17.7289089,
+   "lon": -63.1394878,
+   "x": 10654.0,
+   "y": 985.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Santa Ana",
+   "lat": -17.8207798,
+   "lon": -63.2245765,
+   "x": 1634.8,
+   "y": 11143.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Santa Ana",
+   "lat": -17.8136353,
+   "lon": -63.2252884,
+   "x": 1559.4,
+   "y": 10353.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Santa Clara",
+   "lat": -17.7625203,
+   "lon": -63.1722414,
+   "x": 7182.2,
+   "y": 4701.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Santa Elena",
+   "lat": -17.8259356,
+   "lon": -63.115488,
+   "x": 13197.9,
+   "y": 11713.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Santa Rosa",
+   "lat": -17.8056804,
+   "lon": -63.1882727,
+   "x": 5482.9,
+   "y": 9474.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Santa Rosita",
+   "lat": -17.787926,
+   "lon": -63.200175,
+   "x": 4221.3,
+   "y": 7510.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Sauces",
+   "lat": -17.727535,
+   "lon": -63.179479,
+   "x": 6415.0,
+   "y": 833.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Simón Bolivar",
+   "lat": -17.824926,
+   "lon": -63.1821206,
+   "x": 6135.0,
+   "y": 11602.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Simón Bolívar",
+   "lat": -17.8257049,
+   "lon": -63.1363463,
+   "x": 10987.0,
+   "y": 11688.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Sirari",
+   "lat": -17.7627732,
+   "lon": -63.2015469,
+   "x": 4075.9,
+   "y": 4729.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Soberanía",
+   "lat": -17.7857878,
+   "lon": -63.1364457,
+   "x": 10976.4,
+   "y": 7274.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Sucre",
+   "lat": -17.7995639,
+   "lon": -63.1242075,
+   "x": 12273.7,
+   "y": 8797.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Telchi",
+   "lat": -17.827287,
+   "lon": -63.2348358,
+   "x": 547.4,
+   "y": 11863.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Tierras Nuevas",
+   "lat": -17.7252152,
+   "lon": -63.180069,
+   "x": 6352.5,
+   "y": 576.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Totaí",
+   "lat": -17.7829774,
+   "lon": -63.1501472,
+   "x": 9524.1,
+   "y": 6963.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Totaí",
+   "lat": -17.7463247,
+   "lon": -63.1650832,
+   "x": 7941.0,
+   "y": 2910.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Totaí",
+   "lat": -17.736781,
+   "lon": -63.1581052,
+   "x": 8680.6,
+   "y": 1855.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Transportista",
+   "lat": -17.8372695,
+   "lon": -63.1798758,
+   "x": 6373.0,
+   "y": 12967.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Universitario",
+   "lat": -17.7909071,
+   "lon": -63.2086694,
+   "x": 3320.9,
+   "y": 7840.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urb. AASANA",
+   "lat": -17.7333571,
+   "lon": -63.1476421,
+   "x": 9789.7,
+   "y": 1476.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urb. Cañoto",
+   "lat": -17.8036415,
+   "lon": -63.2154121,
+   "x": 2606.2,
+   "y": 9248.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urb. Chiriguano",
+   "lat": -17.8520246,
+   "lon": -63.1858829,
+   "x": 5736.2,
+   "y": 14598.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urb. Jorori",
+   "lat": -17.7361924,
+   "lon": -63.1668433,
+   "x": 7754.4,
+   "y": 1790.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urb. La Floresta",
+   "lat": -17.7998009,
+   "lon": -63.2283354,
+   "x": 1236.4,
+   "y": 8823.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urb. Los Mangales",
+   "lat": -17.7390319,
+   "lon": -63.1867216,
+   "x": 5647.3,
+   "y": 2104.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urb. Los Penocos",
+   "lat": -17.8029531,
+   "lon": -63.1513881,
+   "x": 9392.6,
+   "y": 9172.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urb. Paitití",
+   "lat": -17.855389,
+   "lon": -63.1879815,
+   "x": 5513.8,
+   "y": 14970.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urb. Viru Viru",
+   "lat": -17.7214457,
+   "lon": -63.1616232,
+   "x": 8307.7,
+   "y": 159.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización Cañada Pailita",
+   "lat": -17.8159247,
+   "lon": -63.146216,
+   "x": 9940.8,
+   "y": 10606.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización Flamin",
+   "lat": -17.8210669,
+   "lon": -63.2120894,
+   "x": 2958.4,
+   "y": 11175.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización Galilea",
+   "lat": -17.8572057,
+   "lon": -63.1991265,
+   "x": 4332.5,
+   "y": 15171.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización LAB",
+   "lat": -17.8416426,
+   "lon": -63.1808945,
+   "x": 6265.0,
+   "y": 13450.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización La Cruz",
+   "lat": -17.7879079,
+   "lon": -63.1210586,
+   "x": 12607.4,
+   "y": 7508.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización La Madre",
+   "lat": -17.7880451,
+   "lon": -63.212957,
+   "x": 2866.5,
+   "y": 7524.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización Las Lomas",
+   "lat": -17.8187521,
+   "lon": -63.2214788,
+   "x": 1963.2,
+   "y": 10919.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización Los Jardines",
+   "lat": -17.8140016,
+   "lon": -63.2190955,
+   "x": 2215.8,
+   "y": 10394.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización María Auxiliadora",
+   "lat": -17.8363922,
+   "lon": -63.1975817,
+   "x": 4496.2,
+   "y": 12870.0
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización Palma Real",
+   "lat": -17.849426,
+   "lon": -63.1715144,
+   "x": 7259.3,
+   "y": 14311.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización Patujú",
+   "lat": -17.8501242,
+   "lon": -63.1966374,
+   "x": 4596.3,
+   "y": 14388.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización Piraí",
+   "lat": -17.7847275,
+   "lon": -63.2191624,
+   "x": 2208.7,
+   "y": 7157.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización San Lorenzo",
+   "lat": -17.7692989,
+   "lon": -63.1249745,
+   "x": 12192.4,
+   "y": 5451.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbanización Suárez",
+   "lat": -17.8431177,
+   "lon": -63.2350871,
+   "x": 520.8,
+   "y": 13613.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urbarí",
+   "lat": -17.7974876,
+   "lon": -63.1990549,
+   "x": 4340.1,
+   "y": 8568.1
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Urkupiña",
+   "lat": -17.834568,
+   "lon": -63.1163836,
+   "x": 13103.0,
+   "y": 12668.2
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Valle Hermoso 2",
+   "lat": -17.8455745,
+   "lon": -63.2217914,
+   "x": 1930.1,
+   "y": 13885.3
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Vallegrande",
+   "lat": -17.8159204,
+   "lon": -63.2278168,
+   "x": 1291.4,
+   "y": 10606.3
+  },
+  {
+   "type": "suburb",
+   "name": "Villa 1 de Mayo",
+   "lat": -17.7891065,
+   "lon": -63.1210939,
+   "x": 12603.7,
+   "y": 7641.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Alegre",
+   "lat": -17.8089256,
+   "lon": -63.1170326,
+   "x": 13034.2,
+   "y": 9832.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Bonita",
+   "lat": -17.7519138,
+   "lon": -63.2293339,
+   "x": 1130.6,
+   "y": 3528.8
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Brígida",
+   "lat": -17.755953,
+   "lon": -63.1944227,
+   "x": 4831.1,
+   "y": 3975.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Carmela",
+   "lat": -17.7232415,
+   "lon": -63.1772045,
+   "x": 6656.1,
+   "y": 358.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Cochabamba",
+   "lat": -17.8038768,
+   "lon": -63.112848,
+   "x": 13477.7,
+   "y": 9274.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Esperanza",
+   "lat": -17.7803897,
+   "lon": -63.1379227,
+   "x": 10819.9,
+   "y": 6677.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Fátima",
+   "lat": -17.8127013,
+   "lon": -63.2013034,
+   "x": 4101.7,
+   "y": 10250.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Gladys",
+   "lat": -17.8216595,
+   "lon": -63.1181805,
+   "x": 12912.5,
+   "y": 11240.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Luz",
+   "lat": -17.7339772,
+   "lon": -63.1648199,
+   "x": 7968.9,
+   "y": 1545.5
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Rosario",
+   "lat": -17.7991319,
+   "lon": -63.210159,
+   "x": 3163.1,
+   "y": 8749.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa San Luis",
+   "lat": -17.7813021,
+   "lon": -63.201199,
+   "x": 4112.8,
+   "y": 6778.4
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Unión",
+   "lat": -17.8216398,
+   "lon": -63.1416035,
+   "x": 10429.7,
+   "y": 11238.7
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villa Victoria",
+   "lat": -17.8154823,
+   "lon": -63.1109664,
+   "x": 13677.2,
+   "y": 10557.9
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Villarroel",
+   "lat": -17.774548,
+   "lon": -63.1609525,
+   "x": 8378.8,
+   "y": 6031.6
+  },
+  {
+   "type": "neighbourhood",
+   "name": "Zona Central",
+   "lat": -17.8261405,
+   "lon": -63.1315248,
+   "x": 11498.0,
+   "y": 11736.4
+  }
+ ],
+ "labels": [
+  {
+   "name": "Avenida 3 Anillo Externo",
+   "kind": "road",
+   "x": 8423.5,
+   "y": 9292.6,
+   "angle": -43.5,
+   "lon": -63.160531,
+   "lat": -17.80404,
+   "length_m_in_extent": 826
+  },
+  {
+   "name": "Avenida 3er Anillo Externo",
+   "kind": "road",
+   "x": 3566.2,
+   "y": 7977.7,
+   "angle": 78.5,
+   "lon": -63.206356,
+   "lat": -17.792148,
+   "length_m_in_extent": 505
+  },
+  {
+   "name": "Avenida 8vo Anillo",
+   "kind": "road",
+   "x": 13827.6,
+   "y": 9759.2,
+   "angle": -86.7,
+   "lon": -63.109547,
+   "lat": -17.80826,
+   "length_m_in_extent": 2411
+  },
+  {
+   "name": "Avenida Canal Guapilo",
+   "kind": "road",
+   "x": 11737.0,
+   "y": 7185.3,
+   "angle": -21.0,
+   "lon": -63.12927,
+   "lat": -17.784982,
+   "length_m_in_extent": 2596
+  },
+  {
+   "name": "Avenida Cristo Redentor",
+   "kind": "road",
+   "x": 6328.4,
+   "y": 4750.5,
+   "angle": -69.4,
+   "lon": -63.180297,
+   "lat": -17.762963,
+   "length_m_in_extent": 12295
+  },
+  {
+   "name": "Avenida Cuarto Anillo",
+   "kind": "road",
+   "x": 9349.5,
+   "y": 9105.6,
+   "angle": -61.9,
+   "lon": -63.151795,
+   "lat": -17.802348,
+   "length_m_in_extent": 8900
+  },
+  {
+   "name": "Avenida Grigotá",
+   "kind": "road",
+   "x": 5347.6,
+   "y": 8335.8,
+   "angle": -42.9,
+   "lon": -63.18955,
+   "lat": -17.795387,
+   "length_m_in_extent": 7455
+  },
+  {
+   "name": "Avenida Mutualista",
+   "kind": "road",
+   "x": 10744.0,
+   "y": 1433.2,
+   "angle": -57.0,
+   "lon": -63.138638,
+   "lat": -17.732961,
+   "length_m_in_extent": 11504
+  },
+  {
+   "name": "Avenida Octavo Anillo",
+   "kind": "road",
+   "x": 12012.2,
+   "y": 1466.5,
+   "angle": 31.1,
+   "lon": -63.126674,
+   "lat": -17.733262,
+   "length_m_in_extent": 8985
+  },
+  {
+   "name": "Avenida Paurito",
+   "kind": "road",
+   "x": 13966.0,
+   "y": 13742.1,
+   "angle": 57.5,
+   "lon": -63.108242,
+   "lat": -17.84428,
+   "length_m_in_extent": 14082
+  },
+  {
+   "name": "Avenida Piraí",
+   "kind": "road",
+   "x": 722.8,
+   "y": 10955.3,
+   "angle": -65.8,
+   "lon": -63.233181,
+   "lat": -17.819077,
+   "length_m_in_extent": 9785
+  },
+  {
+   "name": "Avenida Quinto Anillo",
+   "kind": "road",
+   "x": 3552.2,
+   "y": 11566.2,
+   "angle": 53.2,
+   "lon": -63.206488,
+   "lat": -17.824601,
+   "length_m_in_extent": 5722
+  },
+  {
+   "name": "Avenida Santos Dumont",
+   "kind": "road",
+   "x": 6343.3,
+   "y": 9535.6,
+   "angle": 89.6,
+   "lon": -63.180156,
+   "lat": -17.806237,
+   "length_m_in_extent": 13792
+  },
+  {
+   "name": "Avenida Sexto Anillo",
+   "kind": "road",
+   "x": 6995.8,
+   "y": 1121.4,
+   "angle": 21.5,
+   "lon": -63.174,
+   "lat": -17.730142,
+   "length_m_in_extent": 1315
+  },
+  {
+   "name": "Avenida Virgen de Cotoca",
+   "kind": "road",
+   "x": 8535.3,
+   "y": 6818.4,
+   "angle": -6.4,
+   "lon": -63.159476,
+   "lat": -17.781664,
+   "length_m_in_extent": 3665
+  },
+  {
+   "name": "Calle Piraícito",
+   "kind": "road",
+   "x": 12840.4,
+   "y": 12669.7,
+   "angle": -70.3,
+   "lon": -63.11886,
+   "lat": -17.834582,
+   "length_m_in_extent": 946
+  },
+  {
+   "name": "Canal Cotoca",
+   "kind": "waterway",
+   "x": 10839.7,
+   "y": 5780.6,
+   "angle": -67.1,
+   "lon": -63.137736,
+   "lat": -17.772278,
+   "length_m_in_extent": 8371
+  },
+  {
+   "name": "Canal Guapilo",
+   "kind": "waterway",
+   "x": 12972.3,
+   "y": 6700.6,
+   "angle": -22.0,
+   "lon": -63.117617,
+   "lat": -17.780598,
+   "length_m_in_extent": 5000
+  },
+  {
+   "name": "Canal Isuto",
+   "kind": "waterway",
+   "x": 4835.4,
+   "y": 3009.3,
+   "angle": 80.1,
+   "lon": -63.194382,
+   "lat": -17.747215,
+   "length_m_in_extent": 1311
+  },
+  {
+   "name": "Canal Sexto Anillo",
+   "kind": "waterway",
+   "x": 1430.5,
+   "y": 10691.7,
+   "angle": 44.9,
+   "lon": -63.226504,
+   "lat": -17.816693,
+   "length_m_in_extent": 3274
+  },
+  {
+   "name": "Cuarto Anillo",
+   "kind": "road",
+   "x": 9404.6,
+   "y": 4479.6,
+   "angle": 54.2,
+   "lon": -63.151274,
+   "lat": -17.760512,
+   "length_m_in_extent": 26800
+  },
+  {
+   "name": "Doble Vía Santa Cruz - La Guardia",
+   "kind": "road",
+   "x": 1234.8,
+   "y": 12107.6,
+   "angle": -41.7,
+   "lon": -63.22835,
+   "lat": -17.829497,
+   "length_m_in_extent": 7282
+  },
+  {
+   "name": "Doble Vía Santa Cruz de la Sierra-Cotoca",
+   "kind": "road",
+   "x": 11072.8,
+   "y": 6122.6,
+   "angle": -21.3,
+   "lon": -63.135537,
+   "lat": -17.775371,
+   "length_m_in_extent": 10508
+  },
+  {
+   "name": "Doble Vía Santa Cruz-La Guardia",
+   "kind": "road",
+   "x": 76.5,
+   "y": 13200.2,
+   "angle": -43.0,
+   "lon": -63.239279,
+   "lat": -17.839379,
+   "length_m_in_extent": 398
+  },
+  {
+   "name": "Octavo Anillo",
+   "kind": "road",
+   "x": 2492.8,
+   "y": 14764.8,
+   "angle": 37.3,
+   "lon": -63.216482,
+   "lat": -17.853529,
+   "length_m_in_extent": 6503
+  },
+  {
+   "name": "Quinto Anillo",
+   "kind": "road",
+   "x": 6310.7,
+   "y": 12402.3,
+   "angle": -11.3,
+   "lon": -63.180464,
+   "lat": -17.832163,
+   "length_m_in_extent": 15675
+  },
+  {
+   "name": "Río Piraí",
+   "kind": "waterway",
+   "x": 2847.1,
+   "y": 4897.8,
+   "angle": -40.7,
+   "lon": -63.21314,
+   "lat": -17.764294,
+   "length_m_in_extent": 13657
+  },
+  {
+   "name": "Sexto Anillo",
+   "kind": "road",
+   "x": 5456.9,
+   "y": 13613.0,
+   "angle": 10.7,
+   "lon": -63.188518,
+   "lat": -17.843112,
+   "length_m_in_extent": 14187
+  },
+  {
+   "name": "Séptimo Anillo",
+   "kind": "road",
+   "x": 8275.6,
+   "y": 732.4,
+   "angle": 24.0,
+   "lon": -63.161926,
+   "lat": -17.726623,
+   "length_m_in_extent": 7955
+  },
+  {
+   "name": "Tercer Anillo Externo",
+   "kind": "road",
+   "x": 8761.5,
+   "y": 5123.3,
+   "angle": 55.4,
+   "lon": -63.157342,
+   "lat": -17.766334,
+   "length_m_in_extent": 7568
+  },
+  {
+   "name": "Tercer Anillo Interno",
+   "kind": "road",
+   "x": 5405.1,
+   "y": 10118.7,
+   "angle": 24.3,
+   "lon": -63.189007,
+   "lat": -17.811511,
+   "length_m_in_extent": 14882
+  }
+ ]
+}
