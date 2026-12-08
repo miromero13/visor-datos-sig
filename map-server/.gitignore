@@ -1,0 +1,5 @@
+# Map data is large and generated/fetched by scripts (see README).
+/data/
+# Local runtime state (rendered styles, nginx config, logs, pids).
+/.run/
+.DS_Store
