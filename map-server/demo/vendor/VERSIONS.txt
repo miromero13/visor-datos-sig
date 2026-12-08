@@ -1,0 +1,21 @@
+Vendored browser libraries for the map-server demo (no CDN, no build step).
+Obtained with `npm pack <pkg>@<version>` in an empty temp directory; files copied
+byte-for-byte from the package `dist/` folder (only renamed where noted).
+
+maplibre-gl 6.18.0  (BSD-3-Clause, LICENSE-maplibre-gl.txt)
+  maplibre-gl.js         <- dist/maplibre-gl.mjs         (ES module; renamed .mjs -> .js so
+                                                          stock nginx mime.types serves it as
+                                                          application/javascript)
+  maplibre-gl-worker.js  <- dist/maplibre-gl-worker.mjs  (module worker; app.js points to it
+                                                          with maplibregl.setWorkerUrl)
+  maplibre-gl.css        <- dist/maplibre-gl.css
+  sha256 maplibre-gl.js         1e0a68844041aec6621a10d4725c9970c3b19cf7e1605d98b01dbc993e1058b2
+  sha256 maplibre-gl-worker.js  c8998a2616612ebc7afc3a6f83e31ad1c5f6187550a018b4fd0561779c33015b
+  sha256 maplibre-gl.css        a90798a1953017790e590f7e1bd35ff103a8a4263972cb47290b78adf86f8c20
+
+pmtiles 4.5.0  (BSD-3-Clause, LICENSE-pmtiles.txt)
+  pmtiles.js             <- dist/pmtiles.js  (IIFE, exposes global `pmtiles`)
+  sha256 pmtiles.js             caf981bc46f6327ee7e65d5dc964d89d38a69f60edca2bd4c5c890c21b554c6c
+
+Source maps are not vendored; the trailing sourceMappingURL comments only matter
+when DevTools is open (a 404 for the .map file there is harmless).

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Demo · Servidor de mapas</title>
+  <meta name="description" content="Demo del servidor de mapas propio: mapa base, búsqueda y rutas en auto.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="styles.css">
+  <script src="vendor/pmtiles.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#search-input">Ir al buscador</a>
+
+  <div id="map" role="region" aria-label="Mapa interactivo. Haz clic para fijar el origen o el destino de la ruta."></div>
+
+  <aside class="panel" id="panel" aria-label="Controles de la demo">
+    <header class="panel__header">
+      <div>
+        <h1>Servidor de mapas</h1>
+        <p class="panel__subtitle">Demo: mapa base, búsqueda y rutas en auto</p>
+      </div>
+      <button type="button" class="icon-btn panel__toggle" id="panel-toggle"
+              aria-expanded="true" aria-controls="panel-body"
+              title="Mostrar u ocultar el panel">
+        <span aria-hidden="true">▾</span><span class="visually-hidden">Mostrar u ocultar el panel</span>
+      </button>
+    </header>
+
+    <div class="panel__body" id="panel-body">
+      <!-- Base map style -->
+      <section class="card" aria-labelledby="style-title">
+        <h2 id="style-title">Estilo del mapa</h2>
+        <div class="segmented" role="radiogroup" aria-label="Estilo del mapa">
+          <label><input type="radio" name="map-style" value="bright" checked> Claro</label>
+          <label><input type="radio" name="map-style" value="dark"> Oscuro</label>
+        </div>
+        <p class="zoom-info" aria-live="polite">
+          <span>Zoom actual: <strong id="zoom-value">12.0</strong></span>
+          <span class="zoom-note" id="zoom-note">El detalle de los datos llega hasta z14; por encima el mapa se amplía sin nuevo detalle.</span>
+        </p>
+      </section>
+
+      <!-- Routing -->
+      <section class="card" aria-labelledby="route-title">
+        <h2 id="route-title">Ruta en auto</h2>
+        <ol class="howto">
+          <li>Elige qué punto vas a fijar: <strong>Origen</strong> o <strong>Destino</strong>.</li>
+          <li>Busca una dirección y elige un resultado, <strong>o</strong> haz clic en el mapa.</li>
+          <li>Con ambos puntos fijados se calcula la ruta. Puedes arrastrar los marcadores.</li>
+        </ol>
+
+        <div class="segmented" role="radiogroup" aria-label="Punto a fijar">
+          <label><input type="radio" name="pick-mode" value="origin" checked> <span class="dot dot--origin" aria-hidden="true"></span> Origen</label>
+          <label><input type="radio" name="pick-mode" value="destination"> <span class="dot dot--destination" aria-hidden="true"></span> Destino</label>
+        </div>
+
+        <div class="search" id="search">
+          <label for="search-input" class="search__label">Buscar dirección o lugar</label>
+          <input id="search-input" type="search" autocomplete="off" spellcheck="false"
+                 placeholder="Ej.: Plaza 24 de Septiembre"
+                 role="combobox" aria-autocomplete="list" aria-expanded="false"
+                 aria-controls="search-results" aria-describedby="search-hint">
+          <p id="search-hint" class="hint">Escribe al menos 3 letras. Usa ↑ ↓ y Enter para elegir.</p>
+          <ul id="search-results" class="search__results" role="listbox" aria-label="Resultados de búsqueda" hidden></ul>
+        </div>
+
+        <dl class="points">
+          <div class="points__row">
+            <dt><span class="dot dot--origin" aria-hidden="true"></span> Origen</dt>
+            <dd id="origin-label" class="muted">Sin fijar</dd>
+          </div>
+          <div class="points__row">
+            <dt><span class="dot dot--destination" aria-hidden="true"></span> Destino</dt>
+            <dd id="destination-label" class="muted">Sin fijar</dd>
+          </div>
+        </dl>
+
+        <div class="route-summary" id="route-summary" aria-live="polite" hidden>
+          <div><span class="route-summary__value" id="route-distance">–</span><span class="route-summary__unit">km</span></div>
+          <div><span class="route-summary__value" id="route-duration">–</span><span class="route-summary__unit">min</span></div>
+        </div>
+
+        <div class="actions">
+          <button type="button" class="btn" id="swap-btn">Invertir</button>
+          <button type="button" class="btn btn--danger" id="clear-btn">Limpiar</button>
+        </div>
+      </section>
+
+      <p class="message" id="message" role="status" aria-live="polite" hidden></p>
+
+      <!-- Service status -->
+      <section class="card" aria-labelledby="status-title">
+        <div class="card__title-row">
+          <h2 id="status-title">Estado de los servicios</h2>
+          <button type="button" class="btn btn--small" id="status-refresh">Comprobar</button>
+        </div>
+        <ul class="status" id="status-list" aria-live="polite">
+          <li data-check="health"><span class="status__dot" aria-hidden="true"></span><span class="status__name">Servidor (/health)</span><span class="status__text">Pendiente</span></li>
+          <li data-check="style"><span class="status__dot" aria-hidden="true"></span><span class="status__name">Estilo</span><span class="status__text">Pendiente</span></li>
+          <li data-check="tiles"><span class="status__dot" aria-hidden="true"></span><span class="status__name">Teselas (PMTiles)</span><span class="status__text">Pendiente</span></li>
+          <li data-check="osrm"><span class="status__dot" aria-hidden="true"></span><span class="status__name">Rutas (OSRM)</span><span class="status__text">Pendiente</span></li>
+          <li data-check="photon"><span class="status__dot" aria-hidden="true"></span><span class="status__name">Búsqueda (Photon)</span><span class="status__text">Pendiente</span></li>
+        </ul>
+      </section>
+
+      <p class="credits">Datos del mapa: © OpenMapTiles © OpenStreetMap contributors</p>
+    </div>
+  </aside>
+</body>
+</html>
