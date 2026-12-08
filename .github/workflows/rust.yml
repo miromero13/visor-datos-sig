@@ -1,18 +1,24 @@
 name: Rust
 
-# Motor geoespacial `engine/` (Etapa 4b, PT-59/PT-60): formato, lint, pruebas
-# (unitarias, propiedades, equivalencia), benchmarks, fuzzing y compilación para
-# linux-x64, wasm32-unknown-unknown y las ABI de Android.
+# Motor geoespacial `engine/` (Etapa 4b, PT-55/PT-59/PT-60): formato, lint, pruebas
+# (unitarias, propiedades, equivalencia, reglas del contrato de `alerta-build`),
+# benchmarks, fuzzing, compilación para linux-x64, wasm32-unknown-unknown y las ABI
+# de Android, e integración de `alerta-build` con SQL Server (solo en CI: las
+# pruebas locales nunca necesitan Docker, S7).
 
 on:
   push:
     branches: [main]
     paths:
       - "engine/**"
+      - "ScriptDatabase/11_*.sql"
+      - "ScriptDatabase/12_*.sql"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
       - "engine/**"
+      - "ScriptDatabase/11_*.sql"
+      - "ScriptDatabase/12_*.sql"
       - ".github/workflows/rust.yml"
 
 concurrency:
@@ -52,6 +58,35 @@ jobs:
         run: cargo bench --no-run --locked
       - name: Biblioteca linux-x64 (release)
         run: cargo build --release --locked -p alerta-core --target x86_64-unknown-linux-gnu
+
+  sqlserver:
+    name: Rust · alerta-build con SQL Server (script 11 y carga)
+    runs-on: ubuntu-latest
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          # Contenedor desechable de CI, sin datos reales.
+          MSSQL_SA_PASSWORD: "AlertaCi_2026!sql"
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'AlertaCi_2026!sql' -Q 'SELECT 1' -b"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - name: Script 11 dos veces y carga de un .osm.pbf sintético con --load-db
+        run: cargo test --locked -p alerta-build --test sqlserver -- --nocapture
+        env:
+          ALERTA_TEST_SQLSERVER: "Server=tcp:localhost,1433;User Id=sa;Password=AlertaCi_2026!sql;TrustServerCertificate=true;Encrypt=true"
+          ALERTA_TEST_SQLSERVER_REQUIRED: "1"
 
   wasm:
     name: Rust · wasm32-unknown-unknown
