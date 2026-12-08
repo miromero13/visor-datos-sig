@@ -66,7 +66,7 @@ if (containerMode is not null)
     if (args.Skip(1).SequenceEqual(new[] { "--help" }))
     {
         Console.WriteLine("--container-api: start API with runtime MSSQL_SA_PASSWORD and Jwt__SigningKey (>=32 UTF-8 bytes).");
-        Console.WriteLine("--container-bootstrap: initialize a fresh internal VisorDatosSIG database once; requires MSSQL_SA_PASSWORD and SIG_BOOTSTRAP_ADMIN_PASSWORD (>=16 characters, upper/lower/digit/symbol); optional SIG_BOOTSTRAP_ADMIN_USERNAME (default admin); refuses unmarked existing databases.");
+        Console.WriteLine("--container-bootstrap: initialize a fresh internal VisorDatosSIG database once; requires MSSQL_SA_PASSWORD and SIG_BOOTSTRAP_ADMIN_PASSWORD (>=16 characters, upper/lower/digit/symbol); optional SIG_BOOTSTRAP_ADMIN_USERNAME (default sig-admin; script-seeded logins are reserved); refuses unmarked existing databases.");
         return;
     }
     try

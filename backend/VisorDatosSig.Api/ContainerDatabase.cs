@@ -35,7 +35,7 @@ public sealed class ContainerDatabaseSettings
             if (string.IsNullOrWhiteSpace(adminPassword) || adminPassword.Length < 16 ||
                 !adminPassword.Any(char.IsUpper) || !adminPassword.Any(char.IsLower) ||
                 !adminPassword.Any(char.IsDigit) || !adminPassword.Any(c => !char.IsLetterOrDigit(c) && !char.IsWhiteSpace(c)) ||
-                username.Length is < 1 or > 50 || username.Equals("admin", StringComparison.OrdinalIgnoreCase))
+                username.Length is < 1 or > 50 || new[] { "admin", "Juan", "Pedro" }.Contains(username, StringComparer.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Required container runtime secrets are missing or invalid.");
             settings.adminRequest = new(username, "Administrador", adminPassword, ["Administrador"]);
         }

@@ -57,6 +57,8 @@ public class ContainerDatabaseTests
     [Theory]
     [InlineData("admin")]
     [InlineData("ADMIN")]
+    [InlineData("Juan")]
+    [InlineData("Pedro")]
     public void ReservedSeedAdministratorIsRejectedBeforeDatabaseWork(string username)
     {
         Assert.Throws<InvalidOperationException>(() => ContainerDatabaseSettings.Create(key => key switch
@@ -119,6 +121,15 @@ public class ContainerDatabaseTests
         Assert.Equal(1, result.ExitCode);
         Assert.Equal("", result.Stdout);
         Assert.Equal("Container startup refused or failed." + Environment.NewLine, result.Stderr);
+    }
+
+    [Fact]
+    public async Task BootstrapHelpReportsActualDefaultLogin()
+    {
+        var result = await RunCli("--container-bootstrap", "--help");
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal("", result.Stderr);
+        Assert.Contains("default sig-admin", result.Stdout);
     }
 
     [Fact]
