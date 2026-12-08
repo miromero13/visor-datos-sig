@@ -1,0 +1,2 @@
+# La raíz ignora **/bin/ (salidas de .NET); acá src/bin/ es código fuente de Cargo.
+!/src/bin/

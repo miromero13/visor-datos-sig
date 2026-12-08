@@ -1,0 +1,17 @@
+# Mismas versiones de AGP y Kotlin que la app (mobile/gradle/libs.versions.toml).
+[versions]
+agp = "8.7.2"
+kotlin = "2.0.21"
+jna = "5.17.0"
+serializationJson = "1.7.3"
+junit = "4.13.2"
+
+[libraries]
+jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
+kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+
+[plugins]
+android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

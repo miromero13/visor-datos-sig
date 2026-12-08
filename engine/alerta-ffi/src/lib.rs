@@ -1,0 +1,983 @@
+//! ABI C de `alerta-core` para .NET (PT-56).
+//!
+//! La API llama a estas funciones por P/Invoke; `build.rs` genera las declaraciones
+//! de C# con `csbindgen` (`engine/bindings/dotnet/AlertaCore.Native/NativeMethods.g.cs`)
+//! y `engine/bindings/dotnet/AlertaCore` las envuelve con `SafeHandle`.
+//!
+//! # Contrato
+//!
+//! - Toda función falible devuelve un [`AlertaStatus`]. `ALERTA_OK` (0) es éxito;
+//!   `SinRuta` y `FueraDeRed` son resultados explícitos, no errores internos.
+//! - Ante cualquier estado distinto de `Ok`, [`alerta_last_error_message`] devuelve
+//!   el detalle (por hilo; cada llamada lo reemplaza).
+//! - Los objetos opacos ([`AlertaGraph`], [`AlertaRestrictions`]) y los resultados con
+//!   memoria propia ([`AlertaRoute`], [`AlertaCellArray`], cadenas) los libera quien
+//!   llama con su función `*_free`. Liberar un puntero nulo no hace nada.
+//! - Ningún pánico cruza el límite: cada función corre bajo `catch_unwind` y devuelve
+//!   [`AlertaStatus::Panic`].
+//! - Un [`AlertaGraph`] es inmutable y se puede usar desde varios hilos a la vez; las
+//!   restricciones también. Liberar un objeto mientras otro hilo lo usa es error de
+//!   quien llama (los `SafeHandle` de .NET lo evitan).
+//! - Las restricciones se resuelven para un grafo y un instante; usarlas con otro
+//!   grafo devuelve [`AlertaStatus::GraphMismatch`].
+#![deny(unsafe_op_in_unsafe_fn)]
+
+use std::cell::RefCell;
+use std::ffi::{CString, c_char};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::ptr;
+use std::sync::{Arc, OnceLock};
+
+use alerta_core::access::NodeCells;
+use alerta_core::stats::{DbscanError, dbscan};
+use alerta_core::{
+    AccessLeg, AccessOrigin, ActiveRestrictions, Algorithm, CellAccess, Coord, FORMAT_VERSION,
+    Graph, Restriction, RestrictionKind, Route, RouteError, Snap, SnapError, SnapIndex,
+    multi_source_costs, route_nodes, route_snapped,
+};
+
+/// Algoritmo Dijkstra.
+pub const ALERTA_ALGORITHM_DIJKSTRA: u32 = 0;
+/// Algoritmo A* (mismo costo que Dijkstra).
+pub const ALERTA_ALGORITHM_ASTAR: u32 = 1;
+/// Restricción `Bloqueo`: quita las aristas del tramo.
+pub const ALERTA_RESTRICTION_BLOQUEO: u32 = 0;
+/// Restricción `Penalizacion`: multiplica el costo por `factor_permille / 1000`.
+pub const ALERTA_RESTRICTION_PENALIZACION: u32 = 1;
+/// Resolución H3 de accesibilidad del contrato (sección 7).
+pub const ALERTA_ACCESS_H3_RESOLUTION: u8 = 9;
+/// Etiqueta DBSCAN de ruido.
+pub const ALERTA_DBSCAN_NOISE: i64 = -1;
+
+/// Estado de una llamada.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlertaStatus {
+    /// Éxito.
+    Ok = 0,
+    /// No existe camino con las restricciones vigentes.
+    SinRuta = 1,
+    /// El punto no está a la distancia máxima de ningún tramo.
+    FueraDeRed = 2,
+    /// El origen de la ruta no se pudo ajustar a la red.
+    OrigenFueraDeRed = 3,
+    /// El destino de la ruta no se pudo ajustar a la red.
+    DestinoFueraDeRed = 4,
+    /// Un puntero obligatorio es nulo.
+    NullArgument = 10,
+    /// Argumento inválido (algoritmo, tipo de restricción, resolución, parámetros).
+    InvalidArgument = 11,
+    /// El archivo de grafo es inválido (ver `alerta-core/FORMAT.md`).
+    FormatError = 12,
+    /// Restricción inválida (penalización con factor menor a 1000).
+    InvalidRestriction = 13,
+    /// El ID de nodo OSM no existe en el grafo.
+    UnknownNode = 14,
+    /// Coordenada fuera de rango.
+    InvalidCoord = 15,
+    /// Las restricciones se resolvieron para otro grafo.
+    GraphMismatch = 16,
+    /// Pánico interno atrapado en el límite (error del motor).
+    Panic = 99,
+}
+
+/// Coordenada WGS84 en grados × 10⁷.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AlertaCoord {
+    /// Latitud × 10⁷.
+    pub lat_e7: i32,
+    /// Longitud × 10⁷.
+    pub lon_e7: i32,
+}
+
+/// Restricción de entrada.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AlertaRestriction {
+    /// `IdTramo`.
+    pub segment_id: i64,
+    /// `ALERTA_RESTRICTION_BLOQUEO` o `ALERTA_RESTRICTION_PENALIZACION`.
+    pub kind: u32,
+    /// Factor en milésimas (≥ 1000); se ignora en un bloqueo.
+    pub factor_permille: u32,
+    /// Inicio de vigencia (segundos Unix, incluido).
+    pub desde: i64,
+    /// Fin de vigencia (segundos Unix, excluido).
+    pub hasta: i64,
+}
+
+/// Metadatos del grafo cargado.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AlertaGraphInfo {
+    /// Versión del formato del archivo de grafo.
+    pub format_version: u32,
+    /// Cantidad de nodos.
+    pub node_count: u32,
+    /// Cantidad de aristas dirigidas.
+    pub edge_count: u32,
+    /// Fecha de la instantánea OSM (segundos Unix).
+    pub osm_snapshot_unix: i64,
+    /// SHA-256 del `.osm.pbf` de origen.
+    pub source_sha256: [u8; 32],
+    /// Versión del motor que escribió el archivo (UTF-8 rellenado con NUL).
+    pub engine_version: [u8; 32],
+}
+
+/// Tramo de acceso de una ruta entre puntos.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AlertaLeg {
+    /// 1 si el tramo existe, 0 si no.
+    pub present: u8,
+    /// `IdTramo`.
+    pub segment_id: i64,
+    /// Longitud recorrida en cm.
+    pub length_cm: u32,
+    /// Costo en ms.
+    pub cost_ms: u64,
+}
+
+/// Ruta calculada. La libera [`alerta_route_free`].
+#[repr(C)]
+#[derive(Debug)]
+pub struct AlertaRoute {
+    /// IDs OSM de los nodos recorridos.
+    pub nodes_osm: *mut i64,
+    /// Cantidad de nodos.
+    pub nodes_len: usize,
+    /// `IdTramo` en orden: acceso inicial, cada arista y acceso final.
+    pub segments: *mut i64,
+    /// Cantidad de tramos.
+    pub segments_len: usize,
+    /// Acceso desde el punto de origen.
+    pub start: AlertaLeg,
+    /// Acceso hasta el punto de destino.
+    pub end: AlertaLeg,
+    /// Costo total en ms.
+    pub cost_ms: u64,
+    /// Longitud total en cm.
+    pub length_cm: u64,
+}
+
+/// Resultado del ajuste a la red.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AlertaSnap {
+    /// `IdTramo` del tramo ajustado.
+    pub segment_id: i64,
+    /// ID OSM del nodo de origen de la arista.
+    pub edge_from_osm: i64,
+    /// ID OSM del nodo de destino de la arista.
+    pub edge_to_osm: i64,
+    /// Distancia en cm desde el origen de la arista hasta el punto ajustado.
+    pub offset_cm: u32,
+    /// Distancia en cm del punto a la red.
+    pub distance_cm: u32,
+    /// Punto ajustado (latitud × 10⁷).
+    pub snapped_lat_e7: i32,
+    /// Punto ajustado (longitud × 10⁷).
+    pub snapped_lon_e7: i32,
+    /// Con `FueraDeRed`: 1 si hay un tramo más cercano (`nearest_cm` válido).
+    pub has_nearest: u8,
+    /// Con `FueraDeRed`: distancia al tramo más cercano en cm.
+    pub nearest_cm: u32,
+}
+
+/// Costo mínimo por celda H3.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AlertaCellAccess {
+    /// Índice H3.
+    pub cell: u64,
+    /// 1 si la celda es alcanzable (`min_cost_ms` válido).
+    pub reachable: u8,
+    /// Costo mínimo en ms.
+    pub min_cost_ms: u64,
+}
+
+/// Celdas de accesibilidad ordenadas por índice. La libera [`alerta_cells_free`].
+#[repr(C)]
+#[derive(Debug)]
+pub struct AlertaCellArray {
+    /// Celdas.
+    pub items: *mut AlertaCellAccess,
+    /// Cantidad de celdas.
+    pub len: usize,
+}
+
+/// Grafo cargado con su índice de ajuste (opaco).
+pub struct AlertaGraph {
+    engine: Arc<Engine>,
+}
+
+/// Restricciones resueltas para un grafo y un instante (opaco).
+pub struct AlertaRestrictions {
+    engine: Arc<Engine>,
+    active: ActiveRestrictions,
+}
+
+struct Engine {
+    graph: Graph,
+    snap: SnapIndex,
+    cells9: OnceLock<NodeCells>,
+}
+
+impl Engine {
+    /// Agrega costos por celda; las celdas de la resolución del contrato se calculan
+    /// una sola vez por grafo (Mesa de escenarios).
+    fn aggregate(&self, resolution: h3o::Resolution, costs: &[Option<u64>]) -> Vec<CellAccess> {
+        if resolution == alerta_core::ACCESS_H3_RESOLUTION {
+            self.cells9
+                .get_or_init(|| NodeCells::new(&self.graph, resolution))
+                .aggregate(costs)
+        } else {
+            NodeCells::new(&self.graph, resolution).aggregate(costs)
+        }
+    }
+}
+
+thread_local! {
+    static LAST_ERROR: RefCell<Option<CString>> = const { RefCell::new(None) };
+}
+
+struct Failure(AlertaStatus, String);
+
+type Outcome = Result<AlertaStatus, Failure>;
+
+fn fail<T>(status: AlertaStatus, message: impl Into<String>) -> Result<T, Failure> {
+    Err(Failure(status, message.into()))
+}
+
+fn set_error(message: String) {
+    let c = CString::new(message.replace('\0', " ")).unwrap_or_default();
+    LAST_ERROR.with(|e| *e.borrow_mut() = Some(c));
+}
+
+/// Corre `f` sin dejar que un pánico cruce la ABI y registra el mensaje de error.
+fn guard(f: impl FnOnce() -> Outcome) -> AlertaStatus {
+    LAST_ERROR.with(|e| *e.borrow_mut() = None);
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(AlertaStatus::Ok)) => AlertaStatus::Ok,
+        Ok(Ok(status)) => {
+            set_error(format!("{status:?}"));
+            status
+        }
+        Ok(Err(Failure(status, message))) => {
+            set_error(message);
+            status
+        }
+        Err(payload) => {
+            let msg = payload
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_owned())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "pánico sin mensaje".to_owned());
+            set_error(format!("pánico interno de alerta-core: {msg}"));
+            AlertaStatus::Panic
+        }
+    }
+}
+
+/// Vista de `len` elementos desde `ptr`; con `len == 0` acepta un puntero nulo.
+///
+/// # Safety
+///
+/// Si `len > 0`, `ptr` debe apuntar a `len` valores `T` inicializados, alineados y
+/// válidos (sin escrituras concurrentes) durante `'a`.
+unsafe fn slice<'a, T>(ptr: *const T, len: usize, name: &str) -> Result<&'a [T], Failure> {
+    if len == 0 {
+        return Ok(&[]);
+    }
+    if ptr.is_null() {
+        return fail(AlertaStatus::NullArgument, format!("{name} es nulo"));
+    }
+    // SAFETY: `ptr` no es nulo y quien llama garantiza `len` elementos válidos y
+    // alineados durante `'a` (contrato de esta función).
+    Ok(unsafe { std::slice::from_raw_parts(ptr, len) })
+}
+
+/// # Safety
+///
+/// `graph` debe ser nulo o un puntero devuelto por [`alerta_graph_load`] y aún no
+/// liberado.
+unsafe fn graph_ref<'a>(graph: *const AlertaGraph) -> Result<&'a Arc<Engine>, Failure> {
+    // SAFETY: por contrato `graph` es nulo o apunta a un `AlertaGraph` vivo.
+    match unsafe { graph.as_ref() } {
+        Some(g) => Ok(&g.engine),
+        None => fail(AlertaStatus::NullArgument, "graph es nulo"),
+    }
+}
+
+/// # Safety
+///
+/// `restrictions` debe ser nulo o un puntero devuelto por [`alerta_restrictions_new`]
+/// y aún no liberado.
+unsafe fn restrictions_for<'a>(
+    engine: &Arc<Engine>,
+    restrictions: *const AlertaRestrictions,
+    none: &'a ActiveRestrictions,
+) -> Result<&'a ActiveRestrictions, Failure> {
+    // SAFETY: por contrato `restrictions` es nulo o apunta a restricciones vivas.
+    match unsafe { restrictions.as_ref() } {
+        None => Ok(none),
+        Some(r) if Arc::ptr_eq(&r.engine, engine) => Ok(&r.active),
+        Some(_) => fail(
+            AlertaStatus::GraphMismatch,
+            "las restricciones se resolvieron para otro grafo",
+        ),
+    }
+}
+
+/// Escribe `value` en `out`.
+///
+/// # Safety
+///
+/// `out` debe ser nulo o válido para escribir un `T` alineado.
+unsafe fn write_out<T>(out: *mut T, value: T, name: &str) -> Result<(), Failure> {
+    if out.is_null() {
+        return fail(AlertaStatus::NullArgument, format!("{name} es nulo"));
+    }
+    // SAFETY: `out` no es nulo y quien llama garantiza que es válido y alineado; se
+    // usa `write` para no soltar un valor previo sin inicializar.
+    unsafe { out.write(value) };
+    Ok(())
+}
+
+fn algorithm(value: u32) -> Result<Algorithm, Failure> {
+    match value {
+        ALERTA_ALGORITHM_DIJKSTRA => Ok(Algorithm::Dijkstra),
+        ALERTA_ALGORITHM_ASTAR => Ok(Algorithm::AStar),
+        v => fail(
+            AlertaStatus::InvalidArgument,
+            format!("algoritmo desconocido: {v}"),
+        ),
+    }
+}
+
+fn coord(c: AlertaCoord) -> Coord {
+    Coord::new(c.lat_e7, c.lon_e7)
+}
+
+fn node(graph: &Graph, osm_id: i64) -> Result<u32, Failure> {
+    graph.node_index(osm_id).map_or_else(
+        || {
+            fail(
+                AlertaStatus::UnknownNode,
+                format!("el nodo OSM {osm_id} no está en el grafo"),
+            )
+        },
+        Ok,
+    )
+}
+
+fn snap_point(
+    e: &Engine,
+    point: AlertaCoord,
+    max_cm: u32,
+    off_network: AlertaStatus,
+    what: &str,
+) -> Result<Snap, Failure> {
+    match e.snap.snap(&e.graph, coord(point), max_cm) {
+        Ok(s) => Ok(s),
+        Err(SnapError::InvalidCoord) => fail(
+            AlertaStatus::InvalidCoord,
+            format!("{what}: coordenada inválida"),
+        ),
+        Err(err @ SnapError::FueraDeRed { .. }) => fail(off_network, format!("{what}: {err}")),
+    }
+}
+
+fn leg(l: Option<AccessLeg>) -> AlertaLeg {
+    l.map_or_else(AlertaLeg::default, |l| AlertaLeg {
+        present: 1,
+        segment_id: l.segment_id,
+        length_cm: l.length_cm,
+        cost_ms: l.cost_ms,
+    })
+}
+
+fn boxed<T>(v: Vec<T>) -> (*mut T, usize) {
+    let b = v.into_boxed_slice();
+    let len = b.len();
+    (Box::into_raw(b).cast::<T>(), len)
+}
+
+/// # Safety
+///
+/// `(ptr, len)` debe venir de [`boxed`] y no haberse liberado.
+unsafe fn unboxed<T>(ptr: *mut T, len: usize) {
+    if !ptr.is_null() {
+        // SAFETY: `ptr`/`len` son exactamente los de un `Box<[T]>` creado por `boxed`
+        // y no liberado (contrato de esta función).
+        drop(unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(ptr, len)) });
+    }
+}
+
+/// # Safety
+///
+/// `out` debe ser nulo o válido para escribir un puntero.
+unsafe fn deliver_route(
+    graph: &Graph,
+    result: Result<Route, RouteError>,
+    out: *mut *mut AlertaRoute,
+) -> Outcome {
+    match result {
+        Ok(r) => {
+            let (nodes_osm, nodes_len) = boxed(r.node_osm_ids(graph));
+            let (segments, segments_len) = boxed(r.segment_ids(graph));
+            let route = Box::into_raw(Box::new(AlertaRoute {
+                nodes_osm,
+                nodes_len,
+                segments,
+                segments_len,
+                start: leg(r.start),
+                end: leg(r.end),
+                cost_ms: r.cost_ms,
+                length_cm: r.length_cm,
+            }));
+            // SAFETY: `out` es nulo o válido por contrato de esta función.
+            if let Err(e) = unsafe { write_out(out, route, "out") } {
+                // SAFETY: `route` se acaba de crear con `Box::into_raw` y no salió.
+                unsafe { alerta_route_free(route) };
+                return Err(e);
+            }
+            Ok(AlertaStatus::Ok)
+        }
+        Err(RouteError::SinRuta) => Ok(AlertaStatus::SinRuta),
+        Err(e) => fail(AlertaStatus::InvalidArgument, e.to_string()),
+    }
+}
+
+/// Versión de `alerta-ffi` (cadena estática terminada en NUL; no liberar).
+#[unsafe(no_mangle)]
+pub extern "C" fn alerta_version() -> *const c_char {
+    static VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "\0");
+    VERSION.as_ptr().cast()
+}
+
+/// Mensaje del último error de este hilo, o nulo si la última llamada tuvo éxito.
+/// Lo libera [`alerta_string_free`].
+#[unsafe(no_mangle)]
+pub extern "C" fn alerta_last_error_message() -> *mut c_char {
+    catch_unwind(|| {
+        LAST_ERROR.with(|e| {
+            e.borrow()
+                .as_ref()
+                .map_or(ptr::null_mut(), |c| c.clone().into_raw())
+        })
+    })
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Libera una cadena devuelta por esta biblioteca.
+///
+/// # Safety
+///
+/// `s` debe ser nulo o una cadena devuelta por [`alerta_last_error_message`] y aún
+/// no liberada.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_string_free(s: *mut c_char) {
+    if !s.is_null() {
+        // SAFETY: por contrato `s` viene de `CString::into_raw` y no se liberó.
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { CString::from_raw(s) })));
+    }
+}
+
+/// Carga un grafo desde los bytes del archivo de grafo v1 y construye su índice de
+/// ajuste. Los bytes se copian; quien llama los puede liberar al volver.
+///
+/// # Safety
+///
+/// `bytes` debe apuntar a `len` bytes legibles (o ser nulo con `len == 0`) y `out`
+/// debe ser válido para escribir un puntero.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_graph_load(
+    bytes: *const u8,
+    len: usize,
+    out: *mut *mut AlertaGraph,
+) -> AlertaStatus {
+    guard(|| {
+        // SAFETY: por contrato `bytes` apunta a `len` bytes legibles.
+        let data = unsafe { slice(bytes, len, "bytes") }?;
+        let graph = match Graph::from_bytes(data) {
+            Ok(g) => g,
+            Err(e) => return fail(AlertaStatus::FormatError, e.to_string()),
+        };
+        let snap = SnapIndex::new(&graph);
+        let handle = Box::into_raw(Box::new(AlertaGraph {
+            engine: Arc::new(Engine {
+                graph,
+                snap,
+                cells9: OnceLock::new(),
+            }),
+        }));
+        // SAFETY: por contrato `out` es válido para escribir un puntero.
+        if let Err(e) = unsafe { write_out(out, handle, "out") } {
+            // SAFETY: `handle` viene de `Box::into_raw` y no se entregó.
+            unsafe { alerta_graph_free(handle) };
+            return Err(e);
+        }
+        Ok(AlertaStatus::Ok)
+    })
+}
+
+/// Libera un grafo. Las restricciones creadas con él siguen siendo válidas (lo
+/// mantienen vivo) hasta que se liberen.
+///
+/// # Safety
+///
+/// `graph` debe ser nulo o un puntero de [`alerta_graph_load`] aún no liberado, sin
+/// uso concurrente.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_graph_free(graph: *mut AlertaGraph) {
+    if !graph.is_null() {
+        // SAFETY: por contrato `graph` viene de `Box::into_raw` y no se liberó.
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(graph) })));
+    }
+}
+
+/// Metadatos del grafo.
+///
+/// # Safety
+///
+/// `graph` debe ser un grafo vivo y `out` válido para escribir un
+/// [`AlertaGraphInfo`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_graph_info(
+    graph: *const AlertaGraph,
+    out: *mut AlertaGraphInfo,
+) -> AlertaStatus {
+    guard(|| {
+        // SAFETY: por contrato `graph` es un grafo vivo.
+        let e = unsafe { graph_ref(graph) }?;
+        let meta = e.graph.meta();
+        let mut engine_version = [0u8; 32];
+        let v = meta.engine_version.as_bytes();
+        let n = v.len().min(engine_version.len());
+        engine_version[..n].copy_from_slice(&v[..n]);
+        let info = AlertaGraphInfo {
+            format_version: FORMAT_VERSION,
+            node_count: e.graph.node_count(),
+            edge_count: e.graph.edge_count(),
+            osm_snapshot_unix: meta.osm_snapshot_unix,
+            source_sha256: meta.source_sha256,
+            engine_version,
+        };
+        // SAFETY: por contrato `out` es válido para escribir.
+        unsafe { write_out(out, info, "out") }?;
+        Ok(AlertaStatus::Ok)
+    })
+}
+
+/// Resuelve las restricciones vigentes en `t` (segundos Unix) para `graph`. Los
+/// tramos desconocidos se ignoran y se listan con
+/// [`alerta_restrictions_unknown_segments`].
+///
+/// # Safety
+///
+/// `graph` debe ser un grafo vivo, `items` debe apuntar a `len` restricciones (o ser
+/// nulo con `len == 0`) y `out` debe ser válido para escribir un puntero.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_restrictions_new(
+    graph: *const AlertaGraph,
+    items: *const AlertaRestriction,
+    len: usize,
+    t: i64,
+    out: *mut *mut AlertaRestrictions,
+) -> AlertaStatus {
+    guard(|| {
+        // SAFETY: por contrato `graph` es un grafo vivo.
+        let e = unsafe { graph_ref(graph) }?;
+        // SAFETY: por contrato `items` apunta a `len` restricciones.
+        let raw = unsafe { slice(items, len, "items") }?;
+        let mut list = Vec::with_capacity(raw.len());
+        for (i, r) in raw.iter().enumerate() {
+            let kind = match r.kind {
+                ALERTA_RESTRICTION_BLOQUEO => RestrictionKind::Bloqueo,
+                ALERTA_RESTRICTION_PENALIZACION => RestrictionKind::Penalizacion {
+                    factor_permille: r.factor_permille,
+                },
+                k => {
+                    return fail(
+                        AlertaStatus::InvalidArgument,
+                        format!("restricción {i}: tipo desconocido {k}"),
+                    );
+                }
+            };
+            list.push(Restriction {
+                segment_id: r.segment_id,
+                kind,
+                desde: r.desde,
+                hasta: r.hasta,
+            });
+        }
+        let active = match ActiveRestrictions::new(&e.graph, &list, t) {
+            Ok(a) => a,
+            Err(err) => return fail(AlertaStatus::InvalidRestriction, err.to_string()),
+        };
+        let handle = Box::into_raw(Box::new(AlertaRestrictions {
+            engine: Arc::clone(e),
+            active,
+        }));
+        // SAFETY: por contrato `out` es válido para escribir un puntero.
+        if let Err(err) = unsafe { write_out(out, handle, "out") } {
+            // SAFETY: `handle` viene de `Box::into_raw` y no se entregó.
+            unsafe { alerta_restrictions_free(handle) };
+            return Err(err);
+        }
+        Ok(AlertaStatus::Ok)
+    })
+}
+
+/// Libera restricciones.
+///
+/// # Safety
+///
+/// `restrictions` debe ser nulo o un puntero de [`alerta_restrictions_new`] aún no
+/// liberado, sin uso concurrente.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_restrictions_free(restrictions: *mut AlertaRestrictions) {
+    if !restrictions.is_null() {
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: por contrato `restrictions` viene de `Box::into_raw` y no se
+            // liberó.
+            drop(unsafe { Box::from_raw(restrictions) })
+        }));
+    }
+}
+
+/// `IdTramo` de restricciones que no están en el grafo (ignorados), ordenados. El
+/// arreglo pertenece a `restrictions` y vale mientras no se libere; no liberarlo.
+///
+/// # Safety
+///
+/// `restrictions` debe ser un puntero vivo y `out_len` válido para escribir.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_restrictions_unknown_segments(
+    restrictions: *const AlertaRestrictions,
+    out_len: *mut usize,
+) -> *const i64 {
+    let mut result = ptr::null();
+    let status = guard(|| {
+        // SAFETY: por contrato `restrictions` es nulo o está vivo.
+        let Some(r) = (unsafe { restrictions.as_ref() }) else {
+            return fail(AlertaStatus::NullArgument, "restrictions es nulo");
+        };
+        let unknown = r.active.unknown_segments();
+        // SAFETY: por contrato `out_len` es válido para escribir.
+        unsafe { write_out(out_len, unknown.len(), "out_len") }?;
+        result = unknown.as_ptr();
+        Ok(AlertaStatus::Ok)
+    });
+    if status == AlertaStatus::Ok {
+        result
+    } else {
+        ptr::null()
+    }
+}
+
+/// Ruta entre dos nodos por su ID OSM. `restrictions` puede ser nulo (sin
+/// restricciones). Devuelve `Ok` con `*out` lleno, `SinRuta`, `UnknownNode`, …
+///
+/// # Safety
+///
+/// `graph` debe ser un grafo vivo, `restrictions` nulo o vivo, y `out` válido para
+/// escribir un puntero (que se libera con [`alerta_route_free`]).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_route_nodes(
+    graph: *const AlertaGraph,
+    from_osm: i64,
+    to_osm: i64,
+    restrictions: *const AlertaRestrictions,
+    algorithm_id: u32,
+    out: *mut *mut AlertaRoute,
+) -> AlertaStatus {
+    guard(|| {
+        // SAFETY: por contrato `graph` es un grafo vivo.
+        let e = unsafe { graph_ref(graph) }?;
+        let none = ActiveRestrictions::none();
+        // SAFETY: por contrato `restrictions` es nulo o vivo.
+        let r = unsafe { restrictions_for(e, restrictions, &none) }?;
+        let alg = algorithm(algorithm_id)?;
+        let from = node(&e.graph, from_osm)?;
+        let to = node(&e.graph, to_osm)?;
+        let result = route_nodes(&e.graph, from, to, r, alg);
+        // SAFETY: por contrato `out` es válido para escribir un puntero.
+        unsafe { deliver_route(&e.graph, result, out) }
+    })
+}
+
+/// Ruta entre dos puntos: ajusta origen y destino a `max_snap_cm` o menos e incluye
+/// los tramos de acceso. Devuelve `Ok`, `SinRuta`, `OrigenFueraDeRed`,
+/// `DestinoFueraDeRed`, `InvalidCoord`, …
+///
+/// # Safety
+///
+/// Igual que [`alerta_route_nodes`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_route_points(
+    graph: *const AlertaGraph,
+    from: AlertaCoord,
+    to: AlertaCoord,
+    max_snap_cm: u32,
+    restrictions: *const AlertaRestrictions,
+    algorithm_id: u32,
+    out: *mut *mut AlertaRoute,
+) -> AlertaStatus {
+    guard(|| {
+        // SAFETY: por contrato `graph` es un grafo vivo.
+        let e = unsafe { graph_ref(graph) }?;
+        let none = ActiveRestrictions::none();
+        // SAFETY: por contrato `restrictions` es nulo o vivo.
+        let r = unsafe { restrictions_for(e, restrictions, &none) }?;
+        let alg = algorithm(algorithm_id)?;
+        let so = snap_point(
+            e,
+            from,
+            max_snap_cm,
+            AlertaStatus::OrigenFueraDeRed,
+            "origen",
+        )?;
+        let sd = snap_point(
+            e,
+            to,
+            max_snap_cm,
+            AlertaStatus::DestinoFueraDeRed,
+            "destino",
+        )?;
+        let result = route_snapped(&e.graph, &so, &sd, r, alg);
+        // SAFETY: por contrato `out` es válido para escribir un puntero.
+        unsafe { deliver_route(&e.graph, result, out) }
+    })
+}
+
+/// Libera una ruta.
+///
+/// # Safety
+///
+/// `route` debe ser nulo o una ruta devuelta por esta biblioteca y aún no liberada.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_route_free(route: *mut AlertaRoute) {
+    if route.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: por contrato `route` viene de `Box::into_raw` y no se liberó.
+        let r = unsafe { Box::from_raw(route) };
+        // SAFETY: los arreglos vienen de `boxed` con estas longitudes.
+        unsafe { unboxed(r.nodes_osm, r.nodes_len) };
+        // SAFETY: ídem.
+        unsafe { unboxed(r.segments, r.segments_len) };
+    }));
+}
+
+/// Ajusta `point` al tramo más cercano a `max_distance_cm` o menos. Devuelve `Ok`
+/// (todos los campos), `FueraDeRed` (solo `has_nearest`/`nearest_cm`) o
+/// `InvalidCoord`.
+///
+/// # Safety
+///
+/// `graph` debe ser un grafo vivo y `out` válido para escribir un [`AlertaSnap`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_snap(
+    graph: *const AlertaGraph,
+    point: AlertaCoord,
+    max_distance_cm: u32,
+    out: *mut AlertaSnap,
+) -> AlertaStatus {
+    guard(|| {
+        // SAFETY: por contrato `graph` es un grafo vivo.
+        let e = unsafe { graph_ref(graph) }?;
+        let (value, status) = match e.snap.snap(&e.graph, coord(point), max_distance_cm) {
+            Ok(s) => (
+                AlertaSnap {
+                    segment_id: s.segment_id,
+                    edge_from_osm: e.graph.node_osm_id(e.graph.edge_source(s.edge)),
+                    edge_to_osm: e.graph.node_osm_id(e.graph.edge_target(s.edge)),
+                    offset_cm: s.offset_cm,
+                    distance_cm: s.distance_cm,
+                    snapped_lat_e7: s.snapped.lat_e7,
+                    snapped_lon_e7: s.snapped.lon_e7,
+                    has_nearest: 0,
+                    nearest_cm: 0,
+                },
+                AlertaStatus::Ok,
+            ),
+            Err(SnapError::FueraDeRed { nearest_cm }) => (
+                AlertaSnap {
+                    has_nearest: u8::from(nearest_cm.is_some()),
+                    nearest_cm: nearest_cm.unwrap_or(0),
+                    ..AlertaSnap::default()
+                },
+                AlertaStatus::FueraDeRed,
+            ),
+            Err(SnapError::InvalidCoord) => {
+                return fail(AlertaStatus::InvalidCoord, "coordenada inválida");
+            }
+        };
+        // SAFETY: por contrato `out` es válido para escribir.
+        unsafe { write_out(out, value, "out") }?;
+        Ok(status)
+    })
+}
+
+/// Accesibilidad: costo mínimo (ms) desde cualquier origen hasta cada celda H3 de
+/// `resolution` que contiene nodos. Los orígenes son nodos por ID OSM y puntos que se
+/// ajustan a `max_snap_cm` o menos (un punto fuera de la red es `FueraDeRed`).
+///
+/// # Safety
+///
+/// `graph` debe ser un grafo vivo, `restrictions` nulo o vivo, los arreglos válidos
+/// para sus longitudes (o nulos con longitud 0) y `out` válido para escribir un
+/// puntero (que se libera con [`alerta_cells_free`]).
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn alerta_accessibility(
+    graph: *const AlertaGraph,
+    origins_osm: *const i64,
+    origins_len: usize,
+    origin_points: *const AlertaCoord,
+    points_len: usize,
+    max_snap_cm: u32,
+    restrictions: *const AlertaRestrictions,
+    resolution: u8,
+    out: *mut *mut AlertaCellArray,
+) -> AlertaStatus {
+    guard(|| {
+        // SAFETY: por contrato `graph` es un grafo vivo.
+        let e = unsafe { graph_ref(graph) }?;
+        let none = ActiveRestrictions::none();
+        // SAFETY: por contrato `restrictions` es nulo o vivo.
+        let r = unsafe { restrictions_for(e, restrictions, &none) }?;
+        // SAFETY: por contrato `origins_osm` apunta a `origins_len` valores.
+        let ids = unsafe { slice(origins_osm, origins_len, "origins_osm") }?;
+        // SAFETY: por contrato `origin_points` apunta a `points_len` valores.
+        let pts = unsafe { slice(origin_points, points_len, "origin_points") }?;
+        let Ok(res) = h3o::Resolution::try_from(resolution) else {
+            return fail(
+                AlertaStatus::InvalidArgument,
+                format!("resolución H3 inválida: {resolution}"),
+            );
+        };
+        let mut origins = Vec::with_capacity(ids.len() + pts.len());
+        for id in ids {
+            origins.push(AccessOrigin::Node(node(&e.graph, *id)?));
+        }
+        for (i, p) in pts.iter().enumerate() {
+            let what = format!("origen {i}");
+            let s = snap_point(e, *p, max_snap_cm, AlertaStatus::FueraDeRed, &what)?;
+            origins.push(AccessOrigin::Snapped(s));
+        }
+        let costs = match multi_source_costs(&e.graph, &origins, r) {
+            Ok(c) => c,
+            Err(err) => return fail(AlertaStatus::InvalidArgument, err.to_string()),
+        };
+        let cells: Vec<AlertaCellAccess> = e
+            .aggregate(res, &costs)
+            .into_iter()
+            .map(|c| AlertaCellAccess {
+                cell: c.cell,
+                reachable: u8::from(c.min_cost_ms.is_some()),
+                min_cost_ms: c.min_cost_ms.unwrap_or(0),
+            })
+            .collect();
+        let (items, len) = boxed(cells);
+        let array = Box::into_raw(Box::new(AlertaCellArray { items, len }));
+        // SAFETY: por contrato `out` es válido para escribir un puntero.
+        if let Err(err) = unsafe { write_out(out, array, "out") } {
+            // SAFETY: `array` viene de `Box::into_raw` y no se entregó.
+            unsafe { alerta_cells_free(array) };
+            return Err(err);
+        }
+        Ok(AlertaStatus::Ok)
+    })
+}
+
+/// Libera un arreglo de celdas.
+///
+/// # Safety
+///
+/// `cells` debe ser nulo o devuelto por [`alerta_accessibility`] y aún no liberado.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_cells_free(cells: *mut AlertaCellArray) {
+    if cells.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: por contrato `cells` viene de `Box::into_raw` y no se liberó.
+        let a = unsafe { Box::from_raw(cells) };
+        // SAFETY: `items`/`len` vienen de `boxed`.
+        unsafe { unboxed(a.items, a.len) };
+    }));
+}
+
+/// DBSCAN sobre puntos WGS84 medidos en UTM 20S. Escribe en `out_labels` (de `len`
+/// elementos, reservado por quien llama) la etiqueta de grupo de cada punto o
+/// `ALERTA_DBSCAN_NOISE` (-1).
+///
+/// # Safety
+///
+/// `points` debe apuntar a `len` coordenadas y `out_labels` a `len` `i64` escribibles
+/// (ambos pueden ser nulos con `len == 0`); no deben solaparse.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_dbscan(
+    points: *const AlertaCoord,
+    len: usize,
+    eps_m: f64,
+    min_points: u32,
+    out_labels: *mut i64,
+) -> AlertaStatus {
+    guard(|| {
+        // SAFETY: por contrato `points` apunta a `len` coordenadas.
+        let pts = unsafe { slice(points, len, "points") }?;
+        let coords: Vec<Coord> = pts.iter().map(|p| coord(*p)).collect();
+        let labels = match dbscan(&coords, eps_m, min_points as usize) {
+            Ok(l) => l,
+            Err(err @ DbscanError::InvalidCoord(_)) => {
+                return fail(AlertaStatus::InvalidCoord, err.to_string());
+            }
+            Err(err) => return fail(AlertaStatus::InvalidArgument, err.to_string()),
+        };
+        if len == 0 {
+            return Ok(AlertaStatus::Ok);
+        }
+        if out_labels.is_null() {
+            return fail(AlertaStatus::NullArgument, "out_labels es nulo");
+        }
+        // SAFETY: `out_labels` no es nulo y por contrato tiene `len` `i64` escribibles
+        // y alineados que no se solapan con `points`.
+        let out = unsafe { std::slice::from_raw_parts_mut(out_labels, len) };
+        for (o, l) in out.iter_mut().zip(labels) {
+            *o = l.map_or(ALERTA_DBSCAN_NOISE, i64::from);
+        }
+        Ok(AlertaStatus::Ok)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn null_arguments_are_reported_not_dereferenced() {
+        // SAFETY: punteros nulos con longitud 0 y `out` nulo: la función debe
+        // rechazarlos sin desreferenciar.
+        let status = unsafe { alerta_graph_load(ptr::null(), 0, ptr::null_mut()) };
+        assert_eq!(status, AlertaStatus::FormatError);
+        let mut g = ptr::null_mut();
+        // SAFETY: `g` es una variable local válida para escribir.
+        let status = unsafe { alerta_graph_load(b"ALERTAGR".as_ptr(), 8, &mut g) };
+        assert_eq!(status, AlertaStatus::FormatError);
+        assert!(g.is_null());
+        let msg = alerta_last_error_message();
+        assert!(!msg.is_null());
+        // SAFETY: `msg` viene de `alerta_last_error_message`.
+        unsafe { alerta_string_free(msg) };
+        let mut info = std::mem::MaybeUninit::<AlertaGraphInfo>::uninit();
+        // SAFETY: grafo nulo; debe devolver `NullArgument`.
+        let status = unsafe { alerta_graph_info(ptr::null(), info.as_mut_ptr()) };
+        assert_eq!(status, AlertaStatus::NullArgument);
+    }
+}

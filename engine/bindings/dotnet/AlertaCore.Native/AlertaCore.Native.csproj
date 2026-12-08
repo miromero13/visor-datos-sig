@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Declaraciones P/Invoke generadas por csbindgen (engine/alerta-ffi/build.rs) y la
+    biblioteca nativa `alerta_ffi` compilada con cargo. AlertaNativeDir apunta a la
+    carpeta con libalerta_ffi.{so,dylib} / alerta_ffi.dll (por defecto engine/target/release).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>AlertaCore.Native</RootNamespace>
+    <AlertaNativeDir Condition="'$(AlertaNativeDir)' == ''">$(MSBuildThisFileDirectory)../../../target/release/</AlertaNativeDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(AlertaNativeDir)libalerta_ffi.so" Condition="Exists('$(AlertaNativeDir)libalerta_ffi.so')" Link="libalerta_ffi.so" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(AlertaNativeDir)libalerta_ffi.dylib" Condition="Exists('$(AlertaNativeDir)libalerta_ffi.dylib')" Link="libalerta_ffi.dylib" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(AlertaNativeDir)alerta_ffi.dll" Condition="Exists('$(AlertaNativeDir)alerta_ffi.dll')" Link="alerta_ffi.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <Target Name="AlertaCheckNative" BeforeTargets="Build">
+    <Warning Condition="!Exists('$(AlertaNativeDir)libalerta_ffi.so') And !Exists('$(AlertaNativeDir)libalerta_ffi.dylib') And !Exists('$(AlertaNativeDir)alerta_ffi.dll')"
+             Text="No se encontró la biblioteca nativa alerta_ffi en $(AlertaNativeDir). Compilá con: cargo build --release -p alerta-ffi (desde engine/)." />
+  </Target>
+</Project>
