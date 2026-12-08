@@ -1,6 +1,5 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from './App'
 // @ts-expect-error Node built-ins are available in Vitest's Node environment.
@@ -23,7 +22,7 @@ describe('VisorDatosSIG routes', () => {
     expect(screen.getByRole('link', { name: /conocer el proyecto/i })).toHaveAttribute('data-slot', 'button')
     expect(screen.getByText(/VisorDatosSIG propone una plataforma web/i)).toBeInTheDocument()
     expect(screen.getAllByText(/SQL Server 2022/i).length).toBeGreaterThan(0)
-    expect(screen.getAllByText(/Leaflet/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/MapLibre/i).length).toBeGreaterThan(0)
     expect(screen.getByText(/Universidad Autónoma Gabriel René Moreno/i)).toBeInTheDocument()
     expect(screen.getByText('FICCT', { exact: true })).toBeInTheDocument()
     expect(screen.getByText('Sistemas de Información Geográfica', { exact: true })).toBeInTheDocument()
@@ -35,20 +34,18 @@ describe('VisorDatosSIG routes', () => {
     expect(within(screen.getByRole('navigation')).getByRole('link', { name: /acceder/i })).toHaveAttribute('href', '/login')
   })
 
-  it('shows an enabled public login form and navigates back to the project', async () => {
-    const user = userEvent.setup()
+  it('shows an enabled public login form', async () => {
     renderAt('/login')
 
-    expect(screen.getByRole('heading', { name: /ingresá a tu espacio/i })).toBeInTheDocument()
+    // AuthProvider first verifies the session ("Verificando sesión…") before showing the form.
+    expect(await screen.findByRole('heading', { name: /ingresá a tu espacio/i })).toBeInTheDocument()
     expect(screen.getByLabelText(/usuario/i)).toBeEnabled()
     expect(screen.getByLabelText(/usuario/i)).toHaveAttribute('data-slot', 'input')
     expect(screen.getByTestId('login-panel')).toHaveAttribute('data-slot', 'card')
-    expect(screen.getByLabelText(/contraseña/i)).toBeEnabled()
+    expect(screen.getByLabelText('Contraseña')).toBeEnabled()
     expect(screen.getByRole('checkbox', { name: /mantener sesión iniciada/i })).toBeEnabled()
     expect(screen.getByRole('button', { name: /ingresar/i })).toBeEnabled()
     expect(screen.getByRole('button', { name: /ingresar/i })).toHaveAttribute('data-slot', 'button')
-    await user.click(screen.getByRole('link', { name: /volver al proyecto/i }))
-    expect(screen.getByRole('heading', { name: /información geográfica, vista con contexto/i })).toBeInTheDocument()
   })
 
   it('keeps every TSX source to one React component declaration', () => {

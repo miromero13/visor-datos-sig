@@ -8,6 +8,7 @@ import { AuthenticatedLayout } from "@/Presentation/Layouts/AuthenticatedLayout"
 import { ExportMenu } from "@/Presentation/Components/ExportMenu";
 import { ReportBuilderDialog } from "@/Presentation/Components/Reports/ReportBuilderDialog";
 import { getLayers, getViaTypes, layerFields, searchAllLayers, searchLayer, FIXED_STATE_OPTIONS, DEFAULT_FIXED_STATE_LABELS, getFixedStateColor, type Layer, type LayerId, type SearchResult } from "@/Application/Services/layers";
+import { searchStyles } from "./searchStyles";
 
 const allLayers = "all" as const;
 type LayerChoice = LayerId | typeof allLayers;
@@ -133,8 +134,8 @@ export function QueriesPage() {
 
   return (
     <AuthenticatedLayout activeItem="Consultas">
-      <main className="queries-page">
-        <header className="queries-heading flex items-center justify-between gap-4">
+      <main className={searchStyles.page}>
+        <header className={`${searchStyles.heading} flex items-center justify-between gap-4`}>
           <div className="flex flex-col gap-1">
             <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Consultas y filtros</h1>
             <p className="m-0 text-xs text-slate-500">Buscá entidades territoriales y consultá sus atributos en tiempo real.</p>
@@ -143,14 +144,14 @@ export function QueriesPage() {
             <ExportMenu request={exportRequest} disabledReason={layerId === allLayers ? "Elegí una capa para exportar sus resultados." : "No hay resultados para exportar."} onError={setExportError} onCustomReport={() => setBuilderOpen(true)} />
           </div>
         </header>
-        <section className="search-panel" aria-label="Búsqueda de elementos">
+        <section className={searchStyles.panel} aria-label="Búsqueda de elementos">
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold text-slate-900 tracking-tight">Filtros de búsqueda</h2>
               <InfoTooltip text="Seleccioná una capa e ingresá términos de búsqueda para filtrar la base de datos." />
             </div>
           </div>
-          <div className="search-controls">
+          <div className={searchStyles.controls}>
             <label>
               <span className="flex items-center gap-1.5">
                 Capa
@@ -168,7 +169,7 @@ export function QueriesPage() {
                 <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} aria-hidden="true" />
               </span>
             </label>
-            <label className="search-query">
+            <label className={searchStyles.query}>
               <span className="flex items-center gap-1.5">
                 Buscar por código, nombre, lote o vía
                 <InfoTooltip text="Búsqueda por coincidencia de texto en identificadores, propietarios o direcciones." />
@@ -218,21 +219,21 @@ export function QueriesPage() {
           </div>
 
           {error && (
-            <p className="map-alert" role="alert">
+            <p className={searchStyles.alert} role="alert">
               {error}
             </p>
           )}
 
           {exportError && (
-            <p className="map-alert" role="alert">
+            <p className={searchStyles.alert} role="alert">
               {exportError}
             </p>
           )}
 
           {loading && (
             <div role="status" aria-label="Buscando resultados" className="flex flex-1 flex-col min-h-0 pt-2">
-              <div className="search-table-wrap">
-                <table className="search-table">
+              <div className={searchStyles.tableWrap}>
+                <table className={searchStyles.table}>
                   <thead>
                     <tr>
                       {layerId === allLayers && <th className="col-shrink">Capa</th>}
@@ -278,8 +279,8 @@ export function QueriesPage() {
                 </div>
               ) : (
                 <div className="flex flex-1 flex-col min-h-0 pt-2">
-                  <div className="search-table-wrap">
-                    <table className="search-table">
+                  <div className={searchStyles.tableWrap}>
+                    <table className={searchStyles.table}>
                       <thead>
                         <tr>
                           {layerId === allLayers && <th className="col-shrink">Capa</th>}
@@ -373,7 +374,7 @@ export function QueriesPage() {
                                     </Tooltip>
                                   )}
                                   <Tooltip content="Ver en mapa interactivo" side="top">
-                                    <button className="query-map-link" type="button" onClick={() => openOnMap(item)}>
+                                    <button className={searchStyles.mapLink} type="button" onClick={() => openOnMap(item)}>
                                       <MapPin size={13} aria-hidden="true" />
                                       Ver en mapa
                                     </button>

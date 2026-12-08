@@ -6,7 +6,7 @@ import { Button } from "@/Presentation/Components/ui/button";
 
 const technologies = [
 	["Frontend", "React + TypeScript"],
-	["Visor cartográfico", "Leaflet"],
+	["Visor cartográfico", "MapLibre GL JS"],
 	["Servicios previstos", "ASP.NET Core 10 Web API"],
 	["Base de datos prevista", "SQL Server 2022"],
 	["Acceso a datos previsto", "Entity Framework Core"],
@@ -125,7 +125,7 @@ export function LandingPage() {
 								["03", "SQL Server 2022", "Almacenamiento espacial"],
 								[
 									"04",
-									"API → GeoJSON → Leaflet",
+									"API → GeoJSON → MapLibre",
 									"Servicios y visor previstos",
 								],
 							].map(([number, title, caption], index) => (

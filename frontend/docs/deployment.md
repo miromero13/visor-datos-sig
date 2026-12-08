@@ -53,6 +53,33 @@ reconstruir la imagen. No pasar secretos en argumentos `VITE_*`.
 Los archivos `.env*` no se copian al contexto Docker; no son necesarios para
 esta imagen.
 
+## Servidor de mapas
+
+Los mapas (`Visor de mapa`, asignaciones y monitoreo) usan MapLibre GL JS con
+los estilos del servidor de mapas propio; no se pide nada a
+`tile.openstreetmap.org`, OpenTopoMap, Esri ni AWS.
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `VITE_MAP_SERVER_URL` | `https://maps.devhooh.com` | Base de `/styles/bright.json` (operación), `/styles/dark.json` (Modo feria) y de la búsqueda Photon (`/photon/api`, `/photon/reverse`). |
+
+- Los estilos referencian el mapa base como `pmtiles://…/tiles/bolivia.pmtiles`;
+  la web registra el protocolo `pmtiles` antes de crear cada mapa.
+- La búsqueda de direcciones espera 400 ms después de la última tecla y
+  necesita al menos 3 caracteres, para respetar el límite de 20 solicitudes/s
+  por IP de Photon. Los resultados se sesgan hacia Santa Cruz de la Sierra.
+- La atribución "© OpenStreetMap contributors" y "© OpenMapTiles" queda visible
+  en cada mapa y se agrega al pie de las capturas PNG e impresiones.
+- El mapa base llega hasta zoom 14; por encima se amplía sin detalle nuevo.
+  No hay imagen satelital ni relieve: la vista 3D es una perspectiva inclinada.
+- Como `VITE_API_BASE_URL`, se incorpora al bundle durante la compilación. El
+  `Dockerfile` actual no la recibe como argumento, así que la imagen usa el valor
+  por defecto.
+- El servidor de mapas debe admitir por CORS el origen de esta web
+  (`https://sig.devhooh.com`). Es configuración de entorno del servidor de mapas
+  (`CORS_ORIGINS` en Coolify), no código; revisarla antes de dar el despliegue
+  por terminado.
+
 ## Coolify y dominios
 
 En el recurso existente `visor-datos-sig`, seleccionar Docker Compose con directorio

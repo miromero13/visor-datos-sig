@@ -1,29 +1,12 @@
-import type { ExpressionSpecification, Map as GLMap, GeoJSONSource, StyleSpecification } from "maplibre-gl";
+import type { ExpressionSpecification, Map as GLMap, GeoJSONSource } from "maplibre-gl";
 import type { Feature, Layer, LayerId } from "@/Application/Services/layers";
+export { geometryBounds } from "@/Infrastructure/Maps/overlays";
 
 export interface MapCamera { longitude: number; latitude: number; zoom: number }
-export interface MapBasemap { url?: string; attribution?: string }
 export type MapCollections = Partial<Record<LayerId, GeoJSON.FeatureCollection>>;
 export const emptyCollection: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
-export const terrainAttribution = 'Terrain: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen / terrain data providers</a>';
-export const terrainCredits = "Terrain: Mapzen; ArcticDEM (NSF 1043681, 1559691, 1542736); Geoscience Australia; offene Daten Österreichs; Canada Open Government Licence; Copernicus EU-DEM; NOAA ETOPO1; INEGI; LINZ © Crown 2011; Kartverket; © Environment Agency 2015; USGS 3DEP/GMTED2010/SRTM.";
 const order: LayerId[] = ["Vias", "Manzanas", "Lotes", "CodigosFijos"];
 const parts = ["fill", "line", "points"] as const;
-
-export function map3dStyle(basemap: MapBasemap): StyleSpecification {
-  return {
-    version: 8,
-    sources: {
-      terrain: { type: "raster-dem", tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"], tileSize: 256, encoding: "terrarium", maxzoom: 15, attribution: terrainAttribution },
-      ...(basemap.url ? { basemap: { type: "raster" as const, tiles: [basemap.url.replace("{s}", "a").replace("{r}", "")], tileSize: 256, maxzoom: 17, attribution: basemap.attribution } } : {}),
-    },
-    layers: [
-      { id: "background", type: "background", paint: { "background-color": "#e2e8f0" } },
-      ...(basemap.url ? [{ id: "basemap", type: "raster" as const, source: "basemap" }] : []),
-    ],
-    terrain: { source: "terrain", exaggeration: 1 },
-  };
-}
 
 function colorFor(id: LayerId, palette: Record<string, string>): string | ExpressionSpecification {
   return id === "CodigosFijos"
@@ -46,6 +29,7 @@ function addGeometryLayers(map: GLMap, id: string, color: string | ExpressionSpe
   map.setPaintProperty(`${id}-points`, "circle-color", color);
   map.setPaintProperty(`${id}-points`, "circle-stroke-color", color);
 }
+/** Draws the SIG layers and the current selection over the base map (2D and 3D share it). */
 export function syncMap3dLayers(map: GLMap, layers: Layer[], data: MapCollections, palette: Record<string, string>, selected: { layer: Layer; feature: Feature } | null) {
   for (const id of order) {
     updateSource(map, id, data[id] ?? emptyCollection);
@@ -54,20 +38,4 @@ export function syncMap3dLayers(map: GLMap, layers: Layer[], data: MapCollection
   }
   updateSource(map, "selection", selected?.feature.geometry ? { type: "FeatureCollection", features: [{ ...selected.feature, geometry: selected.feature.geometry }] } : emptyCollection);
   addGeometryLayers(map, "selection", selected ? colorFor(selected.layer.id, palette) : "#16a34a", true);
-}
-
-export function geometryBounds(geometry: GeoJSON.Geometry | null): [[number, number], [number, number]] | null {
-  if (!geometry) return null;
-  let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
-  const visit = (value: unknown) => {
-    if (!Array.isArray(value)) return;
-    if (typeof value[0] === "number" && typeof value[1] === "number") {
-      const [lng, lat] = value;
-      if (!Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lng) > 180 || Math.abs(lat) > 90) return;
-      west = Math.min(west, lng); east = Math.max(east, lng); south = Math.min(south, lat); north = Math.max(north, lat);
-    } else value.forEach(visit);
-  };
-  const walk = (g: GeoJSON.Geometry) => g.type === "GeometryCollection" ? g.geometries.forEach(walk) : visit(g.coordinates);
-  walk(geometry);
-  return Number.isFinite(west) ? [[west, south], [east, north]] : null;
 }

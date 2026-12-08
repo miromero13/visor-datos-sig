@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
+import type { Marker } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
 import {
   CheckCircle2,
   ChevronDown,
@@ -18,6 +18,10 @@ import {
   type OperatorWorkloadDto,
 } from "@/Application/Services/operations";
 import { getFixedStateColor, getLayerExtent } from "@/Application/Services/layers";
+import { AddressSearch } from "@/Presentation/Components/AddressSearch";
+import { useBaseMap } from "@/Presentation/Hooks/useBaseMap";
+import { reverseGeocode, type AddressResult } from "@/Infrastructure/Maps/photon";
+import { addHtmlMarker, escapeHtml, featuresBounds, openMarkerPopup, upsertGeoJson } from "@/Infrastructure/Maps/overlays";
 
 type AssignmentPageProps = {
   mode: "Corte" | "Reconexion";
@@ -76,10 +80,28 @@ export function AssignmentPage({ mode }: AssignmentPageProps) {
   const [hasSavedAssignment, setHasSavedAssignment] = useState(false);
   const canCreateAssignment = activeTab === "historial" && hasSavedAssignment && !routeResult;
 
+  const [previewAddress, setPreviewAddress] = useState<string>("");
+
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const leafletMapRef = useRef<L.Map | null>(null);
-  const overlayGroupRef = useRef<L.LayerGroup | null>(null);
-  const markersByStopRef = useRef<Map<number, L.Marker>>(new Map());
+  const overlayMarkersRef = useRef<Marker[]>([]);
+  const markersByStopRef = useRef<Map<number, Marker>>(new Map());
+  // MapLibre zoom levels use 512 px tiles: one less than the former Leaflet levels.
+  const { map, lib, error: mapError } = useBaseMap(mapContainerRef, {
+    center: [DEFAULT_OFFICE_POINT.lon, DEFAULT_OFFICE_POINT.lat],
+    zoom: 14,
+    onClick: ({ lat, lon }) => {
+      const pt = {
+        lat: Number(lat.toFixed(6)),
+        lon: Number(lon.toFixed(6)),
+      };
+      setPreviewPoint(pt);
+      setDeparturePoint(null);
+      setRouteResult(null);
+      setError("");
+      setLinkError("");
+      setSuccessMsg("");
+    },
+  });
 
   // Filter operators matching role or show all field operators if none specifically tagged
   const filteredOperators = useMemo(() => {
@@ -129,40 +151,9 @@ export function AssignmentPage({ mode }: AssignmentPageProps) {
     return () => controller.abort();
   }, [mode]);
 
-  // Initialize Leaflet map and click handler
+  // Fit the operation area once the base map is ready
   useEffect(() => {
-    const container = mapContainerRef.current;
-    if (!container || leafletMapRef.current) return;
-
-    const map = L.map(container, {
-      center: [-16.39, -60.97],
-      zoom: 15,
-      zoomControl: true,
-    });
-
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      maxZoom: 19,
-    }).addTo(map);
-
-    const group = L.layerGroup().addTo(map);
-    overlayGroupRef.current = group;
-    leafletMapRef.current = map;
-
-    map.on("click", (ev: L.LeafletMouseEvent) => {
-      const pt = {
-        lat: Number(ev.latlng.lat.toFixed(6)),
-        lon: Number(ev.latlng.lng.toFixed(6)),
-      };
-      setPreviewPoint(pt);
-      setDeparturePoint(null);
-      setRouteResult(null);
-      setError("");
-      setLinkError("");
-      setSuccessMsg("");
-    });
-
+    if (!map) return;
     getLayerExtent("CodigosFijos")
       .then((ext) => {
         if (
@@ -174,103 +165,96 @@ export function AssignmentPage({ mode }: AssignmentPageProps) {
         ) {
           map.fitBounds(
             [
-              [ext.south, ext.west],
-              [ext.north, ext.east],
+              [ext.west, ext.south],
+              [ext.east, ext.north],
             ],
-            { padding: [32, 32], maxZoom: 16 },
+            { padding: 32, maxZoom: 15 },
           );
         }
       })
       .catch(() => {});
+  }, [map]);
 
-    const resizeObserver = new ResizeObserver(() => {
-      map.invalidateSize();
-    });
-    resizeObserver.observe(container);
-
-    return () => {
-      resizeObserver.disconnect();
-      map.remove();
-      leafletMapRef.current = null;
-      overlayGroupRef.current = null;
-    };
-  }, []);
+  // Approximate address of the previewed point (Photon reverse geocoding on the map server)
+  useEffect(() => {
+    setPreviewAddress("");
+    if (!previewPoint) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      reverseGeocode(previewPoint.lat, previewPoint.lon, controller.signal)
+        .then((result) => { if (!controller.signal.aborted && result) setPreviewAddress(result.label); })
+        .catch(() => {});
+    }, 300);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [previewPoint]);
 
   // Render departure point, route polyline, and numbered stop pins
   useEffect(() => {
-    const group = overlayGroupRef.current;
-    const map = leafletMapRef.current;
-    if (!group || !map) return;
+    if (!map || !lib) return;
 
-    group.clearLayers();
+    overlayMarkersRef.current.forEach((marker) => marker.remove());
+    overlayMarkersRef.current = [];
     markersByStopRef.current.clear();
 
     if (departurePoint) {
-      const startIcon = L.divIcon({
-        className: "geoit-start-marker",
+      overlayMarkersRef.current.push(addHtmlMarker(lib, map, {
+        lat: departurePoint.lat,
+        lon: departurePoint.lon,
         html: `<div style="display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:9999px;background:#0f172a;color:#fff;font-weight:700;font-size:12px;border:3px solid #38bdf8;box-shadow:0 3px 10px rgba(15,23,42,0.4);">P0</div>`,
-        iconSize: [32, 32],
-        iconAnchor: [16, 16],
-      });
-
-      L.marker([departurePoint.lat, departurePoint.lon], { icon: startIcon })
-        .bindPopup(
-          `<strong>Punto de Partida (P0)</strong><br/><span style="color:#0284c7;font-weight:600;">Confirmado</span><br/>Lat: ${departurePoint.lat.toFixed(6)}<br/>Lon: ${departurePoint.lon.toFixed(6)}`,
-        )
-        .addTo(group);
+        popupHtml: `<strong>Punto de Partida (P0)</strong><br/><span style="color:#0284c7;font-weight:600;">Confirmado</span><br/>Lat: ${departurePoint.lat.toFixed(6)}<br/>Lon: ${departurePoint.lon.toFixed(6)}`,
+      }));
     } else if (previewPoint) {
-      const previewIcon = L.divIcon({
-        className: "geoit-preview-marker",
+      const previewMarker = addHtmlMarker(lib, map, {
+        lat: previewPoint.lat,
+        lon: previewPoint.lon,
         html: `<div style="display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9999px;background:#2563eb;color:#fff;font-weight:700;font-size:11px;border:3px solid #93c5fd;box-shadow:0 0 0 5px rgba(37,99,235,0.25);">P0</div>`,
-        iconSize: [34, 34],
-        iconAnchor: [17, 17],
+        popupHtml: `<strong>Punto Ubicado (Previsualización)</strong><br/>Lat: ${previewPoint.lat.toFixed(6)}<br/>Lon: ${previewPoint.lon.toFixed(6)}<br/><span style="color:#2563eb;font-weight:600;">Presioná 'Confirmar P0' en el panel</span>`,
       });
-
-      const previewMarker = L.marker([previewPoint.lat, previewPoint.lon], { icon: previewIcon })
-        .bindPopup(
-          `<strong>Punto Ubicado (Previsualización)</strong><br/>Lat: ${previewPoint.lat.toFixed(6)}<br/>Lon: ${previewPoint.lon.toFixed(6)}<br/><span style="color:#2563eb;font-weight:600;">Presioná 'Confirmar P0' en el panel</span>`,
-        );
-      previewMarker.addTo(group);
-      if (typeof previewMarker.openPopup === "function") {
-        previewMarker.openPopup();
-      }
+      overlayMarkersRef.current.push(previewMarker);
+      openMarkerPopup(previewMarker);
     }
 
-    if (routeResult?.rutaGeoJson) {
-      const geoLayer = L.geoJSON(routeResult.rutaGeoJson, {
-        filter: (feature) => feature.properties?.featureKind === "RoutePath",
-        style: () => ({
-          color: "#2563eb",
-          weight: 5,
-          opacity: 0.9,
-          lineJoin: "round",
-        }),
-      }).addTo(group);
+    const routeFeatures = (routeResult?.rutaGeoJson?.features ?? []).filter(
+      (feature) => feature.properties?.featureKind === "RoutePath",
+    );
+    upsertGeoJson(map, "assignment-route", { type: "FeatureCollection", features: routeFeatures }, [
+      {
+        id: "assignment-route-line",
+        type: "line",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": "#2563eb", "line-width": 5, "line-opacity": 0.9 },
+      },
+    ]);
 
+    if (routeResult?.rutaGeoJson) {
       for (const stop of routeResult.paradas) {
         const pinColor = isCut ? getFixedStateColor(2) : getFixedStateColor(3);
-        const stopIcon = L.divIcon({
-          className: "geoit-stop-marker",
+        const marker = addHtmlMarker(lib, map, {
+          lat: stop.lat,
+          lon: stop.lon,
           html: `<div style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9999px;background:${pinColor};color:#fff;font-weight:700;font-size:12px;border:2px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,0.35);">${stop.orden}</div>`,
-          iconSize: [28, 28],
-          iconAnchor: [14, 14],
+          popupHtml: `<strong>Parada #${stop.orden}</strong><br/>Código Fijo: ${escapeHtml(stop.codFijo ?? stop.idCodigo)}<br/>Cliente: ${escapeHtml(stop.nombre ?? "Sin nombre")}<br/>Distancia: +${Math.round(stop.distanciaDesdeAnteriorMeters)} m (Acum: ${(stop.distanciaAcumuladaMeters / 1000).toFixed(2)} km)`,
         });
-
-        const marker = L.marker([stop.lat, stop.lon], { icon: stopIcon })
-          .bindPopup(
-            `<strong>Parada #${stop.orden}</strong><br/>Código Fijo: ${stop.codFijo ?? stop.idCodigo}<br/>Cliente: ${stop.nombre ?? "Sin nombre"}<br/>Distancia: +${Math.round(stop.distanciaDesdeAnteriorMeters)} m (Acum: ${(stop.distanciaAcumuladaMeters / 1000).toFixed(2)} km)`,
-          )
-          .addTo(group);
-
+        overlayMarkersRef.current.push(marker);
         markersByStopRef.current.set(stop.idCodigo, marker);
       }
 
-      const bounds = geoLayer.getBounds();
-      if (bounds.isValid()) {
-        map.fitBounds(bounds, { padding: [40, 40], maxZoom: 17 });
+      const bounds = featuresBounds(routeFeatures);
+      if (bounds) {
+        map.fitBounds(bounds, { padding: 40, maxZoom: 16 });
       }
     }
-  }, [departurePoint, previewPoint, routeResult, isCut]);
+  }, [map, lib, departurePoint, previewPoint, routeResult, isCut]);
+
+  const handleAddressSelected = (address: AddressResult) => {
+    const point = { lat: Number(address.lat.toFixed(6)), lon: Number(address.lon.toFixed(6)) };
+    setPreviewPoint(point);
+    setDeparturePoint(null);
+    setRouteResult(null);
+    setError("");
+    setLinkError("");
+    map?.easeTo({ center: [point.lon, point.lat], zoom: 15 });
+  };
 
   const handleLocateFromLink = () => {
     setLinkError("");
@@ -292,9 +276,7 @@ export function AssignmentPage({ mode }: AssignmentPageProps) {
     setPreviewPoint(parsed);
     setDeparturePoint(null);
     setRouteResult(null);
-    if (leafletMapRef.current) {
-      leafletMapRef.current.setView([parsed.lat, parsed.lon], 16, { animate: true });
-    }
+    map?.easeTo({ center: [parsed.lon, parsed.lat], zoom: 15 });
   };
 
   const handleConfirmDeparture = () => {
@@ -313,9 +295,7 @@ export function AssignmentPage({ mode }: AssignmentPageProps) {
     setRouteResult(null);
     setError("");
     setLinkError("");
-    leafletMapRef.current?.setView([DEFAULT_OFFICE_POINT.lat, DEFAULT_OFFICE_POINT.lon], 15, {
-      animate: true,
-    });
+    map?.easeTo({ center: [DEFAULT_OFFICE_POINT.lon, DEFAULT_OFFICE_POINT.lat], zoom: 14 });
   };
 
   const handleCalculateRoute = async () => {
@@ -418,20 +398,16 @@ export function AssignmentPage({ mode }: AssignmentPageProps) {
   };
 
   const handleFocusStop = (stop: { idCodigo: number; lat: number; lon: number }) => {
-    const map = leafletMapRef.current;
     if (!map) return;
-    map.setView([stop.lat, stop.lon], 18);
-    const marker = markersByStopRef.current.get(stop.idCodigo);
-    if (marker) {
-      marker.openPopup();
-    }
+    map.easeTo({ center: [stop.lon, stop.lat], zoom: 17 });
+    openMarkerPopup(markersByStopRef.current.get(stop.idCodigo));
   };
 
   return (
     <AuthenticatedLayout activeItem={activeNav}>
       <main className="h-[calc(100vh-56px)] overflow-hidden flex flex-col p-4 lg:px-6 box-border">
         {/* Header aligned with QueriesPage */}
-        <header className="queries-heading flex items-center justify-between gap-4 mb-3 shrink-0">
+        <header className="flex items-center justify-between gap-4 mb-3 shrink-0">
           <div className="flex flex-col gap-1">
             <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
               {isCut
@@ -512,7 +488,12 @@ export function AssignmentPage({ mode }: AssignmentPageProps) {
               </span>
             </div>
 
-            <div ref={mapContainerRef} className="h-full min-h-0 w-full flex-1" />
+            <div ref={mapContainerRef} aria-label="Mapa de asignación" className="h-full min-h-0 w-full flex-1" />
+            {mapError && (
+              <p role="alert" className="absolute bottom-10 left-3 right-3 z-10 m-0 rounded border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950">
+                {mapError}
+              </p>
+            )}
           </section>
           <section
             aria-label="Panel de despacho"
@@ -726,6 +707,9 @@ export function AssignmentPage({ mode }: AssignmentPageProps) {
                         <p className="m-0 font-mono text-[11px] text-blue-800">
                           {previewPoint.lat.toFixed(6)}, {previewPoint.lon.toFixed(6)}
                         </p>
+                        {previewAddress && (
+                          <p className="m-0 text-[11px] text-blue-900">{previewAddress}</p>
+                        )}
                         <div className="flex items-center gap-2 pt-0.5">
                           <button
                             type="button"
@@ -788,6 +772,8 @@ export function AssignmentPage({ mode }: AssignmentPageProps) {
                             </p>
                           )}
                         </div>
+
+                        <AddressSearch onSelect={handleAddressSelected} />
 
                         <div className="flex items-center gap-2 pt-0.5">
                           <div className="h-px flex-1 bg-slate-200" />

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
+import type { Marker } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
 import {
   Check,
   ChevronDown,
@@ -21,6 +21,8 @@ import {
   type TrackingHistoryPointDto,
 } from "@/Application/Services/operations";
 import { getFixedStateColor } from "@/Application/Services/layers";
+import { useBaseMap } from "@/Presentation/Hooks/useBaseMap";
+import { addHtmlMarker, escapeHtml, geometryBounds, upsertGeoJson } from "@/Infrastructure/Maps/overlays";
 
 type PlaybackStep = {
   index: number;
@@ -55,9 +57,9 @@ export function MonitoringPage() {
   const [holdingAtStop, setHoldingAtStop] = useState<boolean>(false);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const leafletMapRef = useRef<L.Map | null>(null);
-  const routeLayerGroupRef = useRef<L.LayerGroup | null>(null);
-  const operatorMarkerRef = useRef<L.Marker | null>(null);
+  const routeMarkersRef = useRef<Marker[]>([]);
+  // MapLibre zoom levels use 512 px tiles: one less than the former Leaflet levels.
+  const { map, lib, error: mapError } = useBaseMap(mapContainerRef, { center: [-60.97, -16.39], zoom: 14 });
 
   // Load initial operators and assignments
   useEffect(() => {
@@ -312,100 +314,54 @@ export function MonitoringPage() {
     });
   }, [playbackSteps, stops, currentStepIndex, activityFilter]);
 
-  // Initialize Leaflet Map
-  useEffect(() => {
-    const container = mapContainerRef.current;
-    if (!container || leafletMapRef.current) return;
-
-    const map = L.map(container, {
-      center: [-16.39, -60.97],
-      zoom: 15,
-      zoomControl: true,
-    });
-
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      maxZoom: 19,
-    }).addTo(map);
-
-    routeLayerGroupRef.current = L.layerGroup().addTo(map);
-    leafletMapRef.current = map;
-
-    const resizeObserver = new ResizeObserver(() => {
-      map.invalidateSize();
-    });
-    resizeObserver.observe(container);
-
-    return () => {
-      resizeObserver.disconnect();
-      map.remove();
-      leafletMapRef.current = null;
-      routeLayerGroupRef.current = null;
-      operatorMarkerRef.current = null;
-    };
-  }, []);
-
   // Draw planned route vs actual traveled path & stop pins
   useEffect(() => {
-    const group = routeLayerGroupRef.current;
-    const map = leafletMapRef.current;
-    if (!group || !map) return;
+    if (!map || !lib) return;
 
-    group.clearLayers();
-    operatorMarkerRef.current = null;
+    routeMarkersRef.current.forEach((marker) => marker.remove());
+    routeMarkersRef.current = [];
+    const addMarker = (lat: number, lon: number, html: string, popupHtml: string) => {
+      routeMarkersRef.current.push(addHtmlMarker(lib, map, { lat, lon, html, popupHtml }));
+    };
+    const line = (steps: PlaybackStep[]): GeoJSON.FeatureCollection => ({
+      type: "FeatureCollection",
+      features: steps.length > 1
+        ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: steps.map((step) => [step.lon, step.lat]) } }]
+        : [],
+    });
+
+    // Planned full path (dashed slate/blue)
+    const planned = line(playbackSteps);
+    upsertGeoJson(map, "monitoring-planned", planned, [
+      { id: "monitoring-planned-line", type: "line", paint: { "line-color": "#94a3b8", "line-width": 4, "line-dasharray": [1.5, 1.5], "line-opacity": 0.85 } },
+    ]);
+    // Traveled path up to currentStepIndex (solid blue)
+    upsertGeoJson(map, "monitoring-traveled", line(playbackSteps.slice(0, currentStepIndex + 1)), [
+      { id: "monitoring-traveled-line", type: "line", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#2563eb", "line-width": 5, "line-opacity": 0.95 } },
+    ]);
 
     if (playbackSteps.length === 0) return;
 
-    // Planned full path (dashed slate/blue)
-    const plannedLatLngs = playbackSteps.map(
-      (s) => [s.lat, s.lon] as [number, number],
-    );
-    const plannedLine = L.polyline(plannedLatLngs, {
-      color: "#94a3b8",
-      weight: 4,
-      dashArray: "6 6",
-      opacity: 0.85,
-    }).addTo(group);
-
-    // Traveled path up to currentStepIndex (solid blue)
-    const traveledLatLngs = playbackSteps
-      .slice(0, currentStepIndex + 1)
-      .map((s) => [s.lat, s.lon] as [number, number]);
-    L.polyline(traveledLatLngs, {
-      color: "#2563eb",
-      weight: 5,
-      opacity: 0.95,
-    }).addTo(group);
-
     // 3. Start Point Marker (P0 - Inicio del recorrido)
-    if (playbackSteps.length > 0) {
-      const p0 = playbackSteps[0];
-      const p0Icon = L.divIcon({
-        className: "geoit-start-marker",
-        html: `<div style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9999px;background:#0f172a;color:#fff;font-weight:700;font-size:11px;border:2px solid #38bdf8;box-shadow:0 2px 6px rgba(15,23,42,0.4);">P0</div>`,
-        iconSize: [28, 28],
-        iconAnchor: [14, 14],
-      });
-      L.marker([p0.lat, p0.lon], { icon: p0Icon })
-        .bindPopup(`<strong>Inicio del Recorrido (P0)</strong><br/>Salida de cuadrilla hacia órdenes del día`)
-        .addTo(group);
-    }
+    const p0 = playbackSteps[0];
+    addMarker(
+      p0.lat,
+      p0.lon,
+      `<div style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9999px;background:#0f172a;color:#fff;font-weight:700;font-size:11px;border:2px solid #38bdf8;box-shadow:0 2px 6px rgba(15,23,42,0.4);">P0</div>`,
+      `<strong>Inicio del Recorrido (P0)</strong><br/>Salida de cuadrilla hacia órdenes del día`,
+    );
 
     // 4. Transit Waypoints (Hitos GPS de desplazamiento)
     playbackSteps
       .filter((s, idx) => !s.isStopDwell && idx !== 0)
       .forEach((s) => {
         const isReached = s.index <= currentStepIndex;
-        const transitIcon = L.divIcon({
-          className: "geoit-transit-marker",
-          html: `<div style="display:flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:9999px;background:${isReached ? "#2563eb" : "#cbd5e1"};color:#fff;font-size:9px;font-weight:700;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,0.3);">${s.index + 1}</div>`,
-          iconSize: [18, 18],
-          iconAnchor: [9, 9],
-        });
-        L.marker([s.lat, s.lon], { icon: transitIcon })
-          .bindPopup(`<strong>Hito #${s.index + 1}</strong><br/>En desplazamiento hacia Parada #${s.stopCode}`)
-          .addTo(group);
+        addMarker(
+          s.lat,
+          s.lon,
+          `<div style="display:flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:9999px;background:${isReached ? "#2563eb" : "#cbd5e1"};color:#fff;font-size:9px;font-weight:700;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,0.3);">${s.index + 1}</div>`,
+          `<strong>Hito #${s.index + 1}</strong><br/>En desplazamiento hacia Parada #${escapeHtml(s.stopCode)}`,
+        );
       });
 
     // 5. Work stops
@@ -418,41 +374,31 @@ export function MonitoringPage() {
           : activityFilter === "Reconexion"
             ? getFixedStateColor(3)
             : getFixedStateColor(2);
-        const stopPin = L.divIcon({
-          className: "geoit-monitor-stop",
-          html: `<div style="display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:9999px;background:${pinColor};color:#fff;font-weight:700;font-size:11px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);">${s.stopOrder ?? s.index + 1}</div>`,
-          iconSize: [26, 26],
-          iconAnchor: [13, 13],
-        });
-        L.marker([s.lat, s.lon], { icon: stopPin })
-          .bindPopup(
-            `<strong>Parada #${s.stopOrder ?? s.index + 1} · Suministro #${s.stopCode}</strong><br/>Estado: ${isObserved ? "Observado" : "Ejecución técnica"}<br/>Permanencia: ${s.dwellMinutes ?? 4} min`,
-          )
-          .addTo(group);
+        addMarker(
+          s.lat,
+          s.lon,
+          `<div style="display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:9999px;background:${pinColor};color:#fff;font-weight:700;font-size:11px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);">${s.stopOrder ?? s.index + 1}</div>`,
+          `<strong>Parada #${s.stopOrder ?? s.index + 1} · Suministro #${escapeHtml(s.stopCode)}</strong><br/>Estado: ${isObserved ? "Observado" : "Ejecución técnica"}<br/>Permanencia: ${s.dwellMinutes ?? 4} min`,
+        );
       });
 
     // Animated Operator / Vehicle Icon at currentStep
     if (currentStep) {
-      const opIcon = L.divIcon({
-        className: "geoit-operator-marker",
-        html: `<div style="display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9999px;background:${
+      addMarker(
+        currentStep.lat,
+        currentStep.lon,
+        `<div style="display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9999px;background:${
           currentStep.isStopDwell ? getFixedStateColor(3) : "#0f172a"
         };color:#fff;font-weight:800;font-size:12px;border:3px solid #38bdf8;box-shadow:0 3px 10px rgba(15,23,42,0.45);">OP</div>`,
-        iconSize: [34, 34],
-        iconAnchor: [17, 17],
-      });
-
-      operatorMarkerRef.current = L.marker([currentStep.lat, currentStep.lon], {
-        icon: opIcon,
-      })
-        .bindPopup(currentStep.statusLabel)
-        .addTo(group);
+        escapeHtml(currentStep.statusLabel),
+      );
     }
 
-    if (currentStepIndex === 0 && plannedLine.getBounds().isValid()) {
-      map.fitBounds(plannedLine.getBounds(), { padding: [40, 40], maxZoom: 16 });
+    const bounds = geometryBounds({ type: "MultiPoint", coordinates: playbackSteps.map((step) => [step.lon, step.lat]) });
+    if (currentStepIndex === 0 && bounds) {
+      map.fitBounds(bounds, { padding: 40, maxZoom: 15 });
     }
-  }, [playbackSteps, currentStepIndex, currentStep]);
+  }, [map, lib, playbackSteps, currentStepIndex, currentStep]);
 
   // Temporal playback timer with configurable dwell pause at work stops
   useEffect(() => {
@@ -487,7 +433,7 @@ export function MonitoringPage() {
     <AuthenticatedLayout activeItem="Seguimiento de personal">
       <main className="h-[calc(100vh-56px)] overflow-hidden flex flex-col p-4 lg:px-6 box-border">
         {/* Header aligned with QueriesPage */}
-        <header className="queries-heading flex items-center justify-between gap-4 mb-3 shrink-0">
+        <header className="flex items-center justify-between gap-4 mb-3 shrink-0">
           <div className="flex flex-col gap-1">
             <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
               Monitoreo y Seguimiento de Personal
@@ -574,7 +520,12 @@ export function MonitoringPage() {
             </div>
 
             {/* Map Canvas - Full width, full spacious area */}
-            <div ref={mapContainerRef} className="h-full min-h-0 w-full flex-1" />
+            <div ref={mapContainerRef} aria-label="Mapa de monitoreo" className="h-full min-h-0 w-full flex-1" />
+            {mapError && (
+              <p role="alert" className="absolute bottom-10 left-3 right-3 z-10 m-0 rounded border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950">
+                {mapError}
+              </p>
+            )}
 
             {/* Bottom Integrated Playback Bar: Slim Single Row */}
             <div
@@ -924,7 +875,7 @@ export function MonitoringPage() {
                       onClick={() => {
                         setIsPlaying(false);
                         setCurrentStepIndex(st.stepIndex);
-                        leafletMapRef.current?.setView([st.lat, st.lon], 17);
+                        map?.easeTo({ center: [st.lon, st.lat], zoom: 16 });
                       }}
                       className={`flex cursor-pointer flex-col gap-1 rounded-lg border p-2 text-xs transition ${
                         st.isCurrent

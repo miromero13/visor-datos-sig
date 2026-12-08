@@ -24,6 +24,7 @@ import {
   type UserItem,
   type RoleItem,
 } from "@/Application/Services/users";
+import { searchStyles } from "./searchStyles";
 
 export function UsersPage() {
   const [activeTab, setActiveTab] = useState<"users" | "roles">("users");
@@ -277,9 +278,9 @@ export function UsersPage() {
 
   return (
     <AuthenticatedLayout activeItem="Administración">
-      <main className="queries-page">
+      <main className={searchStyles.page}>
         {/* Header aligned with QueriesPage */}
-        <header className="queries-heading flex items-center justify-between gap-4">
+        <header className={`${searchStyles.heading} flex items-center justify-between gap-4`}>
           <div className="flex flex-col gap-1">
             <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
               Administración del Sistema
@@ -318,7 +319,7 @@ export function UsersPage() {
         </header>
 
         {/* Search Panel with Tabs */}
-        <section className="search-panel !flex-none" aria-label="Gestión de usuarios y roles">
+        <section className={`${searchStyles.panel} !flex-none`} aria-label="Gestión de usuarios y roles">
           {/* Shadcn-like Tab Switcher */}
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div className="inline-flex h-9 items-center rounded-lg bg-slate-100 p-1 text-slate-500">
@@ -358,8 +359,8 @@ export function UsersPage() {
           </div>
 
           {/* Search Controls */}
-          <div className="search-controls mt-3">
-            <label className="search-query">
+          <div className={`${searchStyles.controls} mt-3`}>
+            <label className={searchStyles.query}>
               <span>Buscar {activeTab === "users" ? "por login o nombre" : "por nombre o descripción"}</span>
               <input
                 className="h-9.5 rounded-lg border border-slate-200 bg-white px-3 text-xs shadow-2xs outline-none transition hover:border-slate-300 focus:border-blue-600 focus:ring-3 focus:ring-blue-600/15"
@@ -418,7 +419,7 @@ export function UsersPage() {
 
         {/* Error notification */}
         {error && (
-          <p className="map-alert" role="alert">
+          <p className={searchStyles.alert} role="alert">
             {error}
           </p>
         )}
@@ -426,8 +427,8 @@ export function UsersPage() {
         {/* Loading Skeletons */}
         {loading && (
           <div role="status" aria-label="Cargando información" className="flex flex-1 flex-col min-h-0 pt-2">
-            <div className="search-table-wrap">
-              <table className="search-table">
+            <div className={searchStyles.tableWrap}>
+              <table className={searchStyles.table}>
                 <thead>
                   <tr>
                     <th className="col-id">ID</th>
@@ -477,8 +478,8 @@ export function UsersPage() {
                 </div>
               ) : (
                 <div className="flex flex-1 flex-col min-h-0 pt-2">
-                  <div className="search-table-wrap">
-                    <table className="search-table">
+                  <div className={searchStyles.tableWrap}>
+                    <table className={searchStyles.table}>
                       <thead>
                         <tr>
                           <th className="col-id">ID</th>
@@ -559,7 +560,7 @@ export function UsersPage() {
                                   <button
                                     type="button"
                                     onClick={() => openUserDetails(user)}
-                                    className="query-map-link"
+                                    className={searchStyles.mapLink}
                                   >
                                     <Eye size={13} aria-hidden="true" />
                                     Detalles
@@ -587,8 +588,8 @@ export function UsersPage() {
               </div>
             ) : (
               <div className="flex flex-1 flex-col min-h-0 pt-2">
-                <div className="search-table-wrap">
-                  <table className="search-table">
+                <div className={searchStyles.tableWrap}>
+                  <table className={searchStyles.table}>
                     <thead>
                       <tr>
                         <th className="col-id">ID</th>
@@ -635,7 +636,7 @@ export function UsersPage() {
                                 <button
                                   type="button"
                                   onClick={() => openRoleDetails(role)}
-                                  className="query-map-link"
+                                  className={searchStyles.mapLink}
                                 >
                                   <Eye size={13} aria-hidden="true" />
                                   Detalles
