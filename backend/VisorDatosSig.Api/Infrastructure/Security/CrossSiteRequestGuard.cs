@@ -5,7 +5,7 @@ namespace VisorDatosSig.Api;
 /// endpoints that opt out of token antiforgery with <c>.DisableAntiforgery()</c>:
 /// <list type="bullet">
 /// <item>An <c>Origin</c> header must be the API's own origin or an allowed origin (<see cref="ApiOrigins"/>).</item>
-/// <item>Without <c>Origin</c>, a request carrying session cookies and no <c>Authorization</c> header must have an
+/// <item>Without <c>Origin</c>, a request carrying session cookies (water module or Alerta Cruceña) and no <c>Authorization</c> header must have an
 /// allowed <c>Referer</c>.</item>
 /// <item>Requests without cookies and without <c>Origin</c> (the Android app with its Bearer token, scripts) pass:
 /// they carry no ambient browser credentials.</item>
@@ -39,5 +39,6 @@ public static class CrossSiteRequestGuard
     });
 
     private static bool HasSessionCookie(HttpRequest request) =>
-        request.Cookies.ContainsKey(JwtTokenService.AccessCookie) || request.Cookies.ContainsKey(JwtTokenService.RefreshCookie);
+        request.Cookies.ContainsKey(JwtTokenService.AccessCookie) || request.Cookies.ContainsKey(JwtTokenService.RefreshCookie) ||
+        request.Cookies.ContainsKey(JwtTokenService.AlertaAccessCookie) || request.Cookies.ContainsKey(JwtTokenService.AlertaRefreshCookie);
 }

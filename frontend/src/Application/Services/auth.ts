@@ -8,7 +8,9 @@ let expiryHandler: (() => void) | null = null;
 let redirectingForExpiry = false;
 export function configureSessionExpiry(handler: () => void) { expiryHandler = handler; }
 function handleSessionExpiry() {
-  if (redirectingForExpiry || window.location.pathname === "/login") return;
+  // The Alerta Cruceña panel has its own account session; a missing water-module session is not an expiry there.
+  const path = window.location.pathname;
+  if (redirectingForExpiry || path === "/login" || path === "/panel" || path.startsWith("/panel/")) return;
   redirectingForExpiry = true;
   expiryHandler?.();
   window.location.assign("/login?sessionExpired=1");

@@ -80,6 +80,28 @@ los estilos del servidor de mapas propio; no se pide nada a
   (`CORS_ORIGINS` en Coolify), no código; revisarla antes de dar el despliegue
   por terminado.
 
+## Inicio de sesión con Google (Alerta Cruceña)
+
+`/panel` (panel del equipo) y el componente `GoogleSessionGate` (rutas del mapa
+público, D40) ofrecen "Ingresá con Google" con Google Identity Services.
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `VITE_GOOGLE_CLIENT_ID` | sin valor | ID de cliente OAuth **web** del proyecto de Google Cloud. Debe estar también en `GoogleAuth__ClientIds` de la API. |
+
+- Sin la variable no se carga ningún script de Google y `/panel` muestra solo el
+  ingreso con cuenta local.
+- Con la variable, el script `https://accounts.google.com/gsi/client` se carga
+  solo cuando se muestra el botón. El ID de cliente no es secreto, pero como las
+  demás `VITE_*` se incorpora al bundle al compilar: el `Dockerfile` actual no la
+  recibe como argumento, así que hay que agregarla antes de usarla en la imagen.
+- En Google Cloud, el cliente web debe tener como orígenes JavaScript
+  autorizados los dominios de la web (por ejemplo `https://alerta.devhooh.com`).
+- nginx no envía `Content-Security-Policy`; si se agrega una, debe permitir
+  `https://accounts.google.com` en `script-src`, `frame-src` y `connect-src`.
+- `/login` (módulo de agua) no cambió. En `/panel`, no tener sesión del agua no
+  redirige a `/login`.
+
 ## Coolify y dominios
 
 En el recurso existente `visor-datos-sig`, seleccionar Docker Compose con directorio

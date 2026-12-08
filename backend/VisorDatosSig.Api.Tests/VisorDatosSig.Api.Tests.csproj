@@ -9,6 +9,8 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.0.2" />
+    <!-- SQL Server container tests (SqlCuentaRepositoryTests): run only in CI; skipped locally, Docker is not required there. -->
+    <PackageReference Include="Testcontainers.MsSql" Version="4.17.0" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../VisorDatosSig.Api/VisorDatosSig.Api.csproj" />

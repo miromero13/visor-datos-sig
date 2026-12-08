@@ -1,0 +1,95 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PanelPage } from "./PanelPage";
+import { resetGoogleIdentityLoader } from "@/Infrastructure/Google/googleIdentity";
+import { completeGsiLoad, gsiScripts, resetGsi } from "@/test/googleIdentityMock";
+
+const validador = { id: "c1", email: "luis@example.com", nombre: "Luis", roles: ["Ciudadano", "Validador"], estado: "Activa", vinculadaLocal: false };
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+function renderPanel(options: { withGoogle: boolean } = { withGoogle: true }) {
+  render(<MemoryRouter><PanelPage googleClientId={options.withGoogle ? "web-client" : undefined} /></MemoryRouter>);
+}
+
+afterEach(() => {
+  resetGsi();
+  resetGoogleIdentityLoader();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("PanelPage (/panel)", () => {
+  it("offers Google and the local team account and signs in with the local account", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json(401, {}))
+      .mockResolvedValueOnce(json(401, {}))
+      .mockResolvedValueOnce(json(200, { data: { cuenta: { ...validador, vinculadaLocal: true } } }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel();
+
+    expect(await screen.findByText("Ingresá con Google")).toBeInTheDocument();
+    expect(gsiScripts()).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: "luis" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "clave-local" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ingresar con cuenta local" }));
+
+    expect(await screen.findByText("Sesión iniciada como Luis")).toBeInTheDocument();
+    expect(screen.getByText("Roles: Ciudadano, Validador")).toBeInTheDocument();
+    const [url, init] = fetchMock.mock.calls[2];
+    expect(url).toBe("/api/auth/alerta/local");
+    expect(JSON.parse(init.body)).toEqual({ login: "luis", password: "clave-local", rememberMe: false });
+  });
+
+  it("signs in with Google and lets a team member link the local account", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json(401, {}))
+      .mockResolvedValueOnce(json(401, {}))
+      .mockResolvedValueOnce(json(200, { data: { cuenta: validador } }))
+      .mockResolvedValueOnce(json(200, { data: { cuenta: { ...validador, vinculadaLocal: true } } }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel();
+    await screen.findByText("Ingresá con Google");
+    const google = completeGsiLoad();
+    await screen.findByRole("button", { name: "Acceder con Google" });
+    google.signIn("google-id-token");
+
+    expect(await screen.findByText("Sesión iniciada como Luis")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Usuario local"), { target: { value: "luis" } });
+    fireEvent.change(screen.getByLabelText("Contraseña local"), { target: { value: "clave-local" } });
+    fireEvent.click(screen.getByRole("button", { name: "Vincular cuenta local" }));
+
+    expect(await screen.findByText("Tu cuenta local está vinculada: entrás con Google o con tu usuario local y tenés los mismos roles.")).toBeInTheDocument();
+    expect(fetchMock.mock.calls[3][0]).toBe("/api/cuentas/yo/vincular-local");
+  });
+
+  it("shows the local sign-in error without a session", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(json(401, {}))
+      .mockResolvedValueOnce(json(401, {}))
+      .mockResolvedValueOnce(json(403, { detail: "Tu cuenta local no está vinculada a Alerta Cruceña. Ingresá con Google y vinculala desde tu cuenta." })));
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "");
+    renderPanel({ withGoogle: false });
+    expect(await screen.findByRole("button", { name: "Ingresar con cuenta local" })).toBeInTheDocument();
+    expect(screen.queryByText("Ingresá con Google")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: "luis" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "clave-local" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ingresar con cuenta local" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tu cuenta local no está vinculada a Alerta Cruceña.");
+  });
+
+  it("deletes the account only after confirmation", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json(200, { data: { cuenta: { ...validador, roles: ["Ciudadano"] } } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Eliminar mi cuenta" }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Se borran tus lugares guardados y tus dispositivos/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sí, eliminar mi cuenta" }));
+    expect(await screen.findByText("Tu cuenta fue eliminada.")).toBeInTheDocument();
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/cuentas/yo");
+    expect(fetchMock.mock.calls[1][1].method).toBe("DELETE");
+  });
+});

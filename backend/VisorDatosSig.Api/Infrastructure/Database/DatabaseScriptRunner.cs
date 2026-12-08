@@ -20,8 +20,11 @@ public sealed class DatabaseScriptRunner(IConfiguration configuration)
         "07_Roles_Usuarios_Menu.sql",
         "08_MenuOpciones_UsuarioMenu.sql",
         "09_PlantillasReporte.sql",
-        "10_Asignaciones_Tracking.sql"
+        "10_Asignaciones_Tracking.sql",
+        "13_cuentas.sql"
     ];
+
+    internal static IReadOnlyList<string> Scripts => ScriptFiles;
 
     private static readonly Regex GoLine = new(@"^\s*GO\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex CommandTimeoutRegex = new(

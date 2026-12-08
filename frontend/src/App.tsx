@@ -9,6 +9,7 @@ import { QueriesPage } from "./Presentation/Pages/QueriesPage";
 import { UsersPage } from "./Presentation/Pages/UsersPage";
 import { AssignmentPage } from "./Presentation/Pages/AssignmentPage";
 import { MonitoringPage } from "./Presentation/Pages/MonitoringPage";
+import { PanelPage } from "./Presentation/Pages/PanelPage";
 import { AuthProvider } from "./Presentation/Components/AuthProvider";
 import { ProtectedRoute } from "./Presentation/Components/ProtectedRoute";
 
@@ -18,6 +19,7 @@ export function App() {
 			<Routes>
 				<Route path="/" element={<LandingPage />} />
 				<Route path="/login" element={<LoginPage />} />
+				<Route path="/panel" element={<PanelPage />} />
 				<Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
 				<Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
 				<Route path="/migration" element={<ProtectedRoute adminOnly><MigrationPage /></ProtectedRoute>} />

@@ -99,8 +99,7 @@ builder.Services.AddMapResponseCompression();
 builder.Services.AddApiCors(builder.Configuration, builder.Environment);
 builder.Services.AddSingleton<ISqlConnectionProbe, SqlServerConnectionProbe>();
 builder.Services.AddSingleton<AuthService>();
-var sessionRegistry = new SessionRegistry(builder.Configuration);
-builder.Services.AddSingleton(sessionRegistry);
+builder.Services.AddSingleton<ILocalCredentialVerifier>(sp => sp.GetRequiredService<AuthService>());
 builder.Services.AddSingleton<AuthAuditService>();
 builder.Services.AddScoped<ShapefileMigrationService>();
 builder.Services.AddScoped<CodigoFijoSimulationService>();
@@ -114,140 +113,21 @@ builder.Services.AddScoped<TrackingAndExecutionService>();
 builder.Services.AddScoped<IFieldTaskExecutor>(sp => sp.GetRequiredService<TrackingAndExecutionService>());
 builder.Services.AddFieldExecution();
 builder.Services.AddCustomReports();
-var tokenService = new JwtTokenService(builder.Configuration, sessionRegistry);
-builder.Services.AddSingleton(tokenService);
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
-{
-    options.MapInboundClaims = false;
-    options.TokenValidationParameters = tokenService.ValidationParameters;
-    options.Events = new JwtBearerEvents
-    {
-        OnMessageReceived = context =>
-        {
-            var authHeader = context.Request.Headers.Authorization.ToString();
-            if (!string.IsNullOrWhiteSpace(authHeader) &&
-                authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-            {
-                context.Token = authHeader["Bearer ".Length..].Trim();
-            }
-            else
-            {
-                context.Token = context.Request.Cookies[JwtTokenService.AccessCookie];
-            }
-            return Task.CompletedTask;
-        },
-        OnTokenValidated = context =>
-        {
-            var principal = context.Principal;
-            if (principal?.FindFirstValue("token_type") != "access") { context.Fail("The cookie does not contain an access token."); return Task.CompletedTask; }
-            var sessions = context.HttpContext.RequestServices.GetRequiredService<SessionRegistry>();
-            var audit = context.HttpContext.RequestServices.GetRequiredService<AuthAuditService>();
-            var sid = principal?.FindFirstValue("sid");
-            var expired = false;
-            if (!int.TryParse(principal?.FindFirstValue(JwtRegisteredClaimNames.Sub), out var userId) || !sessions.ValidateAndTouch(sid, userId, out expired))
-            {
-                if (expired) audit.Record("SessionExpired", userId);
-                context.Fail("The session is invalid or expired.");
-            }
-            return Task.CompletedTask;
-        },
-        OnForbidden = context =>
-        {
-            context.HttpContext.RequestServices.GetRequiredService<AuthAuditService>().Record("AccessDenied");
-            return Task.CompletedTask;
-        }
-    };
-});
-builder.Services.AddAuthorization(options => options.AddPolicy("Administrator", policy => policy.RequireRole("Administrador")));
+builder.Services.AddApiAuthentication(builder.Configuration);
+builder.Services.AddAlertaCuentas(builder.Configuration);
+builder.Services.AddAccountRateLimiting(builder.Configuration);
 var app = builder.Build();
 app.UseCors(ApiOrigins.CorsPolicy);
 app.UseCrossSiteRequestGuard();
 app.UseAntiforgery();
 app.UseAuthentication();
 app.UseAuthorization();
+// After authorization so that endpoints authorized with the Alerta scheme expose the account to the per-account limiter.
+app.UseRateLimiter();
 app.UseMapResponseCompression();
 
-static object Envelope(AuthUser user, IssuedTokens? issued = null) =>
-    issued is null
-        ? new { data = new { user = new { id = user.Id, login = user.Login, name = user.Name, roles = user.Roles } }, meta = new { } }
-        : new
-        {
-            data = new
-            {
-                user = new { id = user.Id, login = user.Login, name = user.Name, roles = user.Roles },
-                accessToken = issued.AccessToken,
-                refreshToken = issued.RefreshToken,
-                expiresAt = issued.AccessExpiresAt
-            },
-            meta = new { }
-        };
-static IResult AuthProblem(string detail = "Usuario o contraseña incorrectos, o la cuenta se encuentra inactiva.") =>
-    Results.Problem(statusCode: 401, title: "Error de autenticación", detail: detail);
-app.MapPost("/api/auth/login", async (LoginRequest request, AuthService auth, JwtTokenService tokens, SessionRegistry sessions, AuthAuditService audit, HttpContext context, CancellationToken cancellationToken) =>
-{
-    if (string.IsNullOrWhiteSpace(request.Login) || string.IsNullOrEmpty(request.Password)) { audit.Record("LoginFailed", login: request.Login, reason: "invalid_credentials"); return AuthProblem("Debe ingresar su usuario y contraseña."); }
-    AuthUser? user;
-    try
-    {
-        user = await auth.AuthenticateAsync(request.Login, request.Password, cancellationToken);
-    }
-    catch (AuthenticationInfrastructureException)
-    {
-        return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Service Unavailable", detail: "Authentication service unavailable.");
-    }
-    if (user is null) { audit.Record("LoginFailed", login: request.Login, reason: "invalid_credentials_or_inactive"); return AuthProblem(); }
-    var sid = sessions.Create(user.Id);
-    audit.Record("LoginSucceeded", user.Id, user.Login);
-    var issued = tokens.Issue(user, request.RememberMe, sid);
-    AuthCookies.Write(context, issued, request.RememberMe);
-    return Results.Ok(Envelope(user, issued));
-}).AllowAnonymous();
-
-app.MapPost("/api/auth/refresh", (HttpContext context, JwtTokenService tokens, SessionRegistry sessions, AuthAuditService audit) =>
-{
-    var raw = context.Request.Cookies[JwtTokenService.RefreshCookie];
-    if (string.IsNullOrWhiteSpace(raw)) return AuthProblem();
-    try
-    {
-        var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
-        var principal = handler.ValidateToken(raw, tokens.ValidationParameters, out _);
-        if (principal.FindFirstValue("token_type") != "refresh") return AuthProblem();
-        var user = JwtTokenService.UserFromPrincipal(principal);
-        var sid = principal.FindFirstValue("sid");
-        if (!sessions.ValidateAndTouch(sid, user.Id, out var expired)) { if (expired) audit.Record("SessionExpired", user.Id); return AuthProblem(); }
-        var persistent = principal.FindFirstValue("remember_me") == "true";
-        var issued = tokens.Issue(user, persistent, sid!);
-        AuthCookies.Write(context, issued, persistent);
-        return Results.Ok(Envelope(user, issued));
-    }
-    catch (SecurityTokenException) { return AuthProblem(); }
-    catch (ArgumentException) { return AuthProblem(); }
-}).AllowAnonymous();
-
-app.MapGet("/api/auth/session", (ClaimsPrincipal principal) => Results.Ok(Envelope(JwtTokenService.UserFromPrincipal(principal)))).RequireAuthorization();
-app.MapGet("/api/auth/me", (ClaimsPrincipal principal) => Results.Ok(Envelope(JwtTokenService.UserFromPrincipal(principal)))).RequireAuthorization();
-app.MapPost("/api/auth/change-password", async (ChangePasswordRequest request, ClaimsPrincipal principal, AuthService auth, AuthAuditService audit, CancellationToken cancellationToken) =>
-{
-    if (string.IsNullOrEmpty(request.NewPassword) || request.NewPassword.Length < 8) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid request", detail: "La nueva contraseña debe tener al menos 8 caracteres.");
-    try
-    {
-        var changed = await auth.ChangePasswordAsync(JwtTokenService.UserFromPrincipal(principal), request.CurrentPassword ?? "", request.NewPassword, cancellationToken);
-        if (changed) audit.Record("PasswordChanged", JwtTokenService.UserFromPrincipal(principal).Id);
-        return changed ? Results.NoContent() : Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Unauthorized", detail: "No se pudo validar la contraseña actual.");
-    }
-    catch (AuthenticationInfrastructureException)
-    {
-        return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Service Unavailable", detail: "El servicio de autenticación no está disponible.");
-    }
-}).RequireAuthorization();
-
-app.MapPost("/api/auth/logout", (HttpContext context, SessionRegistry sessions, AuthAuditService audit) =>
-{
-    var raw = context.Request.Cookies[JwtTokenService.AccessCookie] ?? context.Request.Cookies[JwtTokenService.RefreshCookie];
-    if (!string.IsNullOrWhiteSpace(raw)) { try { var principal = new JwtSecurityTokenHandler { MapInboundClaims = false }.ValidateToken(raw, context.RequestServices.GetRequiredService<JwtTokenService>().ValidationParameters, out _); sessions.Revoke(principal.FindFirstValue("sid")); audit.Record("Logout", int.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub), out var id) ? id : null); } catch (SecurityTokenException) { } }
-    AuthCookies.Delete(context);
-    return Results.NoContent();
-}).AllowAnonymous();
+app.MapLocalAuth();
+app.MapAlertaCuentas();
 
 app.MapPost("/api/migrations/validate", async ([FromForm] IFormFileCollection files, ShapefileMigrationService migration, CancellationToken cancellationToken) =>
 {

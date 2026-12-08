@@ -1,0 +1,93 @@
+import { useState, type FormEvent } from "react";
+import { Button } from "@/Presentation/Components/ui/button";
+import { Card } from "@/Presentation/Components/ui/card";
+import { Input } from "@/Presentation/Components/ui/input";
+import { GoogleSignInButton } from "@/Presentation/Components/GoogleSignInButton";
+import { useCuentaAlerta } from "@/Presentation/Hooks/useCuentaAlerta";
+import { googleClientId } from "@/Infrastructure/Google/googleIdentity";
+
+const rolesDelEquipo = ["Validador", "Cuadrilla", "Administrador"];
+
+/**
+ * `/panel` of Alerta Cruceña: the team enters with Google or with the local account linked to it (D30); both give
+ * the same roles. The water-module login at `/login` is unchanged.
+ */
+export function PanelPage({ googleClientId: clientId = googleClientId() }: { googleClientId?: string }) {
+  const { cuenta, loading, error, setError, signInGoogle, signInLocal, vincularLocal, logout, eliminar } = useCuentaAlerta();
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
+  const [pending, setPending] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>, action: (login: string, password: string) => Promise<boolean>) {
+    event.preventDefault();
+    setPending(true);
+    if (await action(login, password)) setPassword("");
+    setPending(false);
+  }
+
+  async function deleteAccount() {
+    setPending(true);
+    if (await eliminar()) setDeleted(true);
+    setPending(false);
+    setConfirmDelete(false);
+  }
+
+  if (loading) return <p role="status" className="p-8 text-center text-sm text-[#58698a]">Verificando sesión…</p>;
+  const equipo = cuenta?.roles.some((rol) => rolesDelEquipo.includes(rol)) ?? false;
+  return (
+    <main className="flex min-h-[100dvh] items-center justify-center bg-[#F8FAFC] px-5 py-10">
+      <Card className="block w-full max-w-[470px] rounded-[18px] border border-[#E2E8F0] bg-white p-7 shadow-none sm:p-10">
+        <p className="mb-2 text-xs font-semibold tracking-wide text-[#2563EB]">Alerta Cruceña</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-[#0F172A]">Panel del equipo</h1>
+        {deleted && <p role="status" className="mt-4 text-sm text-slate-600">Tu cuenta fue eliminada.</p>}
+        {cuenta ? (
+          <div className="mt-6 grid gap-4 text-sm text-slate-700">
+            <p>Sesión iniciada como {cuenta.nombre ?? cuenta.email}</p>
+            <p>Roles: {cuenta.roles.join(", ")}</p>
+            {!equipo && <p className="text-slate-500">Tu cuenta todavía no tiene un rol del equipo. Pedíselo a una persona administradora.</p>}
+            {equipo && cuenta.vinculadaLocal && <p className="text-slate-500">Tu cuenta local está vinculada: entrás con Google o con tu usuario local y tenés los mismos roles.</p>}
+            {equipo && !cuenta.vinculadaLocal && (
+              <form className="grid gap-2 border-t border-slate-100 pt-4" onSubmit={(event) => void submit(event, vincularLocal)}>
+                <p className="font-medium">Vinculá tu cuenta local</p>
+                <label htmlFor="link-login">Usuario local</label>
+                <Input id="link-login" autoComplete="username" value={login} onChange={(event) => setLogin(event.target.value)} required />
+                <label htmlFor="link-password">Contraseña local</label>
+                <Input id="link-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+                <Button type="submit" variant="outline" disabled={pending}>Vincular cuenta local</Button>
+              </form>
+            )}
+            {error && <p role="alert" className="text-red-700">{error}</p>}
+            <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+              <Button type="button" variant="outline" onClick={() => void logout()}>Cerrar sesión</Button>
+              {!confirmDelete && <Button type="button" variant="ghost" className="text-red-700" onClick={() => setConfirmDelete(true)}>Eliminar mi cuenta</Button>}
+            </div>
+            {confirmDelete && (
+              <div className="grid gap-2 rounded-md border border-red-200 bg-red-50 p-3">
+                <p>Se borran tus lugares guardados y tus dispositivos, y se quitan tus roles. Tus reportes se conservan sin tu nombre ni tu cuenta. No se puede deshacer.</p>
+                <div className="flex gap-2">
+                  <Button type="button" variant="destructive" disabled={pending} onClick={() => void deleteAccount()}>Sí, eliminar mi cuenta</Button>
+                  <Button type="button" variant="ghost" onClick={() => setConfirmDelete(false)}>Cancelar</Button>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="mt-6 grid gap-5">
+            {clientId && <GoogleSignInButton clientId={clientId} onCredential={(credential) => void signInGoogle(credential)} onError={setError} />}
+            <form className="grid gap-2 border-t border-slate-100 pt-5" onSubmit={(event) => void submit(event, signInLocal)}>
+              <p className="text-sm font-medium text-slate-700">Ingresá con tu cuenta local del equipo</p>
+              <label className="text-sm text-slate-700" htmlFor="panel-login">Usuario</label>
+              <Input id="panel-login" autoComplete="username" value={login} onChange={(event) => setLogin(event.target.value)} required />
+              <label className="text-sm text-slate-700" htmlFor="panel-password">Contraseña</label>
+              <Input id="panel-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+              <Button className="mt-2 bg-[#2563EB] text-white hover:bg-blue-700" type="submit" disabled={pending}>Ingresar con cuenta local</Button>
+            </form>
+            {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          </div>
+        )}
+      </Card>
+    </main>
+  );
+}

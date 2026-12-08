@@ -25,7 +25,16 @@ public static class AuthCookies
         };
     }
 
-    public static void Write(HttpContext context, IssuedTokens issued, bool persistent)
+    public static void Write(HttpContext context, IssuedTokens issued, bool persistent) =>
+        Write(context, issued, persistent, JwtTokenService.AccessCookie, JwtTokenService.RefreshCookie);
+
+    /// <summary>Alerta Cruceña account session cookies (same options, own names so both sessions can coexist).</summary>
+    public static void WriteAlerta(HttpContext context, IssuedTokens issued, bool persistent) =>
+        Write(context, issued, persistent, JwtTokenService.AlertaAccessCookie, JwtTokenService.AlertaRefreshCookie);
+
+    public static void DeleteAlerta(HttpContext context) => Delete(context, JwtTokenService.AlertaAccessCookie, JwtTokenService.AlertaRefreshCookie);
+
+    private static void Write(HttpContext context, IssuedTokens issued, bool persistent, string accessCookie, string refreshCookie)
     {
         var accessOptions = Options(context);
         var refreshOptions = Options(context);
@@ -34,14 +43,16 @@ public static class AuthCookies
             accessOptions.Expires = issued.AccessExpiresAt;
             refreshOptions.Expires = issued.RefreshExpiresAt;
         }
-        context.Response.Cookies.Append(JwtTokenService.AccessCookie, issued.AccessToken, accessOptions);
-        context.Response.Cookies.Append(JwtTokenService.RefreshCookie, issued.RefreshToken, refreshOptions);
+        context.Response.Cookies.Append(accessCookie, issued.AccessToken, accessOptions);
+        context.Response.Cookies.Append(refreshCookie, issued.RefreshToken, refreshOptions);
     }
 
-    public static void Delete(HttpContext context)
+    public static void Delete(HttpContext context) => Delete(context, JwtTokenService.AccessCookie, JwtTokenService.RefreshCookie);
+
+    private static void Delete(HttpContext context, string accessCookie, string refreshCookie)
     {
         var options = Options(context);
-        context.Response.Cookies.Delete(JwtTokenService.AccessCookie, options);
-        context.Response.Cookies.Delete(JwtTokenService.RefreshCookie, options);
+        context.Response.Cookies.Delete(accessCookie, options);
+        context.Response.Cookies.Delete(refreshCookie, options);
     }
 }

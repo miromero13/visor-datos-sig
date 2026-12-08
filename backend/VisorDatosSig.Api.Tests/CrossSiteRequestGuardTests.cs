@@ -50,6 +50,8 @@ public sealed class CrossSiteRequestGuardTests
         { null, "https://evil.example/page", Session },
         { null, null, Session },
         { null, null, JwtTokenService.RefreshCookie + "=token" },
+        { null, null, JwtTokenService.AlertaAccessCookie + "=token" },
+        { null, "https://evil.example/page", JwtTokenService.AlertaRefreshCookie + "=token" },
         { "https://evil.example", null, null },
     };
 

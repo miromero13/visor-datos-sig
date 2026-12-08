@@ -44,14 +44,17 @@ de SQL Server queda solo en el log.
   `Development` por HTTP). Web y API (`alerta.devhooh.com` /
   `api-alerta.devhooh.com`) son el mismo sitio. Solo un origen configurado de
   otro sitio recibe `SameSite=None; Secure`.
+- Las cuentas de Alerta Cruceña usan sus propias cookies
+  (`alerta-crucena.access`, `alerta-crucena.refresh`) con las mismas opciones; ver
+  `cuentas.md`.
 
 ## S5 — Solicitudes cruzadas
 
 `CrossSiteRequestGuard` protege todo `POST`, `PUT`, `PATCH` y `DELETE`:
 
 - Con `Origin`: debe ser el propio origen de la API o uno permitido; si no, `403`.
-- Sin `Origin`, con cookies de sesión y sin `Authorization`: el `Referer` debe
-  ser permitido; si no, `403`.
+- Sin `Origin`, con cookies de sesión (del agua o de Alerta Cruceña) y sin
+  `Authorization`: el `Referer` debe ser permitido; si no, `403`.
 - Sin cookies ni `Origin` (app Android con Bearer, scripts): pasa.
 
 Los endpoints con `.DisableAntiforgery()` (`/api/migrations/validate`,

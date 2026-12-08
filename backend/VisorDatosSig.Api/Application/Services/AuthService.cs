@@ -10,7 +10,7 @@ public sealed class AuthenticationInfrastructureException : Exception
     public AuthenticationInfrastructureException() : base("Authentication infrastructure is unavailable.") { }
 }
 
-public sealed class AuthService(IConfiguration configuration, ILogger<AuthService> logger)
+public sealed class AuthService(IConfiguration configuration, ILogger<AuthService> logger) : ILocalCredentialVerifier
 {
     public async Task<AuthUser?> AuthenticateAsync(string login, string password, CancellationToken cancellationToken)
     {
