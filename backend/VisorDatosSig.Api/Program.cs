@@ -59,7 +59,41 @@ if (args.Length > 0 && args[0] == "--migrate-database")
     return;
 }
 
+var containerMode = ContainerDatabaseSettings.Mode(args);
+ContainerDatabaseSettings? containerSettings = null;
+if (containerMode is not null)
+{
+    if (args.Skip(1).SequenceEqual(new[] { "--help" }))
+    {
+        Console.WriteLine("--container-api: start API with runtime MSSQL_SA_PASSWORD and Jwt__SigningKey (>=32 UTF-8 bytes).");
+        Console.WriteLine("--container-bootstrap: initialize a fresh internal VisorDatosSIG database once; requires MSSQL_SA_PASSWORD and SIG_BOOTSTRAP_ADMIN_PASSWORD (>=16 characters, upper/lower/digit/symbol); optional SIG_BOOTSTRAP_ADMIN_USERNAME (default admin); refuses unmarked existing databases.");
+        return;
+    }
+    try
+    {
+        containerSettings = ContainerDatabaseSettings.Create(Environment.GetEnvironmentVariable, containerMode == "--container-api");
+        containerSettings.Apply(Environment.SetEnvironmentVariable);
+        if (containerMode == "--container-bootstrap")
+        {
+            if (args.Length != 1) throw new InvalidOperationException();
+            await using var database = new ContainerDatabaseSql(containerSettings);
+            Environment.ExitCode = await ContainerDatabaseBootstrap.RunAsync(database, Console.Error);
+            return;
+        }
+        args = args.Skip(1).ToArray();
+    }
+    catch (Exception)
+    {
+        Console.Error.WriteLine("Container startup refused or failed.");
+        Environment.ExitCode = 1;
+        return;
+    }
+}
+
+try
+{
 var builder = WebApplication.CreateBuilder(args);
+containerSettings?.ApplyConfiguration(builder.Configuration);
 builder.Services.AddAntiforgery();
 builder.Services.AddMapResponseCompression();
 var defaultAllowedOrigins = new[]
@@ -629,6 +663,12 @@ app.MapPost("/api/mobile/ejecutar-corte", async (HttpRequest httpRequest, Tracki
 }).DisableAntiforgery().RequireAuthorization();
 
 app.Run();
+}
+catch (Exception) when (containerMode is not null)
+{
+    Console.Error.WriteLine("Container startup refused or failed.");
+    Environment.ExitCode = 1;
+}
 
 public sealed record LoginRequest(string Login, string Password, bool RememberMe);
 public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
