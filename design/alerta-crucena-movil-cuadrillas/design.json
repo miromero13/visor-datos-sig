@@ -1,0 +1,9 @@
+{
+  "title": "Alerta Cruceña · App Android de cuadrillas",
+  "brief": "App Android para cuadrillas de drenaje (y cortes y reconexiones de agua) en Santa Cruz de la Sierra: órdenes propias correctivas y preventivas, ruta que evita tramos anegados, ejecución con Resuelto, No resuelto u Observado, fotos antes y después, GPS, cola sin conexión con estados claros y reintento sin duplicados, y alerta de lluvia. Uso al aire libre, con sol, lluvia y guantes.",
+  "artboards": [
+    { "file": "01-modo-mision.html", "title": "Modo misión", "tradeoff": "Flujo lineal briefing → navegación → lista → deslizar para cerrar, con alto contraste y modo sol. Es el más seguro y fácil de aprender con guantes, pero cuesta ver el día completo y saltar entre órdenes es lento.", "width": 1600, "height": 1000 },
+    { "file": "02-turno-en-una-pantalla.html", "title": "Turno en una pantalla", "tradeoff": "Mapa del día con fichas apiladas, línea del turno con la franja de lluvia, evidencia dentro de la hoja y cierre manteniendo pulsado. Permite replanificar y ver contexto, pero muestra más información por pantalla y exige más lectura.", "width": 1600, "height": 1000 },
+    { "file": "03-manos-libres.html", "title": "Manos libres", "tradeoff": "Una orden por pantalla con tipografía enorme, voz, obturador con la tecla de volumen, doble toque y código de vibraciones. Es la más rápida con guantes y lluvia, pero muestra poco contexto y la voz depende del ruido, así que cada comando tiene un botón equivalente.", "width": 1600, "height": 1000 }
+  ]
+}

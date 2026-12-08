@@ -1,0 +1,27 @@
+{
+  "title": "Alerta Cruceña · App ciudadana móvil (PWA)",
+  "brief": "Propuesta de diseño novedosa, completa y profesional para la app ciudadana PWA de Alerta Cruceña (Santa Cruz de la Sierra): ver incidentes validados cerca, reportar calle anegada, calle bloqueada, sumidero tapado o canal desbordado con GPS o mapa y foto opcional, seguir el reporte por código (Pendiente, Validado, Rechazado, Fusionado, Resuelto, Expirado), ruta alternativa que evita tramos afectados con estado explícito de «sin ruta», y alerta de lluvia por pronóstico. El jurado de la feria escanea un QR y reporta sin instalar nada. Fuente: docs/fair/PLAN_IMPLEMENTACION_FERIA.md (secciones 1, 3, 5, 3.3, 8 y 9). Mapas: snapshot vectorial de OpenStreetMap incrustado (docs/fair/mapas-osm, extensiones ciudad y piloto Plan 3000); las rutas se calcularon sobre vías reales y los incidentes son de demostración.",
+  "artboards": [
+    {
+      "file": "01-radar-de-calle.html",
+      "title": "01 · Radar de calle",
+      "tradeoff": "El mapa es la app: oscura y futurista, con un botón de mantener presionado y un selector radial, más una cámara que ajusta el reporte al tramo. Es la más rápida e impactante en la feria, pero el gesto hay que aprenderlo y el modo oscuro se lee peor a pleno sol.",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "02-pulso-del-barrio.html",
+      "title": "02 · Pulso del barrio",
+      "tradeoff": "Estado del barrio de un vistazo: clara y de alto contraste, con un anillo de pronóstico por hora, línea de tiempo de incidentes, reporte en 3 toques y seguimiento estilo envío. Es la más clara y legible al sol; el mapa queda en segundo plano y ver la ciudad requiere un toque más.",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "03-ruta-segura.html",
+      "title": "03 · Ruta segura",
+      "tradeoff": "Empieza por la navegación, con lenguaje de señales viales: «¿a dónde vas?», acceso a hospitales, recálculo en vivo cuando se valida un incidente y reporte desde el tramo de la ruta. Responde «¿puedo llegar?»; quien solo quiere reportar tiene que ir a otra pestaña.",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}

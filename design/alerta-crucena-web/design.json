@@ -1,0 +1,9 @@
+{
+  "title": "Alerta Cruceña · Web institucional",
+  "brief": "Módulo web completo para supervisores de calles anegadas y bloqueadas en Santa Cruz de la Sierra: el mapa OSM es la interfaz. Bandeja en vivo (validar con tramos, Bloqueo o Penalización y vigencia; rechazar; fusionar duplicados; resolver), eventos en tiempo real, simulación de escenarios con accesibilidad por hexágono a hospitales y bomberos, índice de susceptibilidad, alerta por lluvia con órdenes preventivas, cuadrillas en vivo, Gi*, capas Sentinel y modo presentación para la feria. Mapas: snapshot OpenStreetMap inline de docs/fair/mapas-osm; incidentes, población y cuadrillas de demostración.",
+  "artboards": [
+    { "file": "01-sala-de-situacion.html", "title": "Sala de situación", "tradeoff": "Máxima velocidad de triage y conciencia en vivo (atajos, paleta ⌘K, línea de tiempo); densa y oscura, exige aprendizaje y la simulación de escenarios queda como capa, no como tarea", "width": 1440, "height": 900 },
+    { "file": "02-mesa-de-escenarios.html", "title": "Mesa de escenarios", "tradeoff": "Hace tangible el impacto de cortar calles (comparador base y escenario, contador de población, ondas de recálculo) y sirve para planificar; no gestiona la bandeja en vivo y exige elegir servicio y umbral", "width": 1440, "height": 900 },
+    { "file": "03-modo-feria.html", "title": "Modo feria", "tradeoff": "Cuenta el ciclo Anticipar, Detectar y Responder a distancia, con QR y reproducción automática pausable; no sirve para operar y su guion es fijo", "width": 1440, "height": 900 }
+  ]
+}
