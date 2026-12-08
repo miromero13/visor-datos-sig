@@ -1,0 +1,151 @@
+# Map server (PMTiles base map + OSRM + Photon + demo) - nginx http-context include.
+#
+# Rendered by scripts/render-config.sh; do not edit the rendered copy.
+# Upper-case tokens wrapped in double underscores are replaced at render time:
+#   LISTEN_PORT, TILES_DIR, DEMO_DIR, STYLES_DIR, OSRM_UPSTREAM,
+#   PHOTON_UPSTREAM (inline) and RESOLVER_DIRECTIVE, CORS_MAP_ENTRIES (each
+#   on a line of its own; replaced by zero or more lines).
+# The including nginx.conf must provide `include mime.types;` at http level.
+
+# Allowed CORS origin for the current request (empty value = header not sent).
+map $http_origin $map_cors_origin {
+    __CORS_MAP_ENTRIES__
+}
+
+# Per-client rate limits for the routing and geocoding proxies.
+limit_req_zone $binary_remote_addr zone=map_osrm:10m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=map_photon:10m rate=20r/s;
+
+server {
+    listen __LISTEN_PORT__;
+    server_name _;
+
+    # Redirects stay relative so they work behind any proxy / domain.
+    absolute_redirect off;
+    server_tokens off;
+    autoindex off;
+
+    # Upstream names are resolved at request time (see proxy locations).
+    __RESOLVER_DIRECTIVE__
+
+    # Real client IP when running behind a reverse proxy (Coolify Traefik).
+    set_real_ip_from 10.0.0.0/8;
+    set_real_ip_from 172.16.0.0/12;
+    set_real_ip_from 192.168.0.0/16;
+    set_real_ip_from 127.0.0.1;
+    set_real_ip_from ::1;
+    set_real_ip_from fc00::/7;
+    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+
+    # Compress JSON and protobuf only; PMTiles (octet-stream) is never gzipped
+    # so HTTP Range requests keep working.
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_min_length 512;
+    gzip_types application/json application/x-protobuf;
+
+    # CORS for every response (inherited by all locations: locations below use
+    # `expires` instead of add_header so these are not overridden).
+    add_header Access-Control-Allow-Origin $map_cors_origin always;
+    add_header Vary Origin always;
+    add_header Access-Control-Allow-Methods "GET, HEAD, OPTIONS" always;
+    add_header Access-Control-Allow-Headers "Range, If-Match, If-None-Match, If-Modified-Since, Accept, Accept-Language, Content-Type" always;
+    add_header Access-Control-Expose-Headers "Content-Range, Content-Length, ETag, Accept-Ranges" always;
+    add_header Access-Control-Max-Age 86400 always;
+
+    # Read-only server: GET/HEAD/OPTIONS only; preflight answers 204.
+    if ($request_method !~ ^(GET|HEAD|OPTIONS)$) {
+        return 405;
+    }
+    if ($request_method = OPTIONS) {
+        return 204;
+    }
+
+    limit_req_status 429;
+    proxy_connect_timeout 30s;
+    proxy_send_timeout 30s;
+    proxy_read_timeout 30s;
+
+    location = /health {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    location = / {
+        return 302 /demo/;
+    }
+
+    location = /demo {
+        return 301 /demo/;
+    }
+
+    location /demo/ {
+        alias "__DEMO_DIR__/";
+        index index.html;
+        expires off;
+    }
+
+    location /styles/ {
+        alias "__STYLES_DIR__/";
+        default_type application/json;
+        expires 5m;
+    }
+
+    location /tiles/ {
+        alias "__TILES_DIR__/";
+        types {
+            application/octet-stream pmtiles;
+            application/x-protobuf   pbf;
+            application/json         json;
+            image/png                png;
+        }
+        default_type application/octet-stream;
+        expires 1d;
+    }
+
+    # Variable-based proxy_pass: nginx starts even while an upstream does not
+    # exist yet (502 for that path only). The prefix is stripped by the rewrite;
+    # the query string is appended automatically.
+    location /osrm/ {
+        limit_req zone=map_osrm burst=20 nodelay;
+        set $map_osrm_upstream __OSRM_UPSTREAM__;
+        rewrite ^/osrm/(.*)$ /$1 break;
+        proxy_pass http://$map_osrm_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Methods;
+        proxy_hide_header Access-Control-Allow-Headers;
+        proxy_hide_header Access-Control-Expose-Headers;
+        proxy_hide_header Access-Control-Allow-Credentials;
+        proxy_hide_header Access-Control-Max-Age;
+        expires off;
+    }
+
+    location /photon/ {
+        limit_req zone=map_photon burst=40 nodelay;
+        set $map_photon_upstream __PHOTON_UPSTREAM__;
+        rewrite ^/photon/(.*)$ /$1 break;
+        proxy_pass http://$map_photon_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Methods;
+        proxy_hide_header Access-Control-Allow-Headers;
+        proxy_hide_header Access-Control-Expose-Headers;
+        proxy_hide_header Access-Control-Allow-Credentials;
+        proxy_hide_header Access-Control-Max-Age;
+        expires off;
+    }
+}
