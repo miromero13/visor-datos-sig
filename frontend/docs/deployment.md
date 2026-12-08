@@ -7,9 +7,10 @@ producción ni añade dependencias de CDN. No modifica autenticación ni lógica
 ## Docker Compose
 
 La configuración de producción recomendada es `compose.yaml` en la raíz: incluye
-`api` y `frontend` en un único recurso de Coolify, `visor-datos-sig`.
-Desde la raíz del repositorio, con Docker y Compose instalados y las variables
-obligatorias de la API ya configuradas en el entorno:
+`secret-init`, `sqlserver` (SQL Server 2022 Express), `init`, `api` y `frontend` en un único
+recurso de Coolify, `visor-datos-sig`. SQL requiere Linux x86-64 y Express tiene
+un límite de 10 GB de datos por base. Ver [operación SQL](../../backend/docs/sqlserver-compose.md).
+Desde la raíz del repositorio, con Docker y Compose instalados:
 
 ```sh
 docker compose -f compose.yaml config --quiet
@@ -23,10 +24,14 @@ El servicio `frontend` expone únicamente el puerto interno 80, sin publicar pue
 del host. Su healthcheck consulta `http://127.0.0.1:80/healthz` y no depende de que
 la API esté saludable: la pantalla de inicio de sesión puede cargar mientras
 arranca el backend. Autenticarse sí requiere que la API esté disponible.
-La configuración original de la API, incluido su puerto interno 8080 y el enlace
-local `127.0.0.1:${API_PORT:-5000}:8080`, se conserva. La única adición a su entorno
-es `CORS_ALLOWED_ORIGINS`, descrita abajo.
-No se añaden bases de datos ni migraciones.
+La API conserva el puerto interno 8080 y el enlace local
+`127.0.0.1:${API_PORT:-5000}:8080`. Espera SQL saludable e inicialización exitosa;
+el frontend no depende de esos servicios. SQL solo expone 1433 en la red interna,
+sin publicarlo en el host. Los volúmenes conservan la base nueva y las evidencias
+en `/app/uploads/evidencias`; no se usa ni importa la base anterior.
+La compilación no requiere secretos. `secret-init` los genera automáticamente al
+primer arranque del servidor, en volúmenes privados persistentes; ante claves
+parciales, permisos incorrectos o archivos ausentes, el arranque falla cerrado.
 
 `frontend/compose.yaml` sigue disponible como alternativa para ejecutar solo el
 frontend (usar `-f frontend/compose.yaml` y el servicio `frontend`), pero no se
@@ -60,8 +65,38 @@ El sufijo `:8080` indica a Coolify el puerto interno de la API; la URL pública 
 usa el frontend sigue siendo `https://api-sig.devhooh.com`.
 El proxy de Coolify termina TLS; nginx sirve HTTP dentro de la red Docker.
 El DNS debe apuntar al servidor de Coolify y el certificado HTTPS debe estar válido.
-Mantener las variables obligatorias y la configuración de seguridad existentes de
-la API en Coolify; no ejecutar migraciones como parte de este despliegue.
+No configurar manualmente contraseñas ni claves antiguas pegadas en chats. No usar
+secretos como build args ni variables `VITE_*`. El preparador Alpine 3.22 genera
+nuevas claves CSPRNG, sin imprimirlas, en tres volúmenes privados independientes:
+`sig-sql-password`, `sig-jwt-key` y `sig-admin-password`. SQL monta solo SQL; API
+monta SQL/JWT; init monta SQL/administrador. Todos los consumidores montan las
+credenciales en solo lectura. El Compose pasa únicamente rutas `*_FILE`, nunca
+valores secretos de Coolify. El frontend no recibe ninguna clave.
+
+`SIG_BOOTSTRAP_ADMIN_USERNAME` es opcional y público, por defecto `sig-admin`;
+no usar `admin` ni nombres de cuentas semilla. El operador puede leer su propia
+contraseña inicial directamente en su consola Coolify del servicio init, archivo
+`/run/secrets/admin/password`; no compartirla con el asistente ni copiarla a logs.
+El asistente nunca obtiene los valores.
+
+Los tres archivos y su marcador final se conservan en redeploys; no hay rotación
+automática ni regeneración contra datos SQL existentes. Respaldar y conservar las
+tres credenciales junto con la base y las evidencias, incluidos permisos y dueños.
+Un conjunto parcial o inválido requiere recuperación manual sin borrar datos.
+No se configura una conexión externa: `--container-api` y `--container-bootstrap`
+construyen la conexión interna fija y reemplazan ambos nombres de connection string.
+
+Init crea únicamente una base nueva, ejecuta los scripts con timeout 600 segundos,
+desactiva las cuentas semilla inseguras y crea el administrador con el mecanismo
+de contraseñas existente. Solo entonces escribe el marcador de éxito y permite
+arrancar API. Una base marcada válida se conserva sin repetir scripts ni cambiar
+cuentas; modificar la contraseña inicial en Coolify no resetea usuarios existentes.
+Una base sin marcador, parcial u otra base de usuario bloquea el arranque: requiere
+diagnóstico manual y **backup primero; nunca borrar el volumen**. No ejecutar
+migraciones manuales para eludir esa protección. Consultar ayuda con
+`--container-api --help` o `--container-bootstrap --help`; el CLI previo
+`--migrate-database` permanece independiente y sin cambios.
+Ver detalles y validación SQL/Docker pendiente en la guía enlazada.
 
 | Variable pública de la API | Valor por defecto | Uso |
 |---|---|---|
