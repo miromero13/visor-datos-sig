@@ -4,7 +4,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY index.html tsconfig.json vite.config.ts ./
 COPY src ./src
-ARG VITE_API_BASE_URL=https://api-visordatossig.devhooh.com
+ARG VITE_API_BASE_URL=https://api-sig.devhooh.com
 RUN VITE_API_BASE_URL="$VITE_API_BASE_URL" npm run build
 
 FROM nginx:1.28-alpine

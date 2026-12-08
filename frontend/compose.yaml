@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-https://api-visordatossig.devhooh.com}
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-https://api-sig.devhooh.com}
     expose:
       - "80"
     restart: unless-stopped
