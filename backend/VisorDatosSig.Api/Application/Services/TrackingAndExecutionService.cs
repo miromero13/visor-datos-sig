@@ -40,7 +40,7 @@ public sealed record MobileExecutionResult(
     bool AlertaUbicacion
 );
 
-public sealed class TrackingAndExecutionService
+public sealed class TrackingAndExecutionService : IFieldTaskExecutor
 {
     private readonly IConfiguration _configuration;
     private readonly ILogger<TrackingAndExecutionService> _logger;
@@ -167,7 +167,29 @@ public sealed class TrackingAndExecutionService
     /// Valida presencia física comparando las coordenadas GPS capturadas con las del medidor.
     /// Actualiza transaccionalmente el detalle y el estado del código fijo.
     /// </summary>
-    public async Task<MobileExecutionResult> ExecuteTaskAsync(
+    public async Task<bool> IsAssignedToAsync(int idAsignacionDetalle, int idUsuario, CancellationToken cancellationToken)
+    {
+        await using var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        const string sql = @"
+            SELECT CASE WHEN EXISTS (
+                SELECT 1
+                FROM dbo.AsignacionDetalles d
+                JOIN dbo.Asignaciones a ON a.IdAsignacion = d.IdAsignacion
+                WHERE d.IdAsignacionDetalle = @idDetalle AND a.IdUsuario = @idUsuario
+            ) THEN 1 ELSE 0 END;";
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@idDetalle", SqlDbType.Int).Value = idAsignacionDetalle;
+        command.Parameters.Add("@idUsuario", SqlDbType.Int).Value = idUsuario;
+        return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) == 1;
+    }
+
+    /// <summary>
+    /// Ejecuta el corte o reconexión desde la app móvil, solo si la tarea pertenece a una asignación del operador.
+    /// Devuelve null sin modificar datos cuando el detalle no existe o es de otro operador.
+    /// </summary>
+    public async Task<MobileExecutionResult?> ExecuteTaskAsync(
+        int idUsuario,
         MobileExecutionRequest request,
         string? fotoUrl,
         CancellationToken cancellationToken)
@@ -186,7 +208,8 @@ public sealed class TrackingAndExecutionService
                 FROM dbo.AsignacionDetalles d
                 JOIN dbo.Asignaciones a ON a.IdAsignacion = d.IdAsignacion
                 JOIN dbo.CodigosFijos c ON c.IdCodigo = d.IdCodigo
-                WHERE d.IdAsignacionDetalle = @idDetalle;";
+                WHERE d.IdAsignacionDetalle = @idDetalle
+                  AND a.IdUsuario = @idUsuario;";
 
             int idCodigo;
             string tipoAsignacion;
@@ -195,10 +218,11 @@ public sealed class TrackingAndExecutionService
             await using (var cmd = new SqlCommand(getDetailSql, connection, transaction))
             {
                 cmd.Parameters.Add("@idDetalle", SqlDbType.Int).Value = request.IdAsignacionDetalle;
+                cmd.Parameters.Add("@idUsuario", SqlDbType.Int).Value = idUsuario;
                 await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
                 if (!await reader.ReadAsync(cancellationToken))
                 {
-                    return new MobileExecutionResult(false, "Detalle de orden no encontrado.", null, false);
+                    return null;
                 }
 
                 idCodigo = reader.GetInt32(0);

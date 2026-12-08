@@ -23,9 +23,14 @@ Coolify, argumentos de compilación, archivos del host ni secretos versionados.
 
 | Volumen privado | Archivo | Lectores de ejecución |
 |---|---|---|
-| `sig-sql-password` | `/run/secrets/sql/password` | SQL (uid 10001, modo 0400), init y API (root) |
-| `sig-jwt-key` | `/run/secrets/jwt/password` | Solo API (root, modo 0600) |
-| `sig-admin-password` | `/run/secrets/admin/password` | Solo init (root, modo 0600) |
+| `sig-sql-password` | `/run/secrets/sql/password` | SQL, init y API (uid 10001, modo 0400) |
+| `sig-jwt-key` | `/run/secrets/jwt/password` | Solo API (uid 10001, modo 0600) |
+| `sig-admin-password` | `/run/secrets/admin/password` | Solo init (uid 10001, modo 0600) |
+
+La imagen de la API (también usada por `init`) corre como `USER 10001:10001`, sin
+root; es el mismo uid que `mssql`. El aislamiento entre credenciales lo dan los
+volúmenes: cada contenedor monta solo los suyos. `secret-preparation` sigue como
+root porque asigna los propietarios.
 
 SQL y administrador reciben un prefijo público de complejidad más 64 dígitos
 hexadecimales aleatorios; JWT recibe 64 dígitos hexadecimales aleatorios. Los
@@ -35,8 +40,11 @@ Un bloqueo exclusivo mediante `mkdir` en el volumen SQL protege toda la
 inspección, generación y publicación del marcador; un competidor falla cerrado.
 Solo el proceso dueño limpia su bloqueo al terminar. Un bloqueo dejado por una
 interrupción abrupta no se roba ni elimina automáticamente: requiere diagnóstico
-manual. El directorio SQL usa modo 0711 para permitir atravesarlo a uid 10001 sin
-listar contenido; su archivo sigue siendo 0400. Los directorios JWT/admin son 0700.
+manual. Los tres directorios (dueño root) usan modo 0711 para que uid 10001 los
+atraviese sin listar contenido; los archivos son 0400 (SQL) y 0600 (JWT/admin).
+Volúmenes preparados antes de este cambio (JWT/admin de root en directorios 0700)
+se actualizan en el siguiente despliegue: el preparador valida el contenido,
+hace `chown 10001` del archivo y `chmod 711` del directorio, sin reescribir bytes.
 Un conjunto completo se valida y conserva byte por byte. Un conjunto parcial,
 permisos incorrectos o enlaces simbólicos bloquean el arranque, sin regeneración.
 Directorios vacíos creados por la imagen SQL no bloquean la primera generación;
@@ -86,7 +94,12 @@ conservan el soporte de entorno existente, pero no son la ruta de producción.
 4. API ejecuta `--container-api` solo después de init exitoso. El frontend es
    independiente y puede mostrar el login mientras se prepara la API.
 5. `sig-evidence-data` conserva `/app/uploads/evidencias` en los redeploys.
-   No se montan datos de sistemas remotos ni rutas del host.
+   No se montan datos de sistemas remotos ni rutas del host. Ese directorio ya
+   no se sirve como estático: las fotos se descargan solo con sesión por
+   `GET /api/evidencias/{archivo}`. Un volumen nuevo hereda dueño 10001 y modo
+   0750 de la imagen; uno creado con la imagen anterior era 0777 y sigue
+   aceptando escrituras, pero conviene ajustarlo una vez con
+   `chown -R 10001:10001` y `chmod 0750` sobre el directorio del volumen.
 
 ## Inicialización única y cuentas semilla
 

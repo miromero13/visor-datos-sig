@@ -21,10 +21,13 @@ Dir.mktmpdir('sig-secret-tests-') do |tmp|
   bin = File.join(tmp, 'bin'); Dir.mkdir(bin)
   # Ownership cannot be changed to 10001 by this unprivileged host test.
   # Mock only chown/owner stat; permission bits and all file behavior are real.
+  # Ownership model: the API and bootstrap containers run as uid 10001 (non-root, same uid as mssql), so every
+  # password file is owned by 10001 inside a root-owned 0711 directory. LEGACY_SECRET_OWNERS=1 simulates the
+  # previous root-owned JWT/admin files (API ran as root) that redeploys upgrade in place.
   File.write(File.join(bin, 'chown'), "#!/bin/sh\nprintf '%s|%s\\n' \"$1\" \"$2\" >> \"$CHOWN_LOG\"\n")
   File.write(File.join(bin, 'stat'), <<~SH)
     #!/bin/sh
-    exec ruby -e 'p=ARGV.last; if ARGV[1]=="%u"; puts(File.dirname(p).end_with?("sql") ? 10001 : 0); else; puts((File.stat(p).mode & 0777).to_s(8)); end' -- "$@"
+    exec ruby -e 'p=ARGV.last; if ARGV[1]=="%u"; d=File.dirname(p); legacy=ENV["LEGACY_SECRET_OWNERS"]=="1"; owned=File.basename(p)=="password" && (d.end_with?("sql") || (!legacy && (d.end_with?("jwt") || d.end_with?("admin")))); puts(owned ? 10001 : 0); else; puts((File.stat(p).mode & 0777).to_s(8)); end' -- "$@"
   SH
   File.write(File.join(bin, 'dotnet'), <<~SH)
     #!/bin/sh
@@ -52,8 +55,8 @@ Dir.mktmpdir('sig-secret-tests-') do |tmp|
   before = files.map { |p| File.binread(p) }
   assert(before[0].match?(/\AAa1![0-9a-f]{64}\z/) && before[1].match?(/\A[0-9a-f]{64}\z/) && before[2].match?(/\AAa1![0-9a-f]{64}\z/), 'CSPRNG format')
   assert(files.map { |p| File.stat(p).mode & 0777 } == [0400,0600,0600], 'file permissions')
-  assert(%w[sql jwt admin].map { |name| File.stat(dirs[name]).mode & 0777 } == [0711,0700,0700], 'SQL uid traversal without world-readable files')
-  assert(File.readlines(env['CHOWN_LOG']).map { |line| line.split('|').first } == %w[10001 0 0 0], 'requested ownerships')
+  assert(%w[sql jwt admin].map { |name| File.stat(dirs[name]).mode & 0777 } == [0711,0711,0711], 'uid 10001 traversal without world-readable files')
+  assert(File.readlines(env['CHOWN_LOG']).map { |line| line.split('|').first } == %w[10001 10001 10001 0], 'requested ownerships')
   assert(run(env, prepare) == [0,"Container secrets preserved.\n",''] && files.each_with_index.all? { |p,i| File.binread(p)==before[i] }, 'redeploy preserves bytes')
   File.rename(File.join(dirs['jwt'],'ready'),File.join(dirs['jwt'],'ready.saved'))
   assert(run(env, prepare)[0] != 0 && files.each_with_index.all? { |p,i| File.binread(p)==before[i] }, 'missing ready never rewrites bytes')
@@ -62,6 +65,20 @@ Dir.mktmpdir('sig-secret-tests-') do |tmp|
   assert(run(env, prepare)[0] != 0, 'invalid credential contents rejected')
   File.binwrite(files[1],before[1])
   File.chmod(0700, dirs['sql']); assert(run(env, prepare)[0] != 0, 'non-traversable SQL directory rejected'); File.chmod(0711, dirs['sql'])
+  File.chmod(0700, dirs['jwt']); assert(run(env, prepare)[0] != 0, 'uid 10001 JWT file in a non-traversable directory rejected'); File.chmod(0711, dirs['jwt'])
+  legacy_dirs = %w[sql jwt admin].to_h { |name| p=File.join(tmp,'legacy-'+name); Dir.mkdir(p); [name,p] }
+  legacy = env.merge('SQL_SECRET_DIR'=>legacy_dirs['sql'],'JWT_SECRET_DIR'=>legacy_dirs['jwt'],'ADMIN_SECRET_DIR'=>legacy_dirs['admin'])
+  assert(run(legacy, prepare)[0] == 0, 'legacy fixture prepared')
+  File.chmod(0700, legacy_dirs['jwt']); File.chmod(0700, legacy_dirs['admin'])
+  legacy_files = legacy_dirs.values.map { |dir| File.join(dir,'password') }
+  legacy_bytes = legacy_files.map { |file| File.binread(file) }
+  chowns_before = File.readlines(env['CHOWN_LOG']).length
+  assert(run(legacy.merge('LEGACY_SECRET_OWNERS'=>'1'), prepare) == [0,"Container secrets preserved.\n",''], 'root-owned JWT/admin secrets upgrade in place')
+  assert(File.readlines(env['CHOWN_LOG']).drop(chowns_before).map { |line| line.chomp } == ["10001|#{legacy_files[1]}", "10001|#{legacy_files[2]}"], 'upgrade hands JWT/admin files to uid 10001')
+  assert(%w[jwt admin].map { |name| File.stat(legacy_dirs[name]).mode & 0777 } == [0711,0711], 'upgrade makes directories traversable')
+  assert(legacy_files.each_with_index.all? { |file,i| File.binread(file)==legacy_bytes[i] }, 'upgrade never rewrites credentials')
+  File.chmod(0711, legacy_dirs['jwt']); File.chmod(0700, legacy_dirs['admin'])
+  assert(run(legacy.merge('LEGACY_SECRET_OWNERS'=>'1'), prepare)[0] != 0, 'legacy owner with a mixed directory layout rejected')
   File.chmod(0644, files[1]); assert(run(env, prepare)[0] != 0, 'bad permissions rejected'); File.chmod(0600, files[1])
   File.rename(files[2], files[2]+'.saved'); assert(run(env, prepare)[0] != 0, 'partial set rejected'); File.rename(files[2]+'.saved',files[2])
   File.rename(files[1], files[1]+'.saved'); File.symlink(files[1]+'.saved',files[1]); assert(run(env, prepare)[0] != 0, 'symlink rejected'); File.unlink(files[1]); File.rename(files[1]+'.saved', files[1])
@@ -97,6 +114,11 @@ Dir.mktmpdir('sig-secret-tests-') do |tmp|
   assert(services['init']['volumes'].none? { |v| v.include?('jwt') }, 'bootstrap has no JWT mount')
   assert(!File.read(File.join(root,'compose.yaml')).match?(/\$\{(?:MSSQL_SA_PASSWORD|Jwt__SigningKey|SIG_BOOTSTRAP_ADMIN_PASSWORD)(?::|\})/), 'no actual password interpolation')
   assert(services['sqlserver']['depends_on']['secret-init']['condition']=='service_completed_successfully','SQL waits for secrets')
+  dockerfile = File.read(File.join(root,'backend/Dockerfile'))
+  stages = dockerfile.split(/^FROM /)
+  assert(!dockerfile.include?('777'), 'no world-writable directories')
+  assert(stages.find { |stage| stage.include?(' AS runtime') }.match?(/^USER 10001:10001$/), 'API and bootstrap run as non-root uid 10001')
+  assert(!stages.find { |stage| stage.include?(' AS secret-preparation') }.match?(/^USER /), 'secret preparation keeps root to assign ownership')
   %w[backend/Dockerfile backend/sqlserver/Dockerfile].each do |path|
     assert(!File.read(File.join(root,path)).match?(/ARG.*(?:PASSWORD|SigningKey)/i),'no secret build args')
   end

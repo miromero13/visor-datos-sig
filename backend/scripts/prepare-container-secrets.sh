@@ -22,17 +22,27 @@ valid() {
     [ "$(wc -c < "$file" | tr -d ' ')" = "$length" ] || return 1
     grep -Eq "$pattern" "$file"
 }
+# The API and bootstrap containers run as uid 10001 (non-root, the same uid as mssql); every password file is owned
+# by 10001 inside a root-owned 0711 directory. Volumes are the isolation boundary: each container mounts only its own.
 if [ -e "$jwt/ready" ] || [ -L "$jwt/ready" ]; then
     [ "$(stat -c '%a' "$sql")" = 711 ] || fail
-    [ "$(stat -c '%a' "$jwt")" = 700 ] || fail
-    [ "$(stat -c '%a' "$admin")" = 700 ] || fail
     for dir in "$sql" "$jwt" "$admin"; do
         [ "$(stat -c '%u' "$dir")" = 0 ] || fail
     done
     valid "$sql/password" 10001 400 '^Aa1![0-9a-f]{64}$' 68 || fail
-    valid "$jwt/password" 0 600 '^[0-9a-f]{64}$' 64 || fail
-    valid "$admin/password" 0 600 '^Aa1![0-9a-f]{64}$' 68 || fail
     valid "$jwt/ready" 0 600 '^prepared-v1$' 11 || fail
+    # Volumes prepared while the API ran as root hold root-owned JWT/admin files in 0700 directories.
+    # Upgrade them in place for uid 10001; the credential bytes are never rewritten.
+    for entry in "$jwt|^[0-9a-f]{64}\$|64" "$admin|^Aa1![0-9a-f]{64}\$|68"; do
+        dir=${entry%%|*} rest=${entry#*|}
+        pattern=${rest%|*} length=${rest##*|}
+        if [ "$(stat -c '%a' "$dir")" = 711 ] && valid "$dir/password" 10001 600 "$pattern" "$length"; then
+            continue
+        fi
+        [ "$(stat -c '%a' "$dir")" = 700 ] && valid "$dir/password" 0 600 "$pattern" "$length" || fail
+        chown 10001 "$dir/password" || fail
+        chmod 711 "$dir" || fail
+    done
     printf '%s\n' 'Container secrets preserved.'
     exit 0
 fi
@@ -55,12 +65,11 @@ write_secret() {
     mv -n "$dir/.pending" "$dir/password" || fail
     [ ! -e "$dir/.pending" ] || fail
 }
-# mssql's inherited uid can traverse this mount, but only uid10001/root can read its file.
-chmod 711 "$sql"
-chmod 700 "$jwt" "$admin"
+# uid 10001 (mssql and the non-root API/bootstrap) can traverse these mounts, but only uid10001/root can read the files.
+chmod 711 "$sql" "$jwt" "$admin"
 write_secret "$sql" 'Aa1!' 10001 400
-write_secret "$jwt" '' 0 600
-write_secret "$admin" 'Aa1!' 0 600
+write_secret "$jwt" '' 10001 600
+write_secret "$admin" 'Aa1!' 10001 600
 (set -C; printf '%s' 'prepared-v1' > "$jwt/.ready-pending") || fail
 chown 0 "$jwt/.ready-pending" || fail
 chmod 600 "$jwt/.ready-pending" || fail

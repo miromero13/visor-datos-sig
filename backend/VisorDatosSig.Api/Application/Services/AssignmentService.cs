@@ -104,7 +104,7 @@ public sealed record OperatorWorkloadDto(
     int TareasCompletadasHoy
 );
 
-public sealed class AssignmentService
+public sealed class AssignmentService : IAssignmentService
 {
     private readonly IConfiguration _configuration;
     private readonly RoadNetworkGraphService _graphService;
@@ -570,7 +570,7 @@ public sealed class AssignmentService
                 reader.GetString(6),
                 reader.IsDBNull(7) ? null : reader.GetString(7),
                 reader.IsDBNull(8) ? null : reader.GetString(8),
-                reader.IsDBNull(9) ? null : reader.GetString(9),
+                reader.IsDBNull(9) ? null : EvidenceUrls.ToAuthorized(reader.GetString(9)),
                 reader.IsDBNull(10) ? null : reader.GetDouble(10),
                 reader.IsDBNull(11) ? null : reader.GetDouble(11),
                 reader.IsDBNull(12) ? null : reader.GetDateTime(12),

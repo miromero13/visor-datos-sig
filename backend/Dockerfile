@@ -19,9 +19,13 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish .
 COPY ScriptDatabase/ /app/ScriptDatabase/
-RUN mkdir -p /app/uploads/evidencias && chmod -R 777 /app/uploads
+# Evidence photos: private to the API user (not served statically). The sig-evidence-data volume mounted here
+# inherits this owner and mode when first created. Application files stay root-owned and read-only for the API.
+RUN install -d -o 10001 -g 10001 -m 0750 /app/uploads /app/uploads/evidencias
 ENV ASPNETCORE_URLS=http://+:8080 \
     ASPNETCORE_ENVIRONMENT=Production
 COPY --chmod=0555 backend/container-entrypoint.sh /app/container-entrypoint.sh
 EXPOSE 8080
+# Non-root. uid 10001 matches the owner that secret-preparation assigns to the mounted password files.
+USER 10001:10001
 ENTRYPOINT ["/bin/sh", "/app/container-entrypoint.sh"]

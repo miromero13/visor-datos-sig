@@ -96,33 +96,7 @@ var builder = WebApplication.CreateBuilder(args);
 containerSettings?.ApplyConfiguration(builder.Configuration);
 builder.Services.AddAntiforgery();
 builder.Services.AddMapResponseCompression();
-var defaultAllowedOrigins = new[]
-{
-    "http://localhost:5173",
-    "http://localhost:5174",
-    "https://visordatossig.devhooh.com"
-};
-
-var originsFromConfig = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
-var configuredOrigins = (originsFromConfig is { Length: > 0 }
-    ? originsFromConfig
-    : builder.Configuration["CORS_ALLOWED_ORIGINS"]?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-    ?? defaultAllowedOrigins;
-
-builder.Services.AddCors(options => options.AddPolicy("ViteDevelopment", policy =>
-    policy.SetIsOriginAllowed(origin =>
-    {
-        if (string.IsNullOrEmpty(origin)) return false;
-        if (Uri.TryCreate(origin, UriKind.Absolute, out var uri))
-        {
-            if (uri.Host == "localhost" || uri.Host == "127.0.0.1") return true;
-        }
-        return configuredOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase);
-    })
-    .AllowAnyHeader()
-    .AllowAnyMethod()
-    .AllowCredentials()
-    .WithExposedHeaders("Content-Disposition")));
+builder.Services.AddApiCors(builder.Configuration, builder.Environment);
 builder.Services.AddSingleton<ISqlConnectionProbe, SqlServerConnectionProbe>();
 builder.Services.AddSingleton<AuthService>();
 var sessionRegistry = new SessionRegistry(builder.Configuration);
@@ -135,7 +109,10 @@ builder.Services.AddScoped<SearchQueryService>();
 builder.Services.AddScoped<UserManagementService>();
 builder.Services.AddSingleton<RoadNetworkGraphService>();
 builder.Services.AddScoped<AssignmentService>();
+builder.Services.AddScoped<IAssignmentService>(sp => sp.GetRequiredService<AssignmentService>());
 builder.Services.AddScoped<TrackingAndExecutionService>();
+builder.Services.AddScoped<IFieldTaskExecutor>(sp => sp.GetRequiredService<TrackingAndExecutionService>());
+builder.Services.AddFieldExecution();
 builder.Services.AddCustomReports();
 var tokenService = new JwtTokenService(builder.Configuration, sessionRegistry);
 builder.Services.AddSingleton(tokenService);
@@ -183,14 +160,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 });
 builder.Services.AddAuthorization(options => options.AddPolicy("Administrator", policy => policy.RequireRole("Administrador")));
 var app = builder.Build();
-app.UseCors("ViteDevelopment");
-var uploadsRoot = Path.Combine(app.Environment.ContentRootPath, "uploads");
-Directory.CreateDirectory(uploadsRoot);
-app.UseStaticFiles(new StaticFileOptions
-{
-    FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(uploadsRoot),
-    RequestPath = "/uploads"
-});
+app.UseCors(ApiOrigins.CorsPolicy);
+app.UseCrossSiteRequestGuard();
 app.UseAntiforgery();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -212,26 +183,6 @@ static object Envelope(AuthUser user, IssuedTokens? issued = null) =>
         };
 static IResult AuthProblem(string detail = "Usuario o contraseña incorrectos, o la cuenta se encuentra inactiva.") =>
     Results.Problem(statusCode: 401, title: "Error de autenticación", detail: detail);
-static void WriteCookies(HttpContext context, JwtTokenService tokens, IssuedTokens issued, bool persistent)
-{
-    var origin = context.Request.Headers.Origin.ToString();
-    var isCrossSiteDomain = origin.Contains("visordatossig.devhooh.com", StringComparison.OrdinalIgnoreCase)
-        || context.Request.Host.Host.Contains("api-visordatossig.devhooh.com", StringComparison.OrdinalIgnoreCase);
-
-    var sameSite = isCrossSiteDomain ? SameSiteMode.None : SameSiteMode.Lax;
-    var secure = isCrossSiteDomain || context.Request.IsHttps;
-
-    var accessOptions = new CookieOptions { HttpOnly = true, SameSite = sameSite, Secure = secure, Path = "/" };
-    var refreshOptions = new CookieOptions { HttpOnly = true, SameSite = sameSite, Secure = secure, Path = "/" };
-    if (persistent)
-    {
-        accessOptions.Expires = issued.AccessExpiresAt;
-        refreshOptions.Expires = issued.RefreshExpiresAt;
-    }
-    context.Response.Cookies.Append(JwtTokenService.AccessCookie, issued.AccessToken, accessOptions);
-    context.Response.Cookies.Append(JwtTokenService.RefreshCookie, issued.RefreshToken, refreshOptions);
-}
-
 app.MapPost("/api/auth/login", async (LoginRequest request, AuthService auth, JwtTokenService tokens, SessionRegistry sessions, AuthAuditService audit, HttpContext context, CancellationToken cancellationToken) =>
 {
     if (string.IsNullOrWhiteSpace(request.Login) || string.IsNullOrEmpty(request.Password)) { audit.Record("LoginFailed", login: request.Login, reason: "invalid_credentials"); return AuthProblem("Debe ingresar su usuario y contraseña."); }
@@ -248,7 +199,7 @@ app.MapPost("/api/auth/login", async (LoginRequest request, AuthService auth, Jw
     var sid = sessions.Create(user.Id);
     audit.Record("LoginSucceeded", user.Id, user.Login);
     var issued = tokens.Issue(user, request.RememberMe, sid);
-    WriteCookies(context, tokens, issued, request.RememberMe);
+    AuthCookies.Write(context, issued, request.RememberMe);
     return Results.Ok(Envelope(user, issued));
 }).AllowAnonymous();
 
@@ -266,7 +217,7 @@ app.MapPost("/api/auth/refresh", (HttpContext context, JwtTokenService tokens, S
         if (!sessions.ValidateAndTouch(sid, user.Id, out var expired)) { if (expired) audit.Record("SessionExpired", user.Id); return AuthProblem(); }
         var persistent = principal.FindFirstValue("remember_me") == "true";
         var issued = tokens.Issue(user, persistent, sid!);
-        WriteCookies(context, tokens, issued, persistent);
+        AuthCookies.Write(context, issued, persistent);
         return Results.Ok(Envelope(user, issued));
     }
     catch (SecurityTokenException) { return AuthProblem(); }
@@ -294,9 +245,7 @@ app.MapPost("/api/auth/logout", (HttpContext context, SessionRegistry sessions, 
 {
     var raw = context.Request.Cookies[JwtTokenService.AccessCookie] ?? context.Request.Cookies[JwtTokenService.RefreshCookie];
     if (!string.IsNullOrWhiteSpace(raw)) { try { var principal = new JwtSecurityTokenHandler { MapInboundClaims = false }.ValidateToken(raw, context.RequestServices.GetRequiredService<JwtTokenService>().ValidationParameters, out _); sessions.Revoke(principal.FindFirstValue("sid")); audit.Record("Logout", int.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub), out var id) ? id : null); } catch (SecurityTokenException) { } }
-    var options = new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = context.Request.IsHttps, Path = "/" };
-    context.Response.Cookies.Delete(JwtTokenService.AccessCookie, options);
-    context.Response.Cookies.Delete(JwtTokenService.RefreshCookie, options);
+    AuthCookies.Delete(context);
     return Results.NoContent();
 }).AllowAnonymous();
 
@@ -504,61 +453,7 @@ app.MapPut("/api/roles/{id:int}", async (int id, UpdateRoleRequest request, User
 }).RequireAuthorization("Administrator");
 
 // Endpoints de Asignaciones y Ruteo con Dijkstra
-app.MapGet("/api/asignaciones/operadores", async (AssignmentService assignmentService, ILogger<Program> logger, CancellationToken cancellationToken) =>
-{
-    try { return Results.Ok(await assignmentService.GetOperatorsAsync(cancellationToken)); }
-    catch (SqlException ex)
-    {
-        logger.LogError(ex, "Error al consultar operadores: {Message}", ex.Message);
-        return Results.Problem(statusCode: 503, title: "Database unavailable", detail: ex.Message);
-    }
-}).RequireAuthorization();
-
-app.MapPost("/api/asignaciones/calcular-ruta", async (CalculateRouteRequest request, AssignmentService assignmentService, ILogger<Program> logger, CancellationToken cancellationToken) =>
-{
-    try { return Results.Ok(await assignmentService.CalculateRouteAsync(request, cancellationToken)); }
-    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ex.Message); }
-    catch (SqlException ex)
-    {
-        logger.LogError(ex, "Error al calcular la ruta: {Message}", ex.Message);
-        return Results.Problem(statusCode: 503, title: "Database unavailable", detail: ex.Message);
-    }
-}).RequireAuthorization();
-
-app.MapPost("/api/asignaciones/guardar", async (SaveAssignmentRequest request, AssignmentService assignmentService, ILogger<Program> logger, CancellationToken cancellationToken) =>
-{
-    try
-    {
-        var id = await assignmentService.SaveAssignmentAsync(request, cancellationToken);
-        return Results.Created($"/api/asignaciones/{id}", new { idAsignacion = id, message = "Asignación guardada exitosamente." });
-    }
-    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ex.Message); }
-    catch (SqlException ex)
-    {
-        logger.LogError(ex, "Error al guardar la asignación: {Message}", ex.Message);
-        return Results.Problem(statusCode: 503, title: "Database unavailable", detail: ex.Message);
-    }
-}).RequireAuthorization();
-
-app.MapGet("/api/asignaciones", async (string? tipo, AssignmentService assignmentService, ILogger<Program> logger, CancellationToken cancellationToken) =>
-{
-    try { return Results.Ok(await assignmentService.GetAssignmentsAsync(tipo, cancellationToken)); }
-    catch (SqlException ex)
-    {
-        logger.LogError(ex, "Error al consultar asignaciones: {Message}", ex.Message);
-        return Results.Problem(statusCode: 503, title: "Database unavailable", detail: ex.Message);
-    }
-}).RequireAuthorization();
-
-app.MapGet("/api/asignaciones/{id:int}/detalles", async (int id, AssignmentService assignmentService, ILogger<Program> logger, CancellationToken cancellationToken) =>
-{
-    try { return Results.Ok(await assignmentService.GetAssignmentDetailsAsync(id, cancellationToken)); }
-    catch (SqlException ex)
-    {
-        logger.LogError(ex, "Error al consultar los detalles de la asignación: {Message}", ex.Message);
-        return Results.Problem(statusCode: 503, title: "Database unavailable", detail: ex.Message);
-    }
-}).RequireAuthorization();
+app.MapAssignmentEndpoints();
 
 app.MapGet("/api/mobile/mis-asignaciones", async (ClaimsPrincipal principal, AssignmentService assignmentService, CancellationToken cancellationToken) =>
 {
@@ -609,58 +504,7 @@ app.MapPost("/api/mobile/tracking", async (HttpRequest request, ClaimsPrincipal 
     catch (SqlException) { return Results.Problem(statusCode: 503, title: "Database unavailable", detail: "Error al registrar posición."); }
 }).RequireAuthorization();
 
-app.MapPost("/api/mobile/ejecutar-corte", async (HttpRequest httpRequest, TrackingAndExecutionService executionService, IWebHostEnvironment environment, CancellationToken cancellationToken) =>
-{
-    try
-    {
-        if (!httpRequest.HasFormContentType)
-            return Results.Problem(statusCode: 400, title: "Bad request", detail: "Se requiere multipart/form-data.");
-
-        var form = await httpRequest.ReadFormAsync(cancellationToken);
-        if (!int.TryParse(form["idAsignacionDetalle"], out var idDetalle) ||
-            !double.TryParse(form["latitudEjecucion"], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var lat) ||
-            !double.TryParse(form["longitudEjecucion"], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var lon))
-        {
-            return Results.Problem(statusCode: 400, title: "Bad request", detail: "Parámetros obligatorios inválidos (idAsignacionDetalle, latitud, longitud).");
-        }
-
-        var estado = form["estado"].ToString();
-        if (!estado.Equals("Cortado", StringComparison.OrdinalIgnoreCase) &&
-            !estado.Equals("Reconectado", StringComparison.OrdinalIgnoreCase) &&
-            !estado.Equals("Observado", StringComparison.OrdinalIgnoreCase))
-        {
-            return Results.Problem(statusCode: 400, title: "Bad request", detail: "El estado debe ser 'Cortado', 'Reconectado' u 'Observado'.");
-        }
-
-        var lecturaMedidor = form["lecturaMedidor"].ToString();
-        var observacion = form["observacion"].ToString();
-        if (estado.Equals("Observado", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(observacion))
-        {
-            return Results.Problem(statusCode: 400, title: "Bad request", detail: "El motivo de observación es obligatorio cuando el estado es 'Observado'.");
-        }
-
-        // Procesar foto de evidencia si existe
-        string? fotoUrl = null;
-        var file = form.Files.GetFile("foto");
-        if (file is not null && file.Length > 0)
-        {
-            var uploadsDir = Path.Combine(environment.ContentRootPath, "uploads", "evidencias");
-            Directory.CreateDirectory(uploadsDir);
-            var extension = Path.GetExtension(file.FileName);
-            var fileName = $"evidencia_{idDetalle}_{Guid.NewGuid():N}{extension}";
-            var filePath = Path.Combine(uploadsDir, fileName);
-            await using var stream = new FileStream(filePath, FileMode.Create);
-            await file.CopyToAsync(stream, cancellationToken);
-            fotoUrl = $"/uploads/evidencias/{fileName}";
-        }
-
-        var executionRequest = new MobileExecutionRequest(idDetalle, estado, lecturaMedidor, observacion, lat, lon);
-        var result = await executionService.ExecuteTaskAsync(executionRequest, fotoUrl, cancellationToken);
-        return Results.Ok(result);
-    }
-    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ex.Message); }
-    catch (SqlException) { return Results.Problem(statusCode: 503, title: "Database unavailable", detail: "Error en base de datos al ejecutar corte."); }
-}).DisableAntiforgery().RequireAuthorization();
+app.MapFieldExecution();
 
 app.Run();
 }
