@@ -215,8 +215,11 @@ class OperacionesRepository @Inject constructor(
                     observacion = pending.observacion.ifBlank { null }
                 )
                 syncedCount++
-            } catch (_: Exception) {
-                // Keep queued for next WorkManager run
+            } catch (error: Exception) {
+                if (PendingExecutionPolicy.shouldDiscard(error)) {
+                    taskDao.deletePendingExecution(pending.localId)
+                }
+                // Otherwise keep queued for the next WorkManager run
             }
         }
         return syncedCount
