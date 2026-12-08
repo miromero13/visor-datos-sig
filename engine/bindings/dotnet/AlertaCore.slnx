@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="AlertaCore.Native/AlertaCore.Native.csproj" />
+  <Project Path="AlertaCore/AlertaCore.csproj" />
+  <Project Path="AlertaCore.Tests/AlertaCore.Tests.csproj" />
+</Solution>

@@ -1,0 +1,30 @@
+[package]
+name = "alerta-uniffi"
+description = "Enlace Android (Kotlin) de alerta-core con UniFFI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "alerta_uniffi"
+bench = false
+
+# `uniffi-bindgen` solo para generar Kotlin en el host (no se compila para Android).
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
+
+[features]
+cli = ["uniffi/cli", "uniffi/cargo-metadata"]
+
+[lints]
+workspace = true
+
+[dependencies]
+alerta-core = { path = "../alerta-core" }
+h3o = { version = "0.11.1", default-features = false }
+uniffi = { version = "0.33.0", default-features = false, features = ["macro-scaffolding"] }

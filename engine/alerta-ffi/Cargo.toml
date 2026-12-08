@@ -1,0 +1,31 @@
+[package]
+name = "alerta-ffi"
+description = "ABI C de alerta-core para .NET (P/Invoke, bindings generados con csbindgen)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+bench = false
+
+# No hereda `unsafe_code = "forbid"` del workspace: una ABI C necesita `unsafe`.
+# Cada bloque `unsafe` lleva su comentario `SAFETY:` (lo exige clippy abajo).
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+
+[dependencies]
+alerta-core = { path = "../alerta-core" }
+h3o = { version = "0.11.1", default-features = false }
+
+[build-dependencies]
+csbindgen = "1.9.8"

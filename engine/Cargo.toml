@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["alerta-core"]
+members = ["alerta-core", "alerta-ffi", "alerta-wasm", "alerta-uniffi"]
 exclude = ["fuzz"]
 
 [workspace.package]
