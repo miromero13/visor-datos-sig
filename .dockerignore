@@ -2,3 +2,24 @@
 !backend/
 !backend/VisorDatosSig.Api/
 !backend/VisorDatosSig.Api/**
+!backend/container-entrypoint.sh
+!backend/sqlserver/
+!backend/sqlserver/**
+!backend/scripts/
+!backend/scripts/prepare-container-secrets.sh
+!ScriptDatabase/
+!ScriptDatabase/*.sql
+
+# Never send local configuration, private material or build output.
+**/.env
+**/.env.*
+**/auth.json
+**/secrets/**
+**/.ssh/**
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/bin/**
+**/obj/**
+**/.DS_Store
