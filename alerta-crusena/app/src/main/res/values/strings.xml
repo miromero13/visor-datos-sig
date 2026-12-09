@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Alerta Cruceña</string>
+    <!-- Canal de avisos push: el mismo id en AlertaNotifications.CHANNEL_ID y en src/pushFcm/AndroidManifest.xml. -->
+    <string name="push_channel_id" translatable="false">alerta-avisos</string>
 </resources>

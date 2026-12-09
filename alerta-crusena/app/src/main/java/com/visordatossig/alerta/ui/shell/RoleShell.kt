@@ -1,7 +1,12 @@
 package com.visordatossig.alerta.ui.shell
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,6 +32,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -43,6 +52,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.visordatossig.alerta.network.Cuenta
+import com.visordatossig.alerta.push.AlertaNotifications
+import com.visordatossig.alerta.push.NotificationRouter
+import com.visordatossig.alerta.push.NotificationTarget
+import com.visordatossig.alerta.push.PushRegistrar
 import com.visordatossig.alerta.roles.Mode
 import com.visordatossig.alerta.roles.defaultMode
 import com.visordatossig.alerta.ui.modes.AdministradorPlaceholder
@@ -51,33 +64,67 @@ import com.visordatossig.alerta.ui.modes.CuadrillaPlaceholder
 import com.visordatossig.alerta.ui.validador.ValidadorScreen
 import com.visordatossig.alerta.ui.theme.RutaSegura
 
+/** Modo que abre un aviso tocado (PT-28, PT-47). */
+fun NotificationTarget.mode(): Mode = when (this) {
+    is NotificationTarget.IncidenteCerca -> Mode.Ciudadano
+    is NotificationTarget.ReportePendiente -> Mode.Validador
+}
+
 /**
  * Carcasa por rol: solo registra los destinos de los modos que la cuenta tiene según `GET /api/cuentas/yo`
  * (el servidor es la autoridad; la app solo decide qué mostrar). Con más de un modo aparece la barra para cambiar.
+ * Una pantalla completa con barra propia (reporte, mis reportes, mis lugares) oculta la de la carcasa (L31).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RoleShell(cuenta: Cuenta, modes: List<Mode>, notice: String?, mapStyleUrl: String, onSignOut: () -> Unit) {
+fun RoleShell(
+    cuenta: Cuenta,
+    modes: List<Mode>,
+    notice: String?,
+    mapStyleUrl: String,
+    push: PushRegistrar,
+    notifications: NotificationRouter,
+    onSignOut: () -> Unit,
+) {
     val start = defaultMode(modes)
     if (start == null) {
         NoRoleScreen(onSignOut)
         return
     }
+    NotificationPermissionRequest(push)
     key(modes) {
         val navController = rememberNavController()
         val backStack by navController.currentBackStackEntryAsState()
         val current = modes.firstOrNull { it.route == backStack?.destination?.route } ?: start
+        var childOwnsTopBar by remember { mutableStateOf(false) }
+        var pushSettings by remember { mutableStateOf(false) }
+
+        // Aviso tocado: se va al modo que lo muestra; ese modo lo consume. Si la cuenta no tiene el modo, se descarta.
+        val target by notifications.target.collectAsStateWithLifecycle()
+        LaunchedEffect(target) {
+            val pending = target ?: return@LaunchedEffect
+            val mode = pending.mode()
+            if (mode !in modes) notifications.consume(pending)
+            else if (mode != current) navController.navigate(mode.route) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+
         Scaffold(
             topBar = {
-                TopAppBar(
-                    title = { Text(current.label) },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = RutaSegura.Sign,
-                        titleContentColor = RutaSegura.OnSign,
-                        actionIconContentColor = RutaSegura.OnSign,
-                    ),
-                    actions = { AccountMenu(cuenta, onSignOut) },
-                )
+                if (!childOwnsTopBar) {
+                    TopAppBar(
+                        title = { Text(current.label) },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = RutaSegura.Sign,
+                            titleContentColor = RutaSegura.OnSign,
+                            actionIconContentColor = RutaSegura.OnSign,
+                        ),
+                        actions = { AccountMenu(cuenta, onPushSettings = { pushSettings = true }, onSignOut = onSignOut) },
+                    )
+                }
             },
             bottomBar = {
                 if (modes.size > 1) {
@@ -100,7 +147,8 @@ fun RoleShell(cuenta: Cuenta, modes: List<Mode>, notice: String?, mapStyleUrl: S
                 }
             },
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
+            // consumeWindowInsets: la barra propia de una pantalla completa no vuelve a sumar la barra de estado.
+            Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 if (notice != null) {
                     Surface(color = RutaSegura.Warn, modifier = Modifier.fillMaxWidth()) {
                         Text(notice, color = RutaSegura.OnWarn, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -110,7 +158,7 @@ fun RoleShell(cuenta: Cuenta, modes: List<Mode>, notice: String?, mapStyleUrl: S
                     modes.forEach { mode ->
                         composable(mode.route) {
                             when (mode) {
-                                Mode.Ciudadano -> CiudadanoScreen(mapStyleUrl)
+                                Mode.Ciudadano -> CiudadanoScreen(mapStyleUrl, onOwnsTopBar = { childOwnsTopBar = it })
                                 Mode.Validador -> ValidadorScreen()
                                 Mode.Cuadrilla -> CuadrillaPlaceholder()
                                 Mode.Administrador -> AdministradorPlaceholder()
@@ -119,6 +167,25 @@ fun RoleShell(cuenta: Cuenta, modes: List<Mode>, notice: String?, mapStyleUrl: S
                     }
                 }
             }
+        }
+        if (pushSettings) PushSettingsDialog(isValidador = Mode.Validador in modes, onDismiss = { pushSettings = false })
+    }
+}
+
+/**
+ * Android 13+: el permiso de notificaciones se pide una vez al entrar con sesión, solo si la compilación tiene FCM.
+ * Después se puede activar desde «Avisos en este teléfono».
+ */
+@Composable
+private fun NotificationPermissionRequest(push: PushRegistrar) {
+    if (!push.configured || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val context = LocalContext.current
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { push.scheduleSync() }
+    LaunchedEffect(Unit) {
+        if (!asked && !AlertaNotifications.permissionGranted(context)) {
+            asked = true
+            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }
@@ -131,13 +198,14 @@ private fun Mode.icon(): ImageVector = when (this) {
 }
 
 @Composable
-private fun AccountMenu(cuenta: Cuenta, onSignOut: () -> Unit) {
+private fun AccountMenu(cuenta: Cuenta, onPushSettings: () -> Unit, onSignOut: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }) { Icon(Icons.Filled.AccountCircle, contentDescription = "Tu cuenta") }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
         val who = listOfNotNull(cuenta.nombre, cuenta.email).distinct()
         who.forEach { line -> DropdownMenuItem(text = { Text(line) }, onClick = {}, enabled = false) }
         if (who.isNotEmpty()) HorizontalDivider()
+        DropdownMenuItem(text = { Text("Avisos en este teléfono") }, onClick = { open = false; onPushSettings() })
         DropdownMenuItem(text = { Text("Cerrar sesión") }, onClick = { open = false; onSignOut() })
     }
 }

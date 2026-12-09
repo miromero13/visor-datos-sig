@@ -18,7 +18,7 @@ interface AlertaAuthApi {
     fun refresh(@Body request: RefreshRequest): Call<Envelope<SesionData>>
 
     @POST("api/auth/alerta/logout")
-    suspend fun logout(@Header("Authorization") authorization: String, @Body request: RefreshRequest): Response<ResponseBody>
+    suspend fun logout(@Header("Authorization") authorization: String, @Body request: LogoutRequest): Response<ResponseBody>
 }
 
 /** Endpoints con sesión: van por el cliente con `AuthInterceptor`. */

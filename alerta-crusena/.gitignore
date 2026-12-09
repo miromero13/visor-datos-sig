@@ -15,3 +15,6 @@ captures/
 # Material de firma privado
 *.jks
 *.keystore
+
+# Configuración de Firebase del proyecto (avisos push): se agrega en cada máquina o en CI, no se versiona
+app/google-services.json

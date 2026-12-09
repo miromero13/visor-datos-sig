@@ -1,3 +1,5 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.attributes.Attribute
 import java.util.Properties
 
 // Alerta Cruceña (Etapa 6, PT-22): app propia con su applicationId, en su propio proyecto Gradle (alerta-crusena/);
@@ -10,6 +12,12 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt.android)
 }
+
+// Avisos push (PT-28, PT-47): Firebase Cloud Messaging solo si existe app/google-services.json (el proyecto de Firebase
+// todavía no existe, T3). Sin el archivo no se aplica el plugin de google-services ni entra FCM: la app compila y anda sin
+// push (src/pushNone) y Ajustes dice «Avisos push no configurados». Con el archivo: plugin, firebase-messaging y src/pushFcm.
+val pushFcmEnabled = file("google-services.json").isFile
+if (pushFcmEnabled) apply(plugin = "com.google.gms.google-services")
 
 // Configuración local (solo nombres en el repositorio). Orden: -P / ~/.gradle/gradle.properties, alerta-crusena/local.properties,
 // variable de entorno.
@@ -58,6 +66,8 @@ android {
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", googleWebClientId.asBuildConfigString())
         buildConfigField("String", "MAP_SERVER_URL", "https://maps.devhooh.com/".asBuildConfigString())
         buildConfigField("String", "MAP_STYLE_URL", "https://maps.devhooh.com/styles/bright.json".asBuildConfigString())
+        // Avisos push: true solo si la compilación tiene app/google-services.json (FCM).
+        buildConfigField("boolean", "PUSH_FCM", pushFcmEnabled.toString())
     }
 
     buildTypes {
@@ -75,6 +85,15 @@ android {
     }
 
     sourceSets {
+        getByName("main") {
+            java.srcDir(if (pushFcmEnabled) "src/pushFcm/java" else "src/pushNone/java")
+        }
+        if (pushFcmEnabled) {
+            // Servicio de FCM, canal por defecto y POST_NOTIFICATIONS. Va como manifiesto de cada tipo de compilación
+            // (src/debug y src/release no tienen manifiesto propio; si algún día lo tienen, sumar estas entradas ahí).
+            getByName("debug").manifest.srcFile("src/pushFcm/AndroidManifest.xml")
+            getByName("release").manifest.srcFile("src/pushFcm/AndroidManifest.xml")
+        }
         getByName("androidTest") {
             // V38 en el dispositivo: los mismos casos que .NET, WASM y la JVM, sin copiarlos.
             assets.srcDir(rootProject.file("../engine/fixtures/equivalence"))
@@ -136,8 +155,34 @@ tasks.matching { it.name == "preDebugBuild" }.configureEach {
     }
 }
 
+// D37: sin SDK de analítica. Se excluyen en todas las configuraciones (firebase-messaging no los necesita) y
+// checkNoAnalyticsDependencies lo verifica, también para el árbol de FCM aunque esta compilación no tenga google-services.json.
+val analyticsModules = mapOf(
+    "com.google.firebase" to listOf("firebase-analytics", "firebase-analytics-ktx"),
+    "com.google.android.gms" to listOf(
+        "play-services-measurement", "play-services-measurement-api", "play-services-measurement-base",
+        "play-services-measurement-impl", "play-services-measurement-sdk", "play-services-measurement-sdk-api",
+    ),
+)
+configurations.configureEach {
+    analyticsModules.forEach { (group, modules) -> modules.forEach { exclude(group = group, module = it) } }
+}
+
+// Mismo árbol de FCM que entra con google-services.json, para revisarlo siempre (no se empaqueta).
+val pushFcmDependencyCheck: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+
 dependencies {
     implementation(libs.alerta.core.android)
+
+    if (pushFcmEnabled) {
+        implementation(platform(libs.firebase.bom))
+        implementation(libs.firebase.messaging)
+    }
+    pushFcmDependencyCheck(platform(libs.firebase.bom))
+    pushFcmDependencyCheck(libs.firebase.messaging)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -202,3 +247,36 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+// La configuración de revisión pide las mismas variantes que el release (atributos de AGP: Android, runtime, release).
+afterEvaluate {
+    val release = configurations.getByName("releaseRuntimeClasspath")
+    pushFcmDependencyCheck.attributes {
+        release.attributes.keySet().forEach { key ->
+            @Suppress("UNCHECKED_CAST")
+            val typed = key as Attribute<Any>
+            release.attributes.getAttribute(typed)?.let { attribute(typed, it) }
+        }
+    }
+}
+
+val checkNoAnalyticsDependencies by tasks.registering {
+    description = "D37: falla si un SDK de analítica (firebase-analytics, play-services-measurement) entra en la app o en FCM."
+    group = "verification"
+    val checked = listOf("debugRuntimeClasspath", "releaseRuntimeClasspath", pushFcmDependencyCheck.name)
+    val forbidden = analyticsModules
+    doLast {
+        val modules = checked.flatMap { name ->
+            configurations.getByName(name).incoming.resolutionResult.allComponents.mapNotNull { it.id as? ModuleComponentIdentifier }
+        }.distinctBy { "${it.group}:${it.module}" }
+        val found = modules.filter { id ->
+            forbidden[id.group]?.contains(id.module) == true || id.module.contains("analytics", ignoreCase = true)
+        }
+        if (found.isNotEmpty()) throw GradleException("SDK de analítica en las dependencias (D37): ${found.joinToString { "${it.group}:${it.module}:${it.version}" }}")
+        val fcm = modules.count { it.group == "com.google.firebase" }
+        logger.lifecycle("Sin SDK de analítica: ${modules.size} módulos revisados ($fcm de Firebase), FCM ${if (pushFcmEnabled) "activo" else "sin configurar"}.")
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkNoAnalyticsDependencies) }
+tasks.matching { it.name == "check" }.configureEach { dependsOn(checkNoAnalyticsDependencies) }

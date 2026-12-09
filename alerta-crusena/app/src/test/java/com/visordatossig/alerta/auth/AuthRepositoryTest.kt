@@ -215,6 +215,60 @@ class AuthRepositoryTest {
     }
 
     @Test
+    fun signOutWithoutPushDeviceSendsNoDeviceId() = runTest {
+        store.save(savedSession())
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        repository.signOut()
+
+        val body = ApiJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(setOf("refreshToken"), body.keys)
+    }
+
+    @Test
+    fun signOutUnregistersThePushDeviceWithTheSessionAndSendsItsIdToLogout() = runTest {
+        var sessionDuringUnregister: ApiSession? = null
+        val push = com.visordatossig.alerta.push.PushUnregistration {
+            sessionDuringUnregister = store.current()
+            "dddddddd-0000-4000-8000-000000000001"
+        }
+        val base = server.url("/").toString()
+        val authApi = apiRetrofit(base, OkHttpClient()).create(AlertaAuthApi::class.java)
+        val withPush = AuthRepository(authApi, apiRetrofit(base, OkHttpClient()).create(CuentasApi::class.java), store, ApiJson, push)
+        store.save(savedSession())
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        withPush.signOut()
+
+        assertEquals("acc-1", sessionDuringUnregister!!.accessToken)
+        val request = server.takeRequest()
+        assertEquals("/api/auth/alerta/logout", request.path)
+        assertEquals("Bearer acc-1", request.getHeader("Authorization"))
+        val body = ApiJson.parseToJsonElement(request.body.readUtf8()).jsonObject
+        assertEquals("ref-1", body["refreshToken"]!!.jsonPrimitive.content)
+        assertEquals("dddddddd-0000-4000-8000-000000000001", body["idDispositivo"]!!.jsonPrimitive.content)
+        assertNull(store.current())
+    }
+
+    @Test
+    fun signOutWithoutSessionStillForgetsThePushDevice() = runTest {
+        var called = 0
+        val base = server.url("/").toString()
+        val withPush = AuthRepository(
+            apiRetrofit(base, OkHttpClient()).create(AlertaAuthApi::class.java),
+            apiRetrofit(base, OkHttpClient()).create(CuentasApi::class.java),
+            store,
+            ApiJson,
+            com.visordatossig.alerta.push.PushUnregistration { called++; null },
+        )
+
+        withPush.signOut()
+
+        assertEquals(1, called)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun signOutWithoutNetworkStillClearsLocally() = runTest {
         store.save(savedSession())
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))

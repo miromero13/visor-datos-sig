@@ -67,6 +67,8 @@ Se lee, en este orden, de una propiedad de Gradle (`-P…` o `~/.gradle/gradle.p
 | `alerta.googleWebClientId` | `ALERTA_GOOGLE_WEB_CLIENT_ID` | ID de cliente OAuth **web** del proyecto de Google Cloud: es la audiencia del ID token que pide Credential Manager y tiene que estar en `GoogleAuth__ClientIds` de la API. Si falta, la app compila y muestra «Inicio con Google no configurado». |
 | `alerta.apiBaseUrl.debug` | `ALERTA_API_BASE_URL_DEBUG` | API en debug. Por defecto `http://10.0.2.2:5000/` (la API local de `launchSettings.json` vista desde el emulador). |
 
+Avisos push: el archivo `app/google-services.json` del proyecto de Firebase (no se versiona, ver «Avisos push»).
+
 - Release usa siempre `https://api-alerta.devhooh.com/`.
 - Además del cliente web, Google Sign-In en Android necesita un cliente OAuth de tipo Android en el
   mismo proyecto, con `com.visordatossig.alerta` y el SHA-1 del certificado de firma (debug y release).
@@ -81,8 +83,8 @@ Se lee, en este orden, de una propiedad de Gradle (`-P…` o `~/.gradle/gradle.p
   fuera de las copias de seguridad. `AuthInterceptor` agrega `Authorization: Bearer`, renueva con
   `POST /api/auth/alerta/refresh` antes del vencimiento o después de un `401` (una renovación a la
   vez) y, si la API la rechaza, borra la sesión. «Cerrar sesión» llama a `POST /api/auth/alerta/logout`
-  y borra la sesión local aunque no haya red.
-- Sin SDK de analítica (D37). El registro HTTP (solo método, URL y código) existe solo en debug.
+  y borra la sesión local aunque no haya red. Antes da de baja el teléfono para avisos (ver «Avisos push»).
+- Sin SDK de analítica (D37). El registro HTTP (solo método, URL y código) existe solo en debug. Ver «Sin analítica».
 
 ## Modos por rol
 
@@ -90,12 +92,14 @@ Se lee, en este orden, de una propiedad de Gradle (`-P…` o `~/.gradle/gradle.p
 
 | Rol | Modo | Estado |
 |---|---|---|
-| `Ciudadano` | Mapa con incidentes validados, «¿A dónde vas?» (03 Ruta segura), botón «Reportar» siempre visible (01 Radar de calle) y «Mis reportes» | Listo (PT-23, PT-24) |
+| `Ciudadano` | Mapa con incidentes validados, «¿A dónde vas?» (03 Ruta segura), botón «Reportar» siempre visible (01 Radar de calle), «Mis reportes» y «Mis lugares» | Listo (PT-23, PT-24) |
 | `Validador` | Bandeja de pendientes y validados, detalle con foto, acciones | Listo (PT-25) |
 | `Cuadrilla` | 01 Modo misión, con botones grandes de 03 Manos libres | Marcador (PT-27) |
 | `Administrador` | Administración | Marcador |
 
-Con más de un rol aparece la barra inferior para cambiar de modo. Sin sesión solo se ve la pantalla
+Con más de un rol aparece la barra inferior para cambiar de modo. El menú de la cuenta tiene «Avisos en este teléfono» y
+«Cerrar sesión». Las pantallas completas del modo Ciudadano (reporte, «Mis reportes», «Mis lugares») traen su propia barra
+superior y la de la carcasa se oculta mientras se muestran (antes el reporte mostraba dos barras). Sin sesión solo se ve la pantalla
 de ingreso: no se puede reportar sin iniciar sesión.
 
 Cuadrilla y Administrador siguen mostrando «Todavía no está disponible en esta versión de la app.» hasta sus
@@ -148,7 +152,73 @@ la sesión; después `POST /api/rutas` con origen (GPS), destino, `osrm` (polil�
 - Siempre se muestra la fecha de la instantánea OSM del grafo (`fechaInstantaneaOsm`).
 - Si OSRM falla (sin red, 429, 502, `NoRoute`, geometría ilegible) se llama a la API sin `osrm` y la tarjeta avisa
   que la calculó Alerta Cruceña con su red vial.
-- **Lugares guardados: no están.** La API no tiene `/api/lugares` todavía; la app no los simula.
+- Al abrir «Elegí tu destino» aparecen primero «Tus lugares» (`GET /api/lugares`), filtrados por el texto (sin
+  distinguir mayúsculas ni tildes); después, los resultados de Photon.
+
+## Lugares guardados (PT-24)
+
+«Mis lugares», desde el mapa ciudadano. Todo pasa por `/api/lugares` (`backend/docs/notificaciones.md`); la app no
+guarda lugares propios.
+
+- Lista del más antiguo al más nuevo con «Guardaste N de M lugares.» (`maximo` del servidor), «Recibir avisos» y
+  borrar (con confirmación).
+- Alta con nombre (hasta 100 caracteres) y punto: «Usar mi ubicación» (GPS; pide el permiso al tocarlo) o moviendo el
+  mapa bajo el pin. Como en el reporte, el punto solo cuenta después del GPS o de un gesto de la persona, nunca el centro
+  inicial. «Recibir avisos» viene activado.
+- El límite por cuenta es del servidor: su 409 («Ya guardaste N lugares, el máximo. Borrá uno para guardar otro.») y
+  los 400 se muestran tal cual.
+- **Cambiar «Recibir avisos» de un lugar guardado:** la API no tiene un endpoint para modificar un lugar. La app guarda
+  una copia con el valor nuevo y después borra el original (si la cuenta está en el máximo, borra primero y vuelve a
+  guardar; si ese alta falla, restaura el original). El lugar cambia de `id` y pasa al final de la lista.
+
+## Avisos push (PT-28, PT-47)
+
+Firebase Cloud Messaging **solo si existe `app/google-services.json`** (el proyecto de Firebase todavía no existe, T3).
+`app/build.gradle.kts` lo detecta al configurar:
+
+| | Sin `app/google-services.json` | Con `app/google-services.json` |
+|---|---|---|
+| Plugin `com.google.gms.google-services` | No se aplica | Se aplica |
+| Dependencias | Sin Firebase | `firebase-messaging` (BOM) |
+| Código | `src/pushNone` (`NoPushTokenSource`) | `src/pushFcm` (`FcmPushTokenSource`, `AlertaMessagingService`) |
+| Manifiesto | Sin `POST_NOTIFICATIONS` ni servicio | `src/pushFcm/AndroidManifest.xml`: permiso, servicio y canal por defecto |
+| `BuildConfig.PUSH_FCM` | `false` | `true` |
+| «Avisos en este teléfono» | «Avisos push no configurados» | Estado del registro y ajustes |
+
+No hay *flavors*: hay una sola variante `debug` y una sola `release`; el archivo decide cuál de los dos juegos de código
+entra. Para activar FCM, copiá el `google-services.json` de la app Android `com.visordatossig.alerta` del proyecto de
+Firebase en `alerta-crusena/app/` (en CI, desde un secreto) y volvé a compilar.
+
+Con FCM:
+
+- **Registro:** con sesión, WorkManager (`alerta-registro-push`, con red, espera exponencial, hasta 8 intentos) pide el
+  token y llama `POST /api/push/dispositivos` (`plataforma: "Android"`). La app guarda solo el `id` del servidor (nunca
+  el token). Cuando FCM cambia el token (`onNewToken`) se registra otra vez; un token conocido responde 200 con el mismo
+  `id`.
+- **Validadores (PT-47):** en «Avisos en este teléfono», el rol `Validador` ve «Avisarme de cada reporte nuevo para
+  revisar» (`avisosPendientes`, por dispositivo). La elección se conserva cuando cambia el token; otra cuenta en el mismo
+  teléfono empieza sin el aviso.
+- **Cerrar sesión:** `DELETE /api/push/dispositivos/{id}` con la sesión todavía vigente, y después
+  `POST /api/auth/alerta/logout` con `{ refreshToken, idDispositivo }`, así la API también lo da de baja si el DELETE no
+  llegó. Sin dispositivo registrado, el logout va sin `idDispositivo`. El `id` local se borra aunque no haya red.
+- **Canal y permiso:** canal «Avisos de Alerta Cruceña» (`alerta-avisos`, importancia alta). En Android 13+ el permiso
+  `POST_NOTIFICATIONS` se pide una vez al entrar con sesión; después se activa desde «Avisos en este teléfono» (o los
+  ajustes del sistema, si se negó).
+- **Tocar un aviso:** los datos del mensaje son `tipo` e `idIncidente` (sin coordenadas). `IncidenteCerca` abre el mapa
+  ciudadano: la app busca el incidente en el mapa público alrededor de cada lugar guardado con avisos y lo selecciona; si
+  ya no está publicado, dice «Ese incidente ya no está en el mapa: puede que se haya resuelto o vencido.».
+  `ReportePendiente` abre el detalle en el modo Validador. Un `idIncidente` que no es un GUID se ignora.
+
+### Sin analítica (D37)
+
+- Todas las configuraciones excluyen `firebase-analytics`, `firebase-analytics-ktx` y los módulos
+  `play-services-measurement*`.
+- `./gradlew :app:checkNoAnalyticsDependencies` (también corre con `check` y antes de cada `release`) falla si aparece un
+  módulo de analítica en `debugRuntimeClasspath`, `releaseRuntimeClasspath` o en `pushFcmDependencyCheck`, que resuelve
+  el árbol de FCM aunque la compilación no tenga `google-services.json`.
+- Revisión manual: `./gradlew :app:dependencies --configuration releaseRuntimeClasspath | grep -i analytics` no devuelve
+  nada, con y sin `google-services.json`.
+- El manifiesto de FCM apaga la exportación de métricas de entrega a BigQuery.
 
 ## Validador (PT-25)
 
@@ -166,4 +236,5 @@ la sesión; después `POST /api/rutas` con origen (GPS), destino, `osrm` (polil�
 ## Permisos
 
 Ubicación (fina o aproximada) y cámara, pedidos al usarlos. Sin permiso de ubicación, la ruta no se calcula («Activá
-la ubicación…») y el punto del reporte se elige en el mapa.
+la ubicación…») y el punto del reporte o del lugar se elige en el mapa. Notificaciones (Android 13+), solo en compilaciones
+con FCM.

@@ -4,10 +4,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.visordatossig.alerta.location.LocationProvider
 import com.visordatossig.alerta.map.BBox
+import com.visordatossig.alerta.map.IncidentLocator
+import com.visordatossig.alerta.map.LocateResult
 import com.visordatossig.alerta.map.MapCamera
 import com.visordatossig.alerta.map.PublicIncident
 import com.visordatossig.alerta.map.PublicIncidentsRepository
 import com.visordatossig.alerta.network.ApiResult
+import com.visordatossig.alerta.network.LugarGuardado
+import com.visordatossig.alerta.places.PlacesRepository
+import com.visordatossig.alerta.push.NotificationRouter
+import com.visordatossig.alerta.push.NotificationTarget
+import com.visordatossig.alerta.route.LatLon
 import com.visordatossig.alerta.route.Place
 import com.visordatossig.alerta.route.RouteOutcome
 import com.visordatossig.alerta.route.RouteRepository
@@ -18,6 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -31,12 +39,19 @@ data class RouteUi(
     val destination: Place? = null,
     val computing: Boolean = false,
     val outcome: RouteOutcome? = null,
+    /** Lugares guardados, ofrecidos como destinos rápidos (PT-24). */
+    val saved: List<LugarGuardado> = emptyList(),
+    val savedError: String? = null,
 )
 
 data class MapUi(
     val incidents: List<PublicIncident> = emptyList(),
     val incidentsError: String? = null,
     val selected: PublicIncident? = null,
+    /** Punto al que se mueve la cámara (el incidente de un aviso tocado). */
+    val focusOn: LatLon? = null,
+    /** Aviso de un solo uso sobre el mapa (por ejemplo, el incidente del aviso ya no está publicado). */
+    val notice: String? = null,
 )
 
 object CiudadanoCopy {
@@ -47,13 +62,17 @@ object CiudadanoCopy {
 
 /**
  * Mapa ciudadano: incidentes validados de la vista (`GET /api/public/incidentes?bbox=`) y ruta segura (PT-24) desde la
- * ubicación actual hasta el destino de Photon.
+ * ubicación actual hasta el destino de Photon o un lugar guardado. Un aviso «cerca de tu lugar guardado» tocado
+ * (PT-28) abre su incidente.
  */
 @HiltViewModel
 class CiudadanoViewModel @Inject constructor(
     private val incidents: PublicIncidentsRepository,
     private val routes: RouteRepository,
     private val location: LocationProvider,
+    private val places: PlacesRepository,
+    private val locator: IncidentLocator,
+    router: NotificationRouter,
 ) : ViewModel() {
 
     private val _map = MutableStateFlow(MapUi())
@@ -69,6 +88,30 @@ class CiudadanoViewModel @Inject constructor(
     private var incidentsJob: Job? = null
     private var searchJob: Job? = null
     private var routeJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            router.target.filterIsInstance<NotificationTarget.IncidenteCerca>().collect { target ->
+                router.consume(target)
+                showIncident(target.idIncidente)
+            }
+        }
+    }
+
+    private suspend fun showIncident(id: String) {
+        _map.update { it.copy(notice = null) }
+        when (val r = locator.locate(id)) {
+            is LocateResult.Found -> _map.update {
+                it.copy(selected = r.incident, focusOn = LatLon(r.incident.lat, r.incident.lon), notice = null)
+            }
+            is LocateResult.NotFound -> _map.update { it.copy(notice = r.message) }
+        }
+    }
+
+    fun dismissNotice() = _map.update { it.copy(notice = null) }
+
+    /** La cámara ya se movió al punto pedido. */
+    fun focusHandled() = _map.update { it.copy(focusOn = null) }
 
     fun onCameraIdle(box: BBox, camera: MapCamera) {
         this.camera = camera
@@ -94,7 +137,16 @@ class CiudadanoViewModel @Inject constructor(
 
     fun select(incident: PublicIncident?) = _map.update { it.copy(selected = incident) }
 
-    fun openSearch() = _route.update { it.copy(searchOpen = true) }
+    fun openSearch() {
+        _route.update { it.copy(searchOpen = true) }
+        viewModelScope.launch {
+            when (val r = places.list()) {
+                is ApiResult.Ok -> _route.update { it.copy(saved = r.data.items, savedError = null) }
+                is ApiResult.Problem -> _route.update { it.copy(savedError = r.message) }
+                is ApiResult.Network -> _route.update { it.copy(savedError = r.message) }
+            }
+        }
+    }
 
     fun closeSearch() = _route.update { it.copy(searchOpen = false) }
 
@@ -127,13 +179,13 @@ class CiudadanoViewModel @Inject constructor(
         routeJob = viewModelScope.launch {
             val origin = location.current()
             val outcome = if (origin == null) RouteOutcome.Error(CiudadanoCopy.NEEDS_LOCATION)
-            else routes.route(origin, com.visordatossig.alerta.route.LatLon(destination.lat, destination.lon))
+            else routes.route(origin, LatLon(destination.lat, destination.lon))
             _route.update { it.copy(computing = false, outcome = outcome) }
         }
     }
 
     fun clearRoute() {
         routeJob?.cancel()
-        _route.update { RouteUi(query = it.query, results = it.results) }
+        _route.update { RouteUi(query = it.query, results = it.results, saved = it.saved) }
     }
 }

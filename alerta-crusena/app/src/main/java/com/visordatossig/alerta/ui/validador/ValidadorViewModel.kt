@@ -7,6 +7,8 @@ import com.visordatossig.alerta.network.DetalleIncidenteData
 import com.visordatossig.alerta.network.EntidadResponsable
 import com.visordatossig.alerta.network.IncidenteEquipo
 import com.visordatossig.alerta.network.TipoIncidente
+import com.visordatossig.alerta.push.NotificationRouter
+import com.visordatossig.alerta.push.NotificationTarget
 import com.visordatossig.alerta.report.CatalogRepository
 import com.visordatossig.alerta.validador.Bandeja
 import com.visordatossig.alerta.validador.ValidadorMessages
@@ -16,6 +18,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -42,11 +45,15 @@ data class DetailUi(
     val entitiesError: String? = null,
 )
 
-/** Modo Validador (PT-25): bandeja con pull-to-refresh (el tiempo real es opcional en el teléfono) y acciones. */
+/**
+ * Modo Validador (PT-25): bandeja con pull-to-refresh (el tiempo real es opcional en el teléfono) y acciones. Un aviso
+ * «Nuevo reporte para revisar» tocado (PT-47) abre ese reporte.
+ */
 @HiltViewModel
 class ValidadorViewModel @Inject constructor(
     private val repository: ValidadorRepository,
     private val catalog: CatalogRepository,
+    router: NotificationRouter,
 ) : ViewModel() {
 
     private val _inbox = MutableStateFlow(InboxUi())
@@ -60,6 +67,12 @@ class ValidadorViewModel @Inject constructor(
         refresh()
         viewModelScope.launch {
             (catalog.load() as? ApiResult.Ok)?.let { ok -> _types.value = ok.data.categorias.flatMap { it.tipos } }
+        }
+        viewModelScope.launch {
+            router.target.filterIsInstance<NotificationTarget.ReportePendiente>().collect { target ->
+                router.consume(target)
+                open(target.idIncidente)
+            }
         }
     }
 

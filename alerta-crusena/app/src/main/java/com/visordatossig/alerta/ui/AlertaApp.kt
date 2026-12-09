@@ -42,6 +42,8 @@ fun AlertaApp(viewModel: SessionViewModel = hiltViewModel()) {
                 modes = s.modes,
                 notice = s.notice,
                 mapStyleUrl = viewModel.config.mapStyleUrl,
+                push = viewModel.push,
+                notifications = viewModel.notifications,
                 onSignOut = viewModel::signOut,
             )
             is AppState.Unavailable -> UnavailableScreen(s.message, onRetry = viewModel::loadAccount, onSignOut = viewModel::signOut)

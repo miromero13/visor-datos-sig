@@ -24,6 +24,9 @@ tink = "1.15.0"
 camerax = "1.4.0"
 playServicesLocation = "21.3.0"
 exifinterface = "1.3.7"
+# Avisos push (PT-28): solo se usan con app/google-services.json (ver app/build.gradle.kts y README).
+googleServices = "4.4.4"
+firebaseBom = "33.7.0"
 junit = "4.13.2"
 androidxTestExt = "1.2.1"
 androidxTestRunner = "1.6.2"
@@ -83,6 +86,9 @@ androidx-camera-view = { group = "androidx.camera", name = "camera-view", versio
 androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 
+firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
+firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }
+
 # Sustituida por engine/bindings/android/alerta-core-android (includeBuild en settings.gradle.kts).
 alerta-core-android = { group = "com.visordatossig.alerta", name = "alerta-core-android", version = "local" }
 
@@ -97,3 +103,4 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt-android = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
+google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }

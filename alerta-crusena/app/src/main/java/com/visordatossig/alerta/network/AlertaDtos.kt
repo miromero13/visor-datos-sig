@@ -36,6 +36,13 @@ data class GoogleLoginRequest(val idToken: String, val rememberMe: Boolean)
 @Serializable
 data class RefreshRequest(val refreshToken: String)
 
+/**
+ * Cuerpo de `POST /api/auth/alerta/logout`. [idDispositivo] (opcional, se omite si es null) es el dispositivo push que
+ * la API da de baja con la sesión; la app igual lo borra antes con `DELETE /api/push/dispositivos/{id}`.
+ */
+@Serializable
+data class LogoutRequest(val refreshToken: String, val idDispositivo: String? = null)
+
 /** RFC 7807 que devuelve la API; `detail` ya viene en voseo. */
 @Serializable
 data class ProblemDetails(val title: String? = null, val status: Int? = null, val detail: String? = null)

@@ -49,3 +49,17 @@ suspend fun <T> apiCall(json: Json = ApiJson, block: suspend () -> Response<Enve
     if (response.isSuccessful && body != null) return ApiResult.Ok(body.data)
     return ApiResult.Problem(response.code(), response.problemDetail(json) ?: defaultMessageFor(response.code()))
 }
+
+/** Como [apiCall], para respuestas sin cuerpo (204 de un DELETE). */
+suspend fun apiCallNoContent(json: Json = ApiJson, block: suspend () -> Response<okhttp3.ResponseBody>): ApiResult<Unit> {
+    val response = try {
+        block()
+    } catch (_: IOException) {
+        return ApiResult.Network(ApiMessages.NETWORK)
+    }
+    if (response.isSuccessful) {
+        response.body()?.close()
+        return ApiResult.Ok(Unit)
+    }
+    return ApiResult.Problem(response.code(), response.problemDetail(json) ?: defaultMessageFor(response.code()))
+}

@@ -23,6 +23,15 @@ import com.visordatossig.alerta.report.ReportSender
 import com.visordatossig.alerta.report.WorkManagerReportScheduler
 import com.visordatossig.alerta.route.RouteRepository
 import com.visordatossig.alerta.validador.ValidadorRepository
+import com.visordatossig.alerta.map.IncidentLocator
+import com.visordatossig.alerta.network.LugaresApi
+import com.visordatossig.alerta.network.PushApi
+import com.visordatossig.alerta.places.PlacesRepository
+import com.visordatossig.alerta.push.NotificationRouter
+import com.visordatossig.alerta.push.PushDeviceStore
+import com.visordatossig.alerta.push.PushPlatform
+import com.visordatossig.alerta.push.PushRegistrar
+import com.visordatossig.alerta.push.WorkManagerPushScheduler
 import androidx.room.Room
 import com.visordatossig.alerta.network.CuentasApi
 import com.visordatossig.alerta.network.TokenRefresher
@@ -51,6 +60,8 @@ object AppModule {
 
     private const val PLAIN = "plain"
     private const val AUTHED = "authed"
+    /** Solo el id del dispositivo en el servidor (no es secreto; el token de FCM nunca se guarda). */
+    private const val PUSH_PREFS = "alerta_push"
 
     @Provides
     @Singleton
@@ -104,8 +115,42 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideAuthRepository(authApi: AlertaAuthApi, cuentasApi: CuentasApi, store: SessionStore, json: Json): AuthRepository =
-        AuthRepository(authApi, cuentasApi, store, json)
+    fun provideAuthRepository(authApi: AlertaAuthApi, cuentasApi: CuentasApi, store: SessionStore, json: Json, push: PushRegistrar): AuthRepository =
+        AuthRepository(authApi, cuentasApi, store, json, push)
+
+    @Provides
+    @Singleton
+    fun provideLugaresApi(@Named(AUTHED) client: OkHttpClient, config: AppConfig, json: Json): LugaresApi =
+        retrofit(client, config, json).create(LugaresApi::class.java)
+
+    @Provides
+    @Singleton
+    fun providePushApi(@Named(AUTHED) client: OkHttpClient, config: AppConfig, json: Json): PushApi =
+        retrofit(client, config, json).create(PushApi::class.java)
+
+    @Provides
+    @Singleton
+    fun providePlacesRepository(api: LugaresApi): PlacesRepository = PlacesRepository(api)
+
+    @Provides
+    @Singleton
+    fun provideIncidentLocator(places: PlacesRepository, incidents: PublicIncidentsRepository): IncidentLocator = IncidentLocator(places, incidents)
+
+    /** Avisos push: FCM solo en compilaciones con app/google-services.json (src/pushFcm); si no, sin push (src/pushNone). */
+    @Provides
+    @Singleton
+    fun providePushRegistrar(@ApplicationContext context: Context, api: PushApi, store: SessionStore, json: Json): PushRegistrar =
+        PushRegistrar(
+            api = api,
+            tokens = PushPlatform.tokenSource(context),
+            store = PushDeviceStore(SharedPreferencesStorage(context, PUSH_PREFS), json),
+            session = store,
+            scheduler = WorkManagerPushScheduler(context),
+        )
+
+    @Provides
+    @Singleton
+    fun provideNotificationRouter(): NotificationRouter = NotificationRouter()
 
     @Provides
     @Singleton

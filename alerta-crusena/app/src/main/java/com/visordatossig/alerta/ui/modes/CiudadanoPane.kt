@@ -1,0 +1,13 @@
+package com.visordatossig.alerta.ui.modes
+
+/**
+ * Pantallas del modo Ciudadano. [ownsTopBar]: la pantalla trae su propia barra superior y la carcasa oculta la suya
+ * (L31: antes el reporte mostraba dos barras).
+ */
+enum class CiudadanoPane(val ownsTopBar: Boolean) {
+    Map(false),
+    Report(true),
+    MyReports(true),
+    /** «Mis lugares»: lista y alta (con su propio mapa) en la misma pantalla. */
+    Places(true),
+}

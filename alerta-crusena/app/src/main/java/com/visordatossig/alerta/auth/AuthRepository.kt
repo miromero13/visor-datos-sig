@@ -4,8 +4,10 @@ import com.visordatossig.alerta.network.AlertaAuthApi
 import com.visordatossig.alerta.network.Cuenta
 import com.visordatossig.alerta.network.CuentasApi
 import com.visordatossig.alerta.network.GoogleLoginRequest
+import com.visordatossig.alerta.network.LogoutRequest
 import com.visordatossig.alerta.network.ProblemDetails
 import com.visordatossig.alerta.network.RefreshRequest
+import com.visordatossig.alerta.push.PushUnregistration
 import com.visordatossig.alerta.session.ApiSession
 import com.visordatossig.alerta.session.SessionStore
 import kotlinx.serialization.json.Json
@@ -39,6 +41,7 @@ class AuthRepository(
     private val cuentasApi: CuentasApi,
     private val store: SessionStore,
     private val json: Json,
+    private val push: PushUnregistration = PushUnregistration { null },
 ) {
     val hasSession: Boolean get() = store.current() != null
 
@@ -78,13 +81,18 @@ class AuthRepository(
         }
     }
 
-    /** Revoca la sesión en la API si se puede; la sesión local se borra siempre. */
+    /**
+     * Da de baja el dispositivo push (`DELETE /api/push/dispositivos/{id}`, con la sesión todavía vigente) y revoca la
+     * sesión en la API si se puede; la sesión local se borra siempre. El id del dispositivo también viaja al logout
+     * (`idDispositivo`) por si el DELETE no llegó; una API que no lo lee lo ignora.
+     */
     suspend fun signOut() {
+        val deviceId = push.unregisterForLogout()
         val session = store.current()
         store.clear()
         if (session == null) return
         try {
-            authApi.logout("Bearer ${session.accessToken}", RefreshRequest(session.refreshToken)).body()?.close()
+            authApi.logout("Bearer ${session.accessToken}", LogoutRequest(session.refreshToken, deviceId)).body()?.close()
         } catch (_: IOException) {
             // Sin red: el token de acceso vence solo y el de renovación ya no está en el teléfono.
         }

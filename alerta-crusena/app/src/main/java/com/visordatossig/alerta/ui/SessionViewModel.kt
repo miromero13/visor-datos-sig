@@ -12,6 +12,8 @@ import com.visordatossig.alerta.auth.GoogleMessages
 import com.visordatossig.alerta.auth.GoogleTokenResult
 import com.visordatossig.alerta.config.AppConfig
 import com.visordatossig.alerta.network.Cuenta
+import com.visordatossig.alerta.push.NotificationRouter
+import com.visordatossig.alerta.push.PushRegistrar
 import com.visordatossig.alerta.roles.Mode
 import com.visordatossig.alerta.roles.modesFor
 import com.visordatossig.alerta.session.SessionStore
@@ -37,6 +39,10 @@ class SessionViewModel @Inject constructor(
     private val googleIdTokens: GoogleIdTokenProvider,
     private val store: SessionStore,
     val config: AppConfig,
+    /** Avisos push (PT-28): registro del teléfono con sesión; sin Firebase no hace nada. */
+    val push: PushRegistrar,
+    /** Aviso tocado pendiente de abrir (lo consume el modo que corresponde). */
+    val notifications: NotificationRouter,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<AppState>(if (repository.hasSession) AppState.Loading else AppState.SignedOut())
@@ -76,10 +82,16 @@ class SessionViewModel @Inject constructor(
     }
 
     private fun stateOf(result: AuthResult): AppState = when (result) {
-        is AuthResult.Success -> AppState.SignedIn(result.cuenta, modesFor(result.cuenta.roles))
-        is AuthResult.Offline -> AppState.SignedIn(result.cuenta, modesFor(result.cuenta.roles), result.message)
+        is AuthResult.Success -> signedIn(AppState.SignedIn(result.cuenta, modesFor(result.cuenta.roles)))
+        is AuthResult.Offline -> signedIn(AppState.SignedIn(result.cuenta, modesFor(result.cuenta.roles), result.message))
         is AuthResult.Failure ->
             if (result.kind in RETRYABLE && repository.hasSession) AppState.Unavailable(result.message) else AppState.SignedOut(result.message)
+    }
+
+    /** Con sesión, el teléfono se registra para avisos en segundo plano (WorkManager, con red y reintentos). */
+    private fun signedIn(state: AppState.SignedIn): AppState.SignedIn {
+        push.scheduleSync()
+        return state
     }
 
     private companion object {
