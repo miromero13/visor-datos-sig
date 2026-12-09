@@ -117,3 +117,56 @@ cd bindings/android && ./gradlew :alerta-core-jvm-test:test
   `IdNodoOrigen`/`IdNodoDestino` de `RedVialTramos` se sabe si va a favor o en contra.
 - A* da siempre el mismo costo que Dijkstra (heurística admisible y reapertura de nodos);
   ante empates de costo el camino puede diferir.
+
+## Variables de entorno
+
+Todo el workspace. Los binarios y bibliotecas del motor (`alerta-core`, `alerta-ffi`, `alerta-uniffi`,
+`alerta-wasm`) no leen variables de entorno; solo `alerta-build --load-db`, las pruebas y las herramientas. Detalle
+por parte en `alerta-build/README.md`, `bindings/dotnet/README.md`, `bindings/android/README.md` y
+`fixtures/equivalence/README.md`.
+
+```bash
+# --- alerta-build ---
+# Cadena ADO.NET de SQL Server para --load-db (nunca va en la línea de comandos). Obligatoria solo con --load-db; sin
+# valor por defecto. Secreto (lleva la contraseña).
+export ALERTA_BUILD_SQLSERVER='Server=tcp:<servidor>,1433;Database=VisorDatosSIG;User Id=<usuario>;Password=<secreto>;TrustServerCertificate=true'
+
+# --- Pruebas ---
+# Cualquier valor = regenera fixtures/equivalence en vez de compararlos (alerta-core/tests/equivalence.rs). Opcional;
+# sin valor por defecto. No es secreto.
+export ALERTA_UPDATE_FIXTURES=1
+# Casos por propiedad de proptest. Opcional; por defecto 256 (alerta-core/tests/properties.rs; CI usa 2048). No es secreto.
+export PROPTEST_CASES=2048
+# Cadena ADO.NET de un SQL Server de prueba para alerta-build/tests/sqlserver.rs. Opcional; sin valor por defecto
+# (sin ella se omite; en CI la da un contenedor). Secreto.
+export ALERTA_TEST_SQLSERVER='Server=tcp:localhost,1433;User Id=sa;Password=<secreto>;TrustServerCertificate=true;Encrypt=true'
+# 1 = falla si ALERTA_TEST_SQLSERVER no está definida (CI). Opcional; sin valor por defecto. No es secreto.
+export ALERTA_TEST_SQLSERVER_REQUIRED=1
+# Carpeta de los casos de equivalencia para las suites de .NET, WASM y Kotlin. Opcional; por defecto
+# engine/fixtures/equivalence. No es secreto.
+export ALERTA_FIXTURES_DIR=<ruta-a-engine/fixtures/equivalence>
+# Paquete de alerta-wasm que prueban los node:test de alerta-wasm/tests. Opcional; por defecto pkg-node y pkg si
+# existen. No es secreto.
+export ALERTA_WASM_PKG=<ruta-a-engine/alerta-wasm/pkg-node>
+
+# --- Compilación de los enlaces ---
+# Carpeta con libalerta_ffi que copia AlertaCore.Native (propiedad de MSBuild; también -p:AlertaNativeDir=…).
+# Opcional; por defecto engine/target/release/. No es secreto.
+export AlertaNativeDir=<ruta-a-engine/target/release/>
+# Carpeta con libalerta_uniffi para la suite Kotlin en la JVM (propiedad de Gradle alertaNativeDir; también
+# -PalertaNativeDir=…). Opcional; por defecto engine/target/release. No es secreto.
+export ORG_GRADLE_PROJECT_alertaNativeDir=<ruta-a-engine/target/release>
+# NDK que usa cargo ndk para las .so de Android. Obligatoria para cargo ndk si no lo encuentra solo; sin valor por
+# defecto. No es secreto.
+export ANDROID_NDK_HOME=<ruta-al-ndk>
+# Android SDK para el build Gradle de bindings/android. Obligatoria si no está sdk.dir en su local.properties; sin
+# valor por defecto. No es secreto.
+export ANDROID_HOME=<ruta-al-android-sdk>
+# cargo, rustup y wasm-pack en el PATH (rustup instala en ~/.cargo/bin). No es secreto.
+export PATH="$HOME/.cargo/bin:$PATH"
+
+# --- CI (.github/workflows/rust.yml, fijadas para todos los jobs) ---
+# Salida de cargo con colores y sin compilación incremental. Opcionales; por defecto las de cargo. No son secretas.
+export CARGO_TERM_COLOR=always
+export CARGO_INCREMENTAL=0
+```

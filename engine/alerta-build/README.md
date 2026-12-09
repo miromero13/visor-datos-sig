@@ -82,3 +82,19 @@ Códigos de salida: `0` correcto, `1` error, `2` opciones inválidas, `3` desfas
 la línea de comandos. `tests/sqlserver.rs` solo corre si `ALERTA_TEST_SQLSERVER` tiene una cadena de
 conexión: en CI la da un contenedor `mcr.microsoft.com/mssql/server` (job `sqlserver` de
 `.github/workflows/rust.yml`); localmente se omite y no hace falta Docker.
+
+## Variables de entorno
+
+```bash
+# --- Carga en SQL Server ---
+# Cadena ADO.NET para --load-db (nunca va en la línea de comandos). Obligatoria solo con --load-db; sin valor por
+# defecto. Secreto (lleva la contraseña).
+export ALERTA_BUILD_SQLSERVER='Server=tcp:<servidor>,1433;Database=VisorDatosSIG;User Id=<usuario>;Password=<secreto>;TrustServerCertificate=true'
+
+# --- Pruebas ---
+# Cadena ADO.NET de un SQL Server de prueba (a master) para tests/sqlserver.rs. Opcional; sin valor por defecto (sin
+# ella se omite; en CI la da un contenedor). Secreto.
+export ALERTA_TEST_SQLSERVER='Server=tcp:localhost,1433;User Id=sa;Password=<secreto>;TrustServerCertificate=true;Encrypt=true'
+# 1 = la prueba falla si ALERTA_TEST_SQLSERVER no está definida (CI). Opcional; sin valor por defecto. No es secreto.
+export ALERTA_TEST_SQLSERVER_REQUIRED=1
+```

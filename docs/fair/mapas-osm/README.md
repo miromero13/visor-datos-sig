@@ -115,3 +115,11 @@ Consultas usadas (User-Agent `visor-datos-sig-design/1.0`):
    `nwr[amenity~hospital|clinic|fire_station|police]`, `node[place~suburb|neighbourhood|quarter]`.
 2. Caja (−17.845, −63.155, −17.785, −63.095): `way[highway~residential|unclassified|living_street|pedestrian]`.
 3. Franja (−17.856, −63.155, −17.845, −63.095): igual que 2, para cubrir el piloto desplazado al sur.
+
+## Variables de entorno
+
+```bash
+# Este componente no lee variables de entorno: generador/build_osm_maps.py recibe la carpeta de salida y los JSON de
+# Overpass como argumentos. TMP de «Regenerar» es solo una variable del shell para la carpeta temporal de descargas.
+export TMP="$(mktemp -d)"
+```

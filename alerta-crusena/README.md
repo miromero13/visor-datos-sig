@@ -74,6 +74,34 @@ Avisos push: el archivo `app/google-services.json` del proyecto de Firebase (no 
   mismo proyecto, con `com.visordatossig.alerta` y el SHA-1 del certificado de firma (debug y release).
   Ese ID no se configura en la app. Las cuentas todavía no existen (PT-40).
 
+## Variables de entorno
+
+Todo lo que lee la compilación (`app/build.gradle.kts`, `settings.gradle.kts`) y las herramientas de «Compilar». Las
+dos `ALERTA_*` también se pueden dar como propiedad de Gradle o en `local.properties` (tabla de arriba), que tienen
+prioridad sobre la variable. La app no lee variables en el teléfono: quedan fijas en `BuildConfig`.
+
+```bash
+# --- Configuración de la app (BuildConfig) ---
+# ID de cliente OAuth web de Google Cloud (BuildConfig.GOOGLE_WEB_CLIENT_ID; propiedad alerta.googleWebClientId).
+# Opcional; sin valor por defecto (sin él: «Inicio con Google no configurado»). No es secreto (identificador público).
+export ALERTA_GOOGLE_WEB_CLIENT_ID=<id-cliente-web>
+# API de la compilación debug (BuildConfig.API_BASE_URL; propiedad alerta.apiBaseUrl.debug). Opcional; por defecto
+# http://10.0.2.2:5000/. Release usa siempre https://api-alerta.devhooh.com/. No es secreto.
+export ALERTA_API_BASE_URL_DEBUG=http://10.0.2.2:5000/
+# BuildConfig.PUSH_FCM no es una variable: vale true solo si existe app/google-services.json (no se versiona).
+# La compilación no tiene configuración de firma: assembleRelease deja un APK sin firmar.
+
+# --- Herramientas ---
+# JDK 17 para Gradle. Obligatoria si el java por defecto no es 17; sin valor por defecto. No es secreto.
+export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
+# Android SDK con la plataforma 35. Obligatoria si no está sdk.dir en local.properties; sin valor por defecto.
+# No es secreto.
+export ANDROID_HOME=<ruta-al-android-sdk>
+# NDK que usa cargo ndk para compilar libalerta_uniffi.so. Obligatoria para el paso 1 de «Compilar» si cargo-ndk
+# no lo encuentra solo; sin valor por defecto. No es secreto.
+export ANDROID_NDK_HOME=<ruta-al-ndk>
+```
+
 ## Red y seguridad
 
 - Release: solo HTTPS (`src/main/res/xml/network_security_config.xml`). Debug permite HTTP para la

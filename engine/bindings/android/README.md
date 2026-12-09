@@ -69,3 +69,24 @@ carga los `.graph` y `.json` de `engine/fixtures/equivalence` como assets de la 
 ```sh
 cd alerta-crusena && ./gradlew :app:connectedDebugAndroidTest   # con un emulador x86_64 o un dispositivo
 ```
+
+## Variables de entorno
+
+```bash
+# --- Compilación ---
+# NDK que usa cargo ndk para las .so por ABI. Obligatoria para cargo ndk si no lo encuentra solo; sin valor por
+# defecto. No es secreto.
+export ANDROID_NDK_HOME=<ruta-al-ndk>
+# Android SDK para el AAR (alerta-core-android). Obligatoria si no está sdk.dir en local.properties; sin valor por
+# defecto. No es secreto.
+export ANDROID_HOME=<ruta-al-android-sdk>
+# JDK 17 para Gradle. Obligatoria si el java por defecto no es 17; sin valor por defecto. No es secreto.
+export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
+
+# --- Pruebas en la JVM (alerta-core-jvm-test) ---
+# Carpeta con libalerta_uniffi del host que carga JNA (propiedad de Gradle alertaNativeDir; también -PalertaNativeDir=…).
+# Opcional; por defecto engine/target/release. No es secreto.
+export ORG_GRADLE_PROJECT_alertaNativeDir=<ruta-a-engine/target/release>
+# Carpeta de los casos de equivalencia V38. Opcional; por defecto engine/fixtures/equivalence. No es secreto.
+export ALERTA_FIXTURES_DIR=<ruta-a-engine/fixtures/equivalence>
+```

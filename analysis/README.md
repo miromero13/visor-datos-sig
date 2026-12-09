@@ -67,6 +67,35 @@ Por qué 20 m: es la resolución nativa de B11 (la banda SWIR que define el NDBI
 que el NDBI no gana detalle real a 10 m; en Sentinel-1 (RTC de 10 m) el promedio a 20 m en potencia lineal
 reduce el moteado, y la lectura remota es 4 veces menor.
 
+## Variables de entorno
+
+Lo que leen `alerta_analysis` (`cli.py`, `stac.py`), sus pruebas y la biblioteca `planetary-computer`. El resto se
+configura con opciones de la línea de comandos (tabla de arriba). Las variables `GDAL_HTTP_*` las fija el código en
+`stac.GDAL_HTTP_ENV` y las de S3 de CDSE en `config.py`, dentro de cada lectura: no hace falta exportarlas.
+
+```bash
+# --- Datos de entrada ---
+# Carpeta de la caché de alerta-build con el archivo de grafo y el .osm.pbf que lee `susceptibilidad`. Opcional; por
+# defecto $(getconf DARWIN_USER_TEMP_DIR)alerta-osm-cache en macOS, o <carpeta temporal>/alerta-osm-cache. No es secreto.
+export ALERTA_OSM_CACHE=<ruta-a-la-cache>
+
+# --- Copernicus Data Space Ecosystem (--s2-source cdse / --s1-source cdse; ruta no probada, T3/PT-40) ---
+# Credenciales S3 de CDSE. Obligatorias solo con la fuente cdse; sin valor por defecto. Secretos.
+export AWS_ACCESS_KEY_ID='<secreto>'
+export AWS_SECRET_ACCESS_KEY='<secreto>'
+
+# --- Microsoft Planetary Computer (las lee la biblioteca planetary-computer al firmar) ---
+# Clave de suscripción. Opcional; sin valor por defecto (se usa el token SAS anónimo, como en la corrida registrada).
+# Secreto.
+export PC_SDK_SUBSCRIPTION_KEY='<secreto>'
+# Servicio de tokens SAS. Opcional; por defecto el público de Planetary Computer. No es secreto.
+export PC_SDK_SAS_URL=<url-del-servicio-sas>
+
+# --- Pruebas ---
+# 1 = omite las pruebas que consultan los STAC reales (lo que corre CI). Opcional; sin valor por defecto. No es secreto.
+export ALERTA_ANALYSIS_OFFLINE=1
+```
+
 ## Método (teledetección)
 
 **Sentinel-2 (construido/impermeable)**

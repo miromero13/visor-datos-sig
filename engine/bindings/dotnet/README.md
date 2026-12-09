@@ -42,3 +42,17 @@ dotnet test bindings/dotnet/AlertaCore.slnx
 
 Para la imagen linux-x64 de la API, compilar `alerta-ffi` para
 `x86_64-unknown-linux-gnu` y pasar `-p:AlertaNativeDir=<carpeta con libalerta_ffi.so>/`.
+
+## Variables de entorno
+
+```bash
+# --- Compilación ---
+# Carpeta con libalerta_ffi.{so,dylib} / alerta_ffi.dll que AlertaCore.Native copia a la salida (propiedad de MSBuild;
+# también -p:AlertaNativeDir=…). Opcional; por defecto engine/target/release/. No es secreto.
+export AlertaNativeDir=<ruta-a-engine/target/release/>
+
+# --- Pruebas ---
+# Carpeta de los casos de equivalencia V38 para AlertaCore.Tests. Opcional; por defecto engine/fixtures/equivalence
+# (se busca subiendo desde la carpeta de la prueba). No es secreto.
+export ALERTA_FIXTURES_DIR=<ruta-a-engine/fixtures/equivalence>
+```

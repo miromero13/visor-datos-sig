@@ -43,3 +43,16 @@ sin vértices consecutivos repetidos (decisión L11; ver `engine/README.md`).
 | `dos_caminos` | bloqueos vigente/vencido/futuro, penalizaciones, `SinRuta` |
 | `grilla` | rutas entre puntos, mismo tramo, puntos sobre nodos, fuera de la red, ajuste, accesibilidad H3, DBSCAN |
 | `geometria` | tramos con vértices intermedios recorridos a favor y en contra, accesos cortados, atajo por el mismo tramo, punto sobre un vértice, acceso bloqueado |
+
+## Variables de entorno
+
+```bash
+# --- Generación ---
+# Cualquier valor = alerta-core/tests/equivalence.rs reescribe estos archivos en vez de compararlos. Opcional; sin
+# valor por defecto. No es secreto.
+export ALERTA_UPDATE_FIXTURES=1
+
+# --- Consumo desde los enlaces ---
+# Otra carpeta de casos para las suites de .NET, WASM y Kotlin. Opcional; por defecto esta carpeta. No es secreto.
+export ALERTA_FIXTURES_DIR=<ruta-a-engine/fixtures/equivalence>
+```
