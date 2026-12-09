@@ -92,7 +92,7 @@ Estado: **Hecho** · **Parcial** (lo que falta está en la nota) · **Pendiente*
 |---|---|
 | Cuentas externas (PT-40) | Crear Google Cloud con OAuth (clientes web y Android con SHA-1), Firebase, Play Console y Copernicus |
 | Configuración de producción | `GoogleAuth__ClientIds`, `AlertaCrucena__AdministradoresIniciales`, `Fcm__CredentialsFile`, `Fcm__ProjectId`, `CORS_ALLOWED_ORIGINS` con `https://alerta.devhooh.com`; la lista completa está en `backend/docs/` |
-| `maps.devhooh.com` | Agregar `https://alerta.devhooh.com` (y `http://localhost:5173` para desarrollo) a `CORS_ORIGINS`; subir las capas Sentinel con `upload-data.sh` sin `--delete` |
+| `maps.devhooh.com` | CORS ya configurado (2026-12-09): `sig`, `alerta`, `maps`, `visordatossig` (.devhooh.com) y `localhost`/`127.0.0.1:5173`. Falta subir las capas Sentinel con `upload-data.sh` sin `--delete` |
 | Proxy (antes de producción) | Configurar `UseForwardedHeaders` detrás de Traefik: sin eso, el límite de intentos por IP ve a todos como la misma IP |
 | Datos a verificar | Fecha de OSRM (P7), entidades y canales oficiales (P12), números de emergencia (P13), población contra el Censo 2024, umbrales satelitales, factor y radio de penalización |
 | Revisión | Matriz AHP (Ilse y Luis), borradores legales, contrato de la red vial |
