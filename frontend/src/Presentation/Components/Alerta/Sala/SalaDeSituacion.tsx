@@ -67,6 +67,7 @@ export function SalaDeSituacion({ cuenta, children }: { cuenta: CuentaAlerta; ch
             {textoConexion[s.conexion]}
           </span>
           {s.conexion === "desconectado" && <button type="button" className={sala.secondary} onClick={s.reconectar}>Reconectar</button>}
+          <Link to="/panel/escenarios" className="text-[#a2afbc] underline">Mesa de escenarios</Link>
           <Link to="/" className="text-[#a2afbc] underline">Mapa público</Link>
           <details className="relative">
             <summary className="cursor-pointer rounded-lg border border-white/15 px-3 py-1.5">Tu cuenta</summary>

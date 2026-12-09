@@ -4,7 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/wasm.mjs ensure",
     "dev": "vite",
+    "wasm": "node scripts/wasm.mjs build",
+    "prebuild": "node scripts/wasm.mjs ensure --strict",
     "build": "tsc -b && vite build",
     "test": "vitest",
     "preview": "vite preview"

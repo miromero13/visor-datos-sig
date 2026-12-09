@@ -1,4 +1,4 @@
-# Alerta Cruceña en la web (Etapa 5: PT-21, PT-43, PT-50)
+# Alerta Cruceña en la web (Etapa 5: PT-21, PT-43, PT-50; Etapa 9: PT-64)
 
 Mapa público de solo lectura, rutas con Google y Sala de situación del equipo, en el
 mismo frontend que el módulo de agua. Plan: Etapa 5, §5.2, §5.3 y §16 de
@@ -9,19 +9,37 @@ mismo frontend que el módulo de agua. Plan: Etapa 5, §5.2, §5.3 y §16 de
 
 | Ruta | Qué muestra | Sesión |
 |---|---|---|
-| `/` | Mapa público de Alerta Cruceña (D24). | Ninguna; las rutas piden Google (D40). |
+| `/` | Mapa público de Alerta Cruceña (D24); en un host de portada, la portada de VisorDatosSIG (ver «Ruteo por dominio»). | Ninguna; las rutas piden Google (D40). |
 | `/feria` | El mismo mapa, ya en Modo feria. | Ninguna. |
 | `/privacidad`, `/condiciones` | Borradores legales sin revisión (D36). | Ninguna. |
 | `/panel` | Ingreso del equipo y, con un rol del equipo, la Sala de situación (PT-21). | Cuenta de Alerta (Google o cuenta local vinculada, D30). |
+| `/panel/escenarios` | Mesa de escenarios (PT-64), con el mismo ingreso y los mismos roles que `/panel`. | Cuenta de Alerta con rol del equipo. |
 | `/sig` | Portada de VisorDatosSIG (antes en `/`). | Ninguna. |
 | `/login`, `/dashboard`, `/map`, … | Módulo de agua, sin cambios (V10). | Sesión del agua. |
 
 - Las rutas de Alerta Cruceña quedan **fuera** del `AuthProvider` del agua: el mapa
   público y `/panel` nunca consultan `/api/auth/session` ni redirigen a `/login`.
 - El logo de VisorDatosSIG y "Volver al proyecto" llevan a `/sig`.
-- Cualquier otra ruta desconocida sigue mostrando la portada de VisorDatosSIG.
-- El mismo bundle se sirve en `sig.devhooh.com` y `alerta.devhooh.com`; en ambos la raíz
-  es el mapa de Alerta Cruceña (ver «Pendientes»).
+- Cualquier otra ruta desconocida sigue mostrando la portada de VisorDatosSIG, en todos
+  los hosts.
+
+### Ruteo por dominio (T12c)
+
+El mismo bundle se sirve en `sig.devhooh.com` y `alerta.devhooh.com`. `App` decide qué
+muestra `/` según `window.location.hostname` (`src/Application/Services/hostRouting.ts`):
+
+- **Host de portada** (`sig.devhooh.com` y cualquier host que empiece con `sig.`): `/` y
+  las rutas desconocidas muestran la portada de VisorDatosSIG.
+- **Cualquier otro host** (`alerta.devhooh.com`, `localhost`, `127.0.0.1`, …): `/` es el
+  mapa público de Alerta Cruceña.
+- `/sig`, `/feria`, `/panel` y el resto de las rutas funcionan igual en todos los hosts.
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `VITE_SIG_LANDING_HOSTS` | `sig.devhooh.com,sig.*` | Hosts de portada, separados por comas. Cada entrada es un host exacto o un prefijo terminado en `.*` (`sig.*` = cualquier host que empiece con `sig.`). Sin mayúsculas/minúsculas. Vacía = valor por defecto. Se incorpora al bundle al compilar (`ARG` del `Dockerfile`). |
+
+Para probar la portada en local: `http://sig.localhost:5173/` (los navegadores resuelven
+`*.localhost` a la máquina local) o agregar `localhost` a la variable.
 
 ## Mapa público (`AlertaMapPage`)
 
@@ -101,6 +119,81 @@ un subconjunto de Markdown propio (`markdown.ts`), sin HTML.
   re-mapear (`GET /api/restricciones/sin-remapear`, L22), con acceso a su incidente. Sin
   grafo cargado (503) se dice así.
 
+## Mesa de escenarios (`/panel/escenarios`, PT-64, V40, diseño 02)
+
+Simulación de cortes en el navegador con `alerta-core` en WebAssembly (D43). La Sala
+enlaza a la Mesa y la Mesa vuelve a la Sala. El guardia es el de `/panel` (`PanelPage`,
+`vista="escenarios"`): sin sesión pide el ingreso, sin rol del equipo lo dice.
+
+**Carga (en paralelo, `useMesaEscenarios`)**
+
+1. `GET /api/grafo/vigente` (metadatos: `sha256`, fecha OSM, …). 503 → «Todavía no hay un
+   grafo vial publicado…», sin mapa ni datos de ejemplo.
+2. `GET /api/grafo/vigente/archivo`. Si IndexedDB (`alerta-crucena` / `grafos`, clave
+   `sha256`) tiene una copia, se manda `If-None-Match: "<sha256>"`: con 304 se usa la copia.
+   Siempre se verifica la suma con SubtleCrypto (`crypto.subtle.digest("SHA-256")`); si no
+   coincide no se carga («La suma SHA-256 del grafo descargado no coincide…»). Una copia local
+   dañada se descarga de nuevo. La caché guarda solo el último grafo; si falla (modo privado,
+   cuota) se sigue sin caché.
+3. `GET /api/restricciones/vigentes`. Si falla, la Mesa sigue con la red libre y lo dice; si
+   su `sha256` no es el del grafo cargado, avisa que son de otra versión.
+4. `import("alerta-wasm")` (`src/Infrastructure/Engine/alertaCore.ts`): solo este chunk
+   carga el paquete y su `.wasm`; el bundle público no lo incluye.
+
+Un grafo sin aristas muestra «El grafo vigente no tiene calles cargadas…».
+
+**Uso**
+
+- Herramientas: «Elegir origen», «Elegir destino», «Cortar tramo» (Bloqueo) y «Penalizar
+  tramo» (Penalización con el factor del campo «Factor de penalización (×)», ≥ 1; 2 = el
+  doble de tiempo). Tocar el mapa ajusta el punto al tramo más cercano a 50 m o menos
+  (`snap` de alerta-core); otro toque con el mismo tipo lo quita. También se puede cortar o
+  penalizar escribiendo el ID del tramo («Cortar por ID», «Penalizar por ID»).
+- La ruta entre origen y destino se recalcula en el navegador en cada cambio, **sin llamar a
+  la API** (V40): A* y ajuste de 250 m, lo mismo que `POST /api/rutas`
+  (`Ruteo__MaxAjusteMetros` por defecto). Se dibuja la polilínea que devuelve alerta-core y se
+  muestra «Recalculada en tu navegador en N ms» (`performance.now()`). `SinRuta` y un extremo
+  fuera de la red se dicen tal cual.
+- «Tramos en el escenario» separa los que vienen de **restricciones vigentes** (línea
+  continua; conservan su vigencia, y una que todavía no empieza no se aplica) de los
+  **agregados a mano** (línea punteada; valen mientras dure el escenario). Cada uno se puede
+  quitar; «Restablecer restricciones vigentes» las vuelve a poner. Los tramos se dibujan con
+  `Graph.segmentGeometry` del paquete WebAssembly.
+- **Accesibilidad a servicios de emergencia:** la Mesa recibe una `FuenteServicios`
+  (`serviciosEmergencia.ts`). La API todavía no tiene un endpoint público de `Servicios`, así
+  que la fuente por defecto dice «Todavía no hay un listado de hospitales y bomberos en la
+  API…» y no calcula nada. Con una fuente real, calcula en vivo los hexágonos H3 (res. 9)
+  alcanzados y los que quedan sin ruta, base contra escenario, con fuente y fecha.
+- **Guardar:** `POST /api/analisis/escenarios` no existe todavía; la Mesa lo dice y ofrece
+  «Exportar JSON» (`alerta-crucena/escenario`, versión 1: grafo con `sha256`, tramos con su
+  origen, ruta).
+
+**Paquete WebAssembly (build reproducible, sin artefactos versionados)**
+
+- `engine/alerta-wasm/pkg/` (`wasm-pack build --release --target web`) está en `.gitignore`.
+  Vite lo importa como `alerta-wasm` (alias en `vite.config.ts`; tipos por `paths` en
+  `tsconfig.json`).
+- `npm run wasm` lo compila (`scripts/wasm.mjs`, que agrega `/opt/homebrew/opt/rustup/bin` y
+  `~/.cargo/bin` al `PATH`). `npm run dev` lo compila si falta o es más viejo que las fuentes
+  de Rust (sin wasm-pack solo avisa). `npm run build` hace lo mismo y **falla** si no hay
+  paquete ni wasm-pack (`vite.config.ts` también se niega a compilar sin él).
+- Sin paquete, `npm run dev` y Vitest resuelven `alerta-wasm` a
+  `src/Infrastructure/Engine/alertaWasmAusente.ts`: cargarlo falla con «El paquete
+  alerta-wasm no está compilado: corré `npm run wasm`…» y la Mesa muestra su error de motor,
+  en vez de un error del empaquetador. Las pruebas con el motor simulado corren igual.
+- Docker: el `Dockerfile` tiene una etapa `wasm` (Rust + wasm-pack 0.15.1) que compila el
+  paquete antes de `npm run build`; por eso el contexto de la imagen es la raíz del
+  repositorio (ver `docs/deployment.md`).
+- Tamaños (build del 2026-12-09): el chunk principal pasó de 780,79 kB (229,87 kB gzip) a
+  781,77 kB (230,28 kB gzip). Solo en `/panel/escenarios`: `MesaDeEscenarios-*.js` 24,2 kB
+  (8,4 kB gzip), `alerta_wasm-*.js` 10,6 kB (3,7 kB gzip) y `alerta_wasm_bg-*.wasm` 220,8 kB
+  (96,6 kB gzip).
+- Medición real (Node 24, mismo paquete `--target web` y el mismo adaptador
+  `motorEscenarios.ts`, grafo de Santa Cruz 2,78 MB, 30.056 nodos / 74.871 aristas): carga del
+  grafo con índice de ajuste 97,9 ms; Plaza 24 de Septiembre → Plan 3000 libre 9,856 km /
+  870 s en 3,9 ms; con un tramo de la ruta bloqueado, 10,427 km / 960 s, mediana 1,87 ms
+  (21 recálculos, mín. 1,82 ms, máx. 2,39 ms).
+
 ## Pruebas
 
 Vitest y Testing Library, con `fetch`, `maplibre-gl` (`src/test/maplibreMock.ts`), el script
@@ -108,6 +201,16 @@ de Google (`src/test/googleIdentityMock.ts`) y `@microsoft/signalr`
 (`src/test/signalrMock.ts`) simulados: `alertaPublic.test.ts`, `alertaRutas.test.ts`,
 `alertaEquipo.test.ts`, `operacionHub.test.ts`, `AlertaMapPage.test.tsx`,
 `LegalPage.test.tsx` y `SalaDeSituacion.test.tsx`.
+
+- Ruteo por dominio: `AppHostRouting.test.tsx`.
+- Mesa de escenarios, con `alerta-wasm` simulado (`src/test/alertaCoreMock.ts`):
+  `alertaGrafo.test.ts`, `escenarios.test.ts`, `motorEscenarios.test.ts`,
+  `MesaDeEscenarios.test.tsx` y `AppMesaRoute.test.tsx`.
+- `motorEscenarios.wasm.test.mjs` usa el paquete **real** (`--target web`) con los casos de
+  `engine/fixtures/equivalence`: compila el paquete si falta o está viejo y, si no hay
+  wasm-pack ni paquete, se salta con el mensaje `[motorEscenarios.wasm] SKIPPED: …`. CI
+  tiene que instalar Rust (target `wasm32-unknown-unknown`) y wasm-pack en el job web para
+  que no se salte y para que `npm run build` funcione.
 
 ## Pendientes y huecos de la API
 
@@ -118,6 +221,15 @@ de Google (`src/test/googleIdentityMock.ts`) y `@microsoft/signalr`
   geometría, así que el mapa marca las restricciones en el punto de su incidente y no dibuja
   los tramos. Falta un endpoint GeoJSON de tramos (o de restricciones con geometría).
 - **Re-validar restricciones sin re-mapear:** no hay acción en la API todavía (L25-7).
-- **Dominio:** el mismo frontend responde en `sig.devhooh.com`; si se quiere la portada de
-  VisorDatosSIG en la raíz de ese dominio hace falta separar por dominio (decisión pendiente).
+- **Servicios de emergencia:** no hay endpoint público de `Servicios` (hospitales, bomberos);
+  la accesibilidad de la Mesa queda detrás de `FuenteServicios` hasta que exista.
+- **Guardar escenarios:** falta `POST /api/analisis/escenarios`; por ahora, exportación JSON
+  local.
+- **V40 contra la API:** la Mesa usa las mismas opciones que `POST /api/rutas`, y el
+  adaptador reproduce los resultados de referencia de alerta-core
+  (`motorEscenarios.wasm.test.mjs`), pero falta comparar contra la API en vivo con el mismo
+  escenario (la API no recibe tramos simulados).
+- **CORS del archivo de grafo:** la Mesa verifica la suma contra los metadatos, así que no
+  necesita leer el encabezado `ETag`; si se quiere leerlo desde otro origen, la API debe
+  exponerlo (`Access-Control-Expose-Headers: ETag`).
 - Alerta de lluvia y accesibilidad del mapa público: Etapa 9.

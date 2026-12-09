@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { lazy, Suspense, useState, type FormEvent } from "react";
 import { Button } from "@/Presentation/Components/ui/button";
 import { Card } from "@/Presentation/Components/ui/card";
 import { Input } from "@/Presentation/Components/ui/input";
@@ -8,13 +8,16 @@ import { SalaDeSituacion } from "@/Presentation/Components/Alerta/Sala/SalaDeSit
 import { googleClientId } from "@/Infrastructure/Google/googleIdentity";
 
 const rolesDelEquipo = ["Validador", "Cuadrilla", "Administrador"];
+// Mesa de escenarios (PT-64): its own chunk, with alerta-core in WebAssembly loaded only there.
+const MesaDeEscenarios = lazy(() => import("./MesaDeEscenarios"));
 
 /**
  * `/panel` of Alerta Cruceña: the team enters with Google or with the local account linked to it (D30); both give
  * the same roles. A team member gets the Sala de situación (PT-21) with this account box inside "Tu cuenta". The
- * water-module login at `/login` is unchanged.
+ * water-module login at `/login` is unchanged. `vista="escenarios"` (`/panel/escenarios`) gives a team member the Mesa de
+ * escenarios instead, behind the same guard.
  */
-export function PanelPage({ googleClientId: clientId = googleClientId() }: { googleClientId?: string }) {
+export function PanelPage({ googleClientId: clientId = googleClientId(), vista = "sala" }: { googleClientId?: string; vista?: "sala" | "escenarios" }) {
   const { cuenta, loading, error, setError, signInGoogle, signInLocal, vincularLocal, logout, eliminar } = useCuentaAlerta();
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
@@ -91,6 +94,13 @@ export function PanelPage({ googleClientId: clientId = googleClientId() }: { goo
         )}
       </Card>
   );
+  if (cuenta && equipo && vista === "escenarios") {
+    return (
+      <Suspense fallback={<p role="status" className="p-8 text-center text-sm text-[#58698a]">Abriendo la Mesa de escenarios…</p>}>
+        <MesaDeEscenarios cuenta={cuenta}>{tarjeta}</MesaDeEscenarios>
+      </Suspense>
+    );
+  }
   if (cuenta && equipo) return <SalaDeSituacion cuenta={cuenta}>{tarjeta}</SalaDeSituacion>;
   return <main className="flex min-h-[100dvh] items-center justify-center bg-[#F8FAFC] px-5 py-10">{tarjeta}</main>;
 }

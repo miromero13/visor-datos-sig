@@ -12,6 +12,9 @@
 //! Los enteros llegan y salen como `number` (IDs OSM, `IdTramo`, costos y
 //! longitudes caben en 2⁵³); los índices H3 salen como texto hexadecimal.
 //!
+//! Solo del panel (no forma parte de la suite de equivalencia): `segmentGeometry`
+//! devuelve la geometría de un tramo para dibujar los tramos de un escenario.
+//!
 //! Compilar: `wasm-pack build --target web` (panel) o `--target nodejs` (pruebas).
 
 use std::rc::Rc;
@@ -477,6 +480,22 @@ impl Graph {
             Err(nearest_cm) => SnapOut::FueraDeRed { nearest_cm },
         };
         to_js(&out)
+    }
+
+    /// Geometría del tramo `segmentId` para dibujarlo: una polilínea por arista del tramo
+    /// (grados × 10⁷), en orden creciente de índice de arista; de cada par de aristas
+    /// gemelas (doble sentido) sale solo la de menor índice. `[]` si el tramo no está en
+    /// el grafo.
+    #[wasm_bindgen(js_name = segmentGeometry, unchecked_return_type = "Coord[][]")]
+    pub fn segment_geometry(&self, segment_id: f64) -> Result<JsValue, JsValue> {
+        let id = int(segment_id, "segmentId")?;
+        let g = &self.engine.graph;
+        let lines: Vec<Vec<Coord>> = g
+            .edges_of_segment(id)
+            .filter(|&e| g.edge_twin(e).is_none_or(|t| e < t))
+            .map(|e| g.edge_polyline(e).into_iter().map(Coord::from).collect())
+            .collect();
+        to_js(&lines)
     }
 
     /// Costo mínimo (ms) por celda H3 desde nodos (ID OSM) y puntos de origen. Un

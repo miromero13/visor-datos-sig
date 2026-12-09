@@ -1,0 +1,28 @@
+# Context filter for frontend/Dockerfile, whose build context is the repository root (BuildKit reads
+# <Dockerfile>.dockerignore next to the Dockerfile instead of the root .dockerignore).
+*
+!frontend/
+!engine/
+
+# Never send local configuration, private material or build output.
+**/.env
+**/.env.*
+**/auth.json
+**/secrets/**
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/.DS_Store
+**/node_modules/**
+frontend/dist/**
+frontend/docs/**
+**/*.tsbuildinfo
+
+# Engine build output (the wasm stage rebuilds the package; pkg*/ is never committed).
+engine/target/**
+engine/fuzz/target/**
+engine/alerta-wasm/pkg*/**
+engine/bindings/android/**/build/**
+engine/bindings/dotnet/**/bin/**
+engine/bindings/dotnet/**/obj/**

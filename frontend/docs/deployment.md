@@ -19,7 +19,15 @@ docker compose -f compose.yaml up -d
 docker compose -f compose.yaml ps
 ```
 
-El frontend usa el contexto `./frontend` y su `Dockerfile`.
+El frontend usa como contexto la **raíz del repositorio** y `frontend/Dockerfile`
+(`context: .`, `dockerfile: frontend/Dockerfile`), porque la imagen compila también
+el paquete WebAssembly de la Mesa de escenarios desde `engine/alerta-wasm`: una
+etapa `wasm` (`rust:1-bookworm` + wasm-pack 0.15.1, `wasm-pack build --release
+--target web`) que la etapa de Node copia antes de `npm run build`. El contexto se
+filtra con `frontend/Dockerfile.dockerignore` (BuildKit), no con el `.dockerignore`
+de la raíz: solo entran `frontend/` y `engine/`, sin `node_modules`, `target/`,
+`pkg*/` ni archivos `.env`. El paquete nunca se versiona; sin él `npm run build`
+falla (ver `frontend/docs/alerta-crucena.md`, «Paquete WebAssembly»).
 El servicio `frontend` expone únicamente el puerto interno 80, sin publicar puertos
 del host. Su healthcheck consulta `http://127.0.0.1:80/healthz` y no depende de que
 la API esté saludable: la pantalla de inicio de sesión puede cargar mientras
@@ -34,8 +42,18 @@ primer arranque del servidor, en volúmenes privados persistentes; ante claves
 parciales, permisos incorrectos o archivos ausentes, el arranque falla cerrado.
 
 `frontend/compose.yaml` sigue disponible como alternativa para ejecutar solo el
-frontend (usar `-f frontend/compose.yaml` y el servicio `frontend`), pero no se
-utiliza para crear un tercer recurso de producción.
+frontend (usar `-f frontend/compose.yaml` y el servicio `frontend`; su contexto también
+es la raíz, `..`), pero no se utiliza para crear un tercer recurso de producción.
+
+## Ruteo por dominio
+
+La misma imagen responde en `sig.devhooh.com` y `alerta.devhooh.com`. En un host de
+portada, `/` muestra la portada de VisorDatosSIG; en cualquier otro, el mapa público de
+Alerta Cruceña.
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `VITE_SIG_LANDING_HOSTS` | `sig.devhooh.com,sig.*` | Hosts de portada, separados por comas (`sig.*` = cualquier host que empiece con `sig.`). Se incorpora al bundle al compilar (`ARG` del `Dockerfile`). |
 
 ## URL pública de la API
 
@@ -101,8 +119,8 @@ público, D40) ofrecen "Ingresá con Google" con Google Identity Services.
   `https://accounts.google.com` en `script-src`, `frame-src` y `connect-src`.
 - `/login` (módulo de agua) no cambió. En `/panel`, no tener sesión del agua no
   redirige a `/login`.
-- La raíz `/` es el mapa público de Alerta Cruceña y la portada de VisorDatosSIG
-  pasó a `/sig`; `/feria`, `/privacidad`, `/condiciones` y `/panel` también son de
+- La raíz `/` es el mapa público de Alerta Cruceña, salvo en un host de portada
+  (ver «Ruteo por dominio»); la portada de VisorDatosSIG está siempre en `/sig`; `/feria`, `/privacidad`, `/condiciones` y `/panel` también son de
   Alerta Cruceña. Ver `frontend/docs/alerta-crucena.md`.
 - La Sala de situación abre el hub SignalR `{VITE_API_BASE_URL}/hubs/operacion` con
   la cookie de sesión: el CORS de la API debe admitir el origen de la web con
