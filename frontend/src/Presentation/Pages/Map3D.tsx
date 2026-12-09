@@ -4,7 +4,6 @@ import type { Extent, Feature, Layer, SearchResult } from "@/Application/Service
 import { MAP_ATTRIBUTION, MAP_ATTRIBUTION_TEXT, basemapStyle, loadMapLibre, type BasemapId } from "@/Infrastructure/Maps/mapServer";
 import { escapeHtml, type MapLibreModule } from "@/Infrastructure/Maps/overlays";
 import { geometryBounds, syncMap3dLayers, type MapCamera, type MapCollections } from "./map3dStyle";
-import "maplibre-gl/dist/maplibre-gl.css";
 
 export interface Map3DHandle {
   capture: () => Promise<HTMLCanvasElement>;

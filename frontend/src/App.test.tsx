@@ -60,7 +60,17 @@ describe('VisorDatosSIG routes', () => {
     }
   })
 
-  it('keeps the global stylesheet to the Tailwind entry import only', () => {
-    expect(readFileSync(`${process.cwd()}/src/styles.css`, 'utf8').trim()).toBe('@import "tailwindcss";')
+  it('layers MapLibre below Tailwind utilities so absolute map hosts retain their height', () => {
+    expect(readFileSync(`${process.cwd()}/src/styles.css`, 'utf8').trim()).toBe(
+      '@import "tailwindcss";\n@import "maplibre-gl/dist/maplibre-gl.css" layer(base);',
+    )
+  })
+
+  it('does not reintroduce unlayered MapLibre styles from page imports', () => {
+    const files = import.meta.glob('./**/*.tsx', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>
+    const unlayered = Object.entries(files)
+      .filter(([, source]) => /^import\s+["']maplibre-gl\/dist\/maplibre-gl\.css["']/m.test(source))
+      .map(([file]) => file)
+    expect(unlayered).toEqual([])
   })
 })

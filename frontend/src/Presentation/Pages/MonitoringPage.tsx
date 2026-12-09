@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Marker } from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
 import {
   Check,
   ChevronDown,
