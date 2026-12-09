@@ -79,14 +79,25 @@ describe("crearMotor", () => {
     expect(motor.geometriaTramo(999)).toBeNull();
   });
 
-  it("computes accessibility per H3 cell from service points, with the scenario", () => {
+  it("computes accessibility per H3 cell from service points, skipping out-of-network services like the API (V40)", () => {
     const motor = crearMotor(mod, new Uint8Array([1]), relojDe(5, 9));
-    const r = motor.accesibilidad([plaza], [manual(11, "Bloqueo")], instante);
+    const fuera = { lat: -16, lon: -63 };
+    const r = motor.accesibilidad([plaza, fuera], [manual(11, "Bloqueo")], instante);
     expect(core.accessCalls[0].ids).toEqual([]);
     expect(core.accessCalls[0].points).toEqual([{ lat_e7: -177834000, lon_e7: -631821000 }]);
     expect(core.accessCalls[0].resolution).toBe(9);
     expect(core.accessCalls[0].maxSnapCm).toBe(MAX_AJUSTE_RUTA_CM);
-    expect(r).toEqual({ celdas: 2, sinRuta: 1, ms: 4 });
+    expect(r).toEqual({
+      celdas: 2,
+      sinRuta: 1,
+      ms: 4,
+      serviciosEnRed: 1,
+      serviciosFueraDeRed: 1,
+      detalle: [
+        { idHex: "898b221a42fffff", costoMs: 60_000, minutos: 1 },
+        { idHex: "898b221a43fffff", costoMs: null, minutos: null },
+      ],
+    });
   });
 
   it("frees the graph", () => {

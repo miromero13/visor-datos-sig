@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Map as GLMap } from "maplibre-gl";
 import { MonitorPlay, Smartphone } from "lucide-react";
@@ -15,6 +15,7 @@ import { CAPA_INCIDENTES, dibujarIncidentesPublicos, dibujarRuta } from "@/Infra
 import { geometryBounds } from "@/Infrastructure/Maps/overlays";
 
 const COLOR_RUTA = "#2563EB";
+const PublicAccessibilityPanel = lazy(() => import("@/Presentation/Components/Alerta/PublicAccessibilityPanel"));
 
 /**
  * Public read-only map of Alerta Cruceña at the web root (D24, PT-43): validated and derived incidents of the visible
@@ -23,6 +24,7 @@ const COLOR_RUTA = "#2563EB";
  */
 export function AlertaMapPage({ feriaInicial = false }: { feriaInicial?: boolean }) {
   const [feria, setFeria] = useState(feriaInicial);
+  const [mostrarAccesibilidad, setMostrarAccesibilidad] = useState(false);
   const [catalogo, setCatalogo] = useState<CatalogoIncidentes | null>(null);
   const [categoria, setCategoria] = useState<string | null>(null);
   const [seleccionado, setSeleccionado] = useState<string | null>(null);
@@ -129,7 +131,23 @@ export function AlertaMapPage({ feriaInicial = false }: { feriaInicial?: boolean
           </p>
           {status === "error" && <p role="alert" className="m-0 text-sm text-red-600">{error}</p>}
           {items.length > 0 && <PublicIncidentList items={items} nombresCategoria={nombres} seleccionado={seleccionado} onSeleccionar={seleccionar} oscuro={feria} />}
-          <p className={`m-0 text-xs ${muted}`}>Solo se publica lo que revisó una persona del equipo. La alerta de lluvia y la accesibilidad a servicios de emergencia todavía no están publicadas.</p>
+          <p className={`m-0 text-xs ${muted}`}>Solo se publica lo que revisó una persona del equipo. La alerta de lluvia todavía no está publicada.</p>
+        </section>
+
+        <section aria-label="Accesibilidad a emergencias" className="grid gap-2">
+          <button
+            type="button"
+            aria-pressed={mostrarAccesibilidad}
+            onClick={() => setMostrarAccesibilidad((v) => !v)}
+            className={`inline-flex min-h-9 items-center justify-center rounded-lg border px-3 text-sm font-medium ${feria ? "border-white/20 bg-[#12273b] text-[#f2f5f8] hover:bg-white/10" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}
+          >
+            {mostrarAccesibilidad ? "Ocultar accesibilidad" : "Mostrar accesibilidad"}
+          </button>
+          {mostrarAccesibilidad && (
+            <Suspense fallback={<p role="status" className={`m-0 text-xs ${muted}`}>Cargando accesibilidad…</p>}>
+              <PublicAccessibilityPanel map={map} styleVersion={styleVersion} oscuro={feria} />
+            </Suspense>
+          )}
         </section>
 
         <p className={`m-0 flex items-start gap-2 rounded-xl p-3 text-sm ${feria ? "bg-[#12273b]" : "bg-blue-50 text-blue-950"}`}>

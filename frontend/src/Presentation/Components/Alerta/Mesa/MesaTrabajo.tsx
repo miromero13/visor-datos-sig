@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { guardarEscenario, type RespuestaAccesibilidad } from "@/Application/Services/alertaAnalisis";
 import { alternarTramo, exportarEscenario, factorAPermil, tramosDesdeVigentes, type Punto, type TipoTramo } from "@/Application/Services/escenarios";
 import type { GrafoVigente } from "@/Application/Services/alertaGrafo";
-import type { FuenteServicios } from "@/Application/Services/serviciosEmergencia";
+import type { FuenteServicios, TipoServicio } from "@/Application/Services/serviciosEmergencia";
 import { saveFile } from "@/Application/Services/exports";
 import type { MotorEscenarios } from "@/Infrastructure/Engine/motorEscenarios";
 import { SANTA_CRUZ_CENTER } from "@/Infrastructure/Maps/photon";
 import { dibujarRuta } from "@/Infrastructure/Maps/alertaLayers";
+import { dibujarAccesibilidadHexagonos, dibujarServiciosEmergencia } from "@/Infrastructure/Maps/analisisLayers";
 import { COLOR_RUTA, dibujarSeleccionTramo, dibujarTramosEscenario } from "@/Infrastructure/Maps/escenarioLayers";
 import { useBaseMap } from "@/Presentation/Hooks/useBaseMap";
 import type { RestriccionesMesa } from "@/Presentation/Hooks/useMesaEscenarios";
-import { AccesibilidadServicios } from "./AccesibilidadServicios";
+import { AccesibilidadServicios, type CapaAccesibilidadMesa } from "./AccesibilidadServicios";
+import { EscenariosGuardados } from "./EscenariosGuardados";
 import { TramosEscenario } from "./TramosEscenario";
 import { formatoEntero, formatoFechaHora, formatoMs, formatoRuta } from "./mesaFormato";
 import { mesa } from "./mesaStyles";
@@ -48,6 +51,15 @@ export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, 
   const [error, setError] = useState("");
   const [idTexto, setIdTexto] = useState("");
   const [nombre, setNombre] = useState("");
+  const [servicio, setServicio] = useState<TipoServicio>("Hospital");
+  const [capaAcc, setCapaAcc] = useState<CapaAccesibilidadMesa>({ hexagonos: null, modo: "minutos", servicios: null });
+  const [escenarioVisto, setEscenarioVisto] = useState<RespuestaAccesibilidad | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const [mensajeGuardado, setMensajeGuardado] = useState("");
+  const [errorGuardar, setErrorGuardar] = useState("");
+  const [versionGuardados, setVersionGuardados] = useState(0);
+
+  const actualizarCapa = useCallback((capa: CapaAccesibilidadMesa) => setCapaAcc(capa), []);
 
   const ruta = useMemo(() => (origen && destino ? motor.ruta(origen, destino, tramos, instante) : null), [motor, origen, destino, tramos, instante]);
   const dibujables = useMemo(() => tramos.flatMap((t) => {
@@ -98,19 +110,19 @@ export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, 
   const { map, error: mapError, styleVersion } = useBaseMap(containerRef, { center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 13, onClick: alTocar });
 
   useEffect(() => {
-    if (map) dibujarTramosEscenario(map, dibujables);
-  }, [map, dibujables, styleVersion]);
-  useEffect(() => {
-    if (map) dibujarSeleccionTramo(map, seleccion === null ? null : motor.geometriaTramo(seleccion));
-  }, [map, motor, seleccion, styleVersion]);
-  useEffect(() => {
     if (!map) return;
+    const hex = escenarioVisto ? escenarioVisto.hexagonos : capaAcc.hexagonos;
+    const modo = escenarioVisto ? "minutos" : capaAcc.modo;
+    dibujarAccesibilidadHexagonos(map, hex, modo);
+    dibujarServiciosEmergencia(map, capaAcc.servicios);
+    dibujarTramosEscenario(map, dibujables);
+    dibujarSeleccionTramo(map, seleccion === null ? null : motor.geometriaTramo(seleccion));
     const puntos = [
       ...(origen ? [{ ...origen, rol: "origen" as const }] : []),
       ...(destino ? [{ ...destino, rol: "destino" as const }] : []),
     ];
     dibujarRuta(map, ruta?.estado === "ok" ? ruta.geometria : null, puntos, COLOR_RUTA);
-  }, [map, ruta, origen, destino, styleVersion]);
+  }, [map, escenarioVisto, capaAcc, dibujables, seleccion, motor, ruta, origen, destino, styleVersion]);
 
   const porId = (tipo: TipoTramo) => {
     setError("");
@@ -124,6 +136,31 @@ export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, 
       return;
     }
     if (alternar(id, tipo)) setIdTexto("");
+  };
+
+  const guardar = async () => {
+    setGuardando(true);
+    setErrorGuardar("");
+    setMensajeGuardado("");
+    try {
+      const resp = await guardarEscenario({
+        nombre: nombre.trim() || null,
+        instante: instante.toISOString(),
+        tramos: tramos.map((t) => ({
+          idTramo: t.idTramo,
+          tipo: t.tipo,
+          factor: t.tipo === "Penalizacion" ? (t.factor ?? 1000) : null,
+          desde: t.desde,
+          hasta: t.hasta,
+        })),
+      });
+      setMensajeGuardado(`Escenario guardado (#${resp.escenario.id} · calculado en ${formatoMs(resp.calculo.ms)}).`);
+      setVersionGuardados((v) => v + 1);
+    } catch (err) {
+      setErrorGuardar(err instanceof Error && err.message ? err.message : "No pudimos guardar el escenario.");
+    } finally {
+      setGuardando(false);
+    }
   };
 
   const exportar = () => {
@@ -216,17 +253,38 @@ export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, 
           onRestablecer={() => { setTramos((actuales) => [...vigentes, ...actuales.filter((t) => t.origen === "manual" && !vigentes.some((v) => v.idTramo === t.idTramo))]); setAviso("Restricciones vigentes restablecidas."); }}
         />
 
-        <AccesibilidadServicios motor={motor} tramos={tramos} instante={instante} fuente={fuenteServicios} />
+        <AccesibilidadServicios
+          motor={motor}
+          tramos={tramos}
+          instante={instante}
+          fuente={fuenteServicios}
+          servicio={servicio}
+          onServicio={(tipo) => { setServicio(tipo); setEscenarioVisto(null); }}
+          onCapa={actualizarCapa}
+        />
 
         <section aria-labelledby="mesa-guardar-titulo" className={`${mesa.panel} grid gap-2`}>
           <h2 id="mesa-guardar-titulo" className="m-0 text-sm font-semibold">Guardar escenario</h2>
           <label className="grid gap-1 text-sm" htmlFor="mesa-nombre">
             Nombre del escenario
-            <input id="mesa-nombre" className={mesa.control} value={nombre} onChange={(e) => setNombre(e.target.value)} />
+            <input id="mesa-nombre" className={mesa.control} value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={120} />
           </label>
-          <p className={`m-0 text-xs ${mesa.muted}`}>Guardar en la API todavía no está disponible (falta POST /api/analisis/escenarios). Mientras tanto exportá el escenario como JSON.</p>
-          <button type="button" className={mesa.primary} onClick={exportar}>Exportar JSON</button>
+          {mensajeGuardado && <p role="status" className="m-0 text-xs font-medium text-[#166534]">{mensajeGuardado}</p>}
+          {errorGuardar && <p role="alert" className={mesa.error}>{errorGuardar}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={mesa.primary} disabled={guardando} onClick={() => void guardar()}>
+              {guardando ? "Guardando…" : "Guardar escenario"}
+            </button>
+            <button type="button" className={mesa.secondary} onClick={exportar}>Exportar JSON</button>
+          </div>
         </section>
+
+        <EscenariosGuardados
+          version={versionGuardados}
+          servicio={servicio}
+          activoId={escenarioVisto?.idEscenario ?? null}
+          onVer={setEscenarioVisto}
+        />
       </div>
     </div>
   );

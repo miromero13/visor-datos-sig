@@ -51,7 +51,7 @@ export interface DatosExportacion {
   ruta: ResultadoRuta | null;
 }
 
-/** Local JSON export (there is no `POST /api/analisis/escenarios` yet). */
+/** Local JSON export of a Mesa scenario (complement to `POST /api/analisis/escenarios`). */
 export function exportarEscenario(datos: DatosExportacion) {
   const { ruta } = datos;
   return {
@@ -69,6 +69,6 @@ export function exportarEscenario(datos: DatosExportacion) {
           ...(ruta.estado === "ok" ? { tramos: ruta.tramos, duracionS: ruta.duracionS, distanciaM: ruta.distanciaM } : {}),
         }
       : null,
-    nota: "Escenario simulado en el navegador con alerta-core. Todavía no se guarda en la API (falta POST /api/analisis/escenarios).",
+    nota: "Escenario simulado en el navegador con alerta-core (Mesa de escenarios).",
   };
 }

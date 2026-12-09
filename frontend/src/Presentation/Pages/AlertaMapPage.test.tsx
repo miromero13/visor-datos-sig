@@ -35,6 +35,32 @@ const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
   if (url === "/api/auth/alerta/refresh") return json(401, {});
   if (url.includes("/osrm/route/v1/driving/")) return json(200, { code: "Ok", routes: [{ geometry: osrmLine, distance: 9860, duration: 855 }] });
   if (url === "/api/rutas" && init?.method === "POST") return json(200, { data: { motor: "osrm", resultado: "Ruta", fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", ruta: null } });
+  if (url.startsWith("/api/public/accesibilidad?")) {
+    return json(200, {
+      data: {
+        escenario: "Actual",
+        idEscenario: null,
+        servicio: "Hospital",
+        instante: "2026-12-09T15:00:00Z",
+        hexagonos: {
+          type: "FeatureCollection",
+          features: [
+            { type: "Feature", id: "898b221a42fffff", geometry: { type: "Polygon", coordinates: [[[-63.18, -17.78], [-63.175, -17.78], [-63.175, -17.785], [-63.18, -17.78]]] }, properties: { idHex: "898b221a42fffff", costoMs: 180_000, minutos: 3, costoMsBase: 120_000, minutosBase: 2, diferenciaMinutos: 1, poblacion: 500 } },
+          ],
+        },
+        resumen: { celdas: 1, celdasSinRuta: 0, serviciosEnRed: 12, serviciosFueraDeRed: 0, idsServiciosFueraDeRed: [] },
+        umbral: { minutos: null, justificacion: null, poblacionSobreUmbral: null, poblacionSinRuta: null, poblacionSinDato: null, nota: "No hay un umbral configurado: el indicador de población queda vacío." },
+        fuentes: {
+          servicios: { fuente: "© colaboradores de OpenStreetMap (ODbL)", fecha: "2026-12-07T21:21:35Z" },
+          red: { fuente: "© colaboradores de OpenStreetMap (ODbL); grafo vial de alerta-build", fecha: "2026-12-07T21:21:35Z", idArchivoGrafo: 1, sha256: "ab" },
+          poblacion: { fuente: "WorldPop Global2 R2025A", fecha: "2026-01-01" },
+          restricciones: { fuente: "Bloqueos y penalizaciones vigentes", cantidad: 1, instante: "2026-12-09T15:00:00Z" },
+        },
+        calculo: { ms: 3.5, enCache: true, calculadoEn: "2026-12-09T15:00:00Z" },
+      },
+      meta: {},
+    });
+  }
   return json(404, {});
 });
 const publicCalls = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/public/incidentes"));
@@ -154,5 +180,15 @@ describe("Alerta Cruceña public map at / (D24, PT-43)", () => {
     const map = await openMap("/feria");
     expect(map.options.style).toBe("https://maps.devhooh.com/styles/dark.json");
     expect(screen.getByRole("button", { name: "Salir del modo feria" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("loads public accessibility without session when enabled, drawing H3 hexagons with D8 source and date", async () => {
+    const map = await openMap();
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar accesibilidad" }));
+    const acc = await screen.findByRole("region", { name: "Accesibilidad a emergencias" });
+    expect(await within(acc).findByText(/1 hexágono H3 · sin ruta: 0/)).toBeInTheDocument();
+    expect(within(acc).getByText(/WorldPop Global2 R2025A/)).toBeInTheDocument();
+    expect(within(acc).getByText(/No hay un umbral configurado/)).toBeInTheDocument();
+    await waitFor(() => expect(map.getSource("analisis-accesibilidad")?.data.features).toHaveLength(1));
   });
 });

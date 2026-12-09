@@ -17,7 +17,12 @@ const bytes = new TextEncoder().encode("grafo vigente");
 let sha = "";
 let grafoStatus = 200;
 let restricciones: { status: number; sha?: string; items: unknown[] } = { status: 200, items: [] };
-const fetchMock = vi.fn(async (input: string) => {
+let serviciosPublicos: unknown[] = [];
+let escenariosGuardados: unknown[] = [];
+let umbralConfig: { minutos: number | null; justificacion: string | null } = { minutos: null, justificacion: null };
+let guardarStatus = 201;
+const hexPoly = (x: number) => ({ type: "Polygon", coordinates: [[[x, -17.78], [x + 0.005, -17.78], [x + 0.005, -17.785], [x, -17.78]]] });
+const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
   const url = String(input);
   if (url === "/api/grafo/vigente") {
     if (grafoStatus !== 200) return json(grafoStatus, { detail: "El ruteo no está disponible: todavía no hay un grafo vial cargado. Volvé a intentar en unos minutos." });
@@ -27,6 +32,86 @@ const fetchMock = vi.fn(async (input: string) => {
   if (url === "/api/restricciones/vigentes") {
     if (restricciones.status !== 200) return json(restricciones.status, { detail: "No se pudieron consultar las restricciones vigentes. Volvé a intentar en unos minutos." });
     return json(200, { data: { idArchivoGrafo: 7, idInstantanea: 3, sha256: restricciones.sha ?? sha, desde: "2026-12-09T15:00:00Z", generadoEn: "2026-12-09T15:00:00Z", restricciones: restricciones.items } });
+  }
+  if (url === "/api/public/servicios") {
+    return json(200, {
+      data: {
+        items: serviciosPublicos,
+        fuente: serviciosPublicos.length ? "© colaboradores de OpenStreetMap (ODbL)" : null,
+        fecha: serviciosPublicos.length ? "2026-12-07T21:21:35Z" : null,
+        nota: serviciosPublicos.length ? null : MOTIVO_SIN_SERVICIOS,
+      },
+      meta: {},
+    });
+  }
+  if (url.startsWith("/api/analisis/accesibilidad?")) {
+    const params = new URLSearchParams(url.split("?")[1]);
+    const esc = params.get("escenario") ?? "Base";
+    const srv = params.get("servicio") ?? "Hospital";
+    return json(200, {
+      data: {
+        escenario: esc === "Base" ? "Base" : "Simulado",
+        idEscenario: /^\d+$/.test(esc) ? Number(esc) : null,
+        nombre: /^\d+$/.test(esc) ? "Guardado de prueba" : null,
+        servicio: srv,
+        instante: "2026-12-09T15:00:00Z",
+        hexagonos: {
+          type: "FeatureCollection",
+          features: [
+            { type: "Feature", id: "898b221a42fffff", geometry: hexPoly(-63.18), properties: { idHex: "898b221a42fffff", costoMs: 60_000, minutos: 1, costoMsBase: 60_000, minutosBase: 1, diferenciaMinutos: 0, poblacion: 500 } },
+            { type: "Feature", id: "898b221a43fffff", geometry: hexPoly(-63.17), properties: { idHex: "898b221a43fffff", costoMs: 120_000, minutos: 2, costoMsBase: 120_000, minutosBase: 2, diferenciaMinutos: 0, poblacion: 300 } },
+          ],
+        },
+        resumen: { celdas: 2, celdasSinRuta: 0, serviciosEnRed: 1, serviciosFueraDeRed: 0, idsServiciosFueraDeRed: [] },
+        umbral: {
+          minutos: umbralConfig.minutos,
+          justificacion: umbralConfig.justificacion,
+          poblacionSobreUmbral: umbralConfig.minutos !== null ? 0 : null,
+          poblacionSinRuta: umbralConfig.minutos !== null ? 0 : null,
+          poblacionSinDato: umbralConfig.minutos !== null ? 0 : null,
+          nota: umbralConfig.minutos !== null
+            ? `Población de los hexágonos a más de ${umbralConfig.minutos} minutos del servicio más cercano, en toda el área.`
+            : "No hay un umbral configurado (Analisis__UmbralMinutos con su Analisis__UmbralJustificacion): el indicador de población queda vacío; no se usa un valor inventado.",
+        },
+        fuentes: {
+          servicios: { fuente: "© colaboradores de OpenStreetMap (ODbL)", fecha: "2026-12-07T21:21:35Z" },
+          red: { fuente: "© colaboradores de OpenStreetMap (ODbL); grafo vial de alerta-build", fecha: "2026-12-07T21:21:35Z", idArchivoGrafo: 7, sha256: sha },
+          poblacion: { fuente: "WorldPop Global2 R2025A", fecha: "2026-01-01" },
+          restricciones: { fuente: "Sin restricciones: escenario base de la red.", cantidad: 0, instante: null },
+        },
+        calculo: { ms: 3.1, enCache: true, calculadoEn: "2026-12-09T15:00:00Z" },
+      },
+      meta: {},
+    });
+  }
+  if (url === "/api/analisis/escenarios" && (!init?.method || init.method === "GET")) {
+    return json(200, { data: { items: escenariosGuardados }, meta: {} });
+  }
+  if (url === "/api/analisis/escenarios" && init?.method === "POST") {
+    if (guardarStatus !== 201) return json(guardarStatus, { detail: "No se pudo guardar el escenario." });
+    const body = JSON.parse(String(init.body));
+    const nuevo = {
+      id: 42,
+      tipo: "Simulado",
+      nombre: body.nombre,
+      fecha: "2026-12-09T15:05:00Z",
+      instante: body.instante,
+      cantidadTramos: body.tramos.length,
+      grafo: { idArchivoGrafo: 7, idInstantanea: 3, sha256: sha },
+      calculoMs: 6,
+    };
+    escenariosGuardados = [nuevo, ...escenariosGuardados];
+    return json(201, {
+      data: {
+        escenario: { ...nuevo, sumaServicios: "cd", maxAjusteM: 250, tramos: body.tramos },
+        resultados: {
+          Hospital: { hexagonos: { type: "FeatureCollection", features: [] }, resumen: { celdas: 2, celdasSinRuta: 1, serviciosEnRed: 1, serviciosFueraDeRed: 0, idsServiciosFueraDeRed: [] } },
+          Bomberos: { hexagonos: { type: "FeatureCollection", features: [] }, resumen: { celdas: 2, celdasSinRuta: 0, serviciosEnRed: 0, serviciosFueraDeRed: 0, idsServiciosFueraDeRed: [] } },
+        },
+        calculo: { ms: 5.8, enCache: false, calculadoEn: "2026-12-09T15:05:00Z" },
+      },
+      meta: {},
+    });
   }
   return json(404, {});
 });
@@ -72,6 +157,10 @@ beforeEach(async () => {
   sha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
   grafoStatus = 200;
   restricciones = { status: 200, items: [bloqueo11] };
+  serviciosPublicos = [];
+  escenariosGuardados = [];
+  umbralConfig = { minutos: null, justificacion: null };
+  guardarStatus = 201;
   fetchMock.mockClear();
   resetEngine();
   resetCore();
@@ -207,16 +296,26 @@ describe("Mesa de escenarios", () => {
     expect(core.accessCalls).toHaveLength(0);
   });
 
-  it("computes accessibility live from a service source when one exists", async () => {
-    const servicios: FuenteServicios = { listar: async () => ({ disponible: true, servicios: [{ id: "h1", nombre: "Hospital de prueba", tipo: "Hospital", lat: -17.78, lon: -63.18, fuente: "fuente de prueba", fecha: "2026-12-01" }] }) };
-    await abrir(servicios);
+  it("computes accessibility live from GET /api/public/servicios, draws H3 hexagons and recomputes with zero API calls (V40)", async () => {
+    serviciosPublicos = [{ id: "1", tipo: "Hospital", nombre: "Hospital Japonés", lat: -17.78, lon: -63.18, fuente: "© colaboradores de OpenStreetMap (ODbL)", fecha: "2026-12-07T21:21:35Z", osm: "way1" }];
+    umbralConfig = { minutos: 1, justificacion: "Referencia técnica verificada" };
+    const map = await abrir();
     const acc = screen.getByRole("region", { name: "Accesibilidad a servicios de emergencia" });
-    expect(await within(acc).findByText("2 hexágonos H3 alcanzados · sin ruta: base 0, escenario 1")).toBeInTheDocument();
-    expect(within(acc).getByText(/1 servicio · fuente de prueba \(2026-12-01\)/)).toBeInTheDocument();
-    expect(core.accessCalls.map((c) => c.restrictions.items.length)).toEqual([0, 1]);
+    expect(await within(acc).findByText(/2 hexágonos H3 · sin ruta: base 0, escenario 1/)).toBeInTheDocument();
+    expect(within(acc).getByText(/Recalculada en tu navegador en \d+(,\d+)? ms/)).toBeInTheDocument();
+    expect(within(acc).getByText(/Población a más de 1 min: 0 · sin ruta: 300/)).toBeInTheDocument();
+    expect(within(acc).getByText(/WorldPop Global2 R2025A/)).toBeInTheDocument();
+    await waitFor(() => expect(fuente(map, "analisis-accesibilidad")?.features).toHaveLength(2));
+
+    // Toggling a segment recomputes accessibility in-browser with ZERO API calls (V40).
+    const llamadas = fetchMock.mock.calls.length;
+    await herramienta("Cortar tramo");
+    await tocar(map, tramo13);
+    expect(fetchMock.mock.calls.length).toBe(llamadas);
+    expect(core.accessCalls.length).toBeGreaterThanOrEqual(3);
   });
 
-  it("reports that saving in the API does not exist and exports the scenario as JSON", async () => {
+  it("saves a confirmed scenario via POST /api/analisis/escenarios, lists saved ones, and keeps JSON export", async () => {
     const createObjectURL = vi.fn((_blob: Blob) => "blob:escenario");
     const originales = { createObjectURL: URL.createObjectURL, revokeObjectURL: URL.revokeObjectURL };
     Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
@@ -224,17 +323,22 @@ describe("Mesa de escenarios", () => {
     const map = await abrir();
     await herramienta("Cortar tramo");
     await tocar(map, tramo13);
-    expect(screen.getByText(/Guardar en la API todavía no está disponible \(falta POST \/api\/analisis\/escenarios\)/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Nombre del escenario"), { target: { value: "Prueba canal" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar escenario" }));
+
+    expect(await screen.findByText(/Escenario guardado \(#42/)).toBeInTheDocument();
+    const guardados = screen.getByRole("region", { name: "Escenarios guardados" });
+    expect(await within(guardados).findByText("Prueba canal")).toBeInTheDocument();
+
+    // JSON export still works as a secondary action.
     fireEvent.click(screen.getByRole("button", { name: "Exportar JSON" }));
     expect(click).toHaveBeenCalledTimes(1);
-    // jsdom's Blob has no text(): read it with FileReader.
     const texto = await new Promise<string>((resolve) => { const lector = new FileReader(); lector.onload = () => resolve(String(lector.result)); lector.readAsText(createObjectURL.mock.calls[0][0]); });
     const doc = JSON.parse(texto);
     expect(doc).toMatchObject({ formato: "alerta-crucena/escenario", version: 1, nombre: "Prueba canal", grafo: { idArchivoGrafo: 7, sha256: sha } });
     expect(doc.tramos.map((t: { idTramo: number; origen: string }) => [t.idTramo, t.origen])).toEqual([[11, "vigente"], [13, "manual"]]);
     click.mockRestore();
-    await new Promise((resolve) => setTimeout(resolve, 0)); // saveFile revokes the URL on the next tick
+    await new Promise((resolve) => setTimeout(resolve, 0));
     Object.assign(URL, originales);
   });
 });

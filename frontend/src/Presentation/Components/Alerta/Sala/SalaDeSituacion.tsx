@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Map as GLMap } from "maplibre-gl";
 import type { CuentaAlerta } from "@/Application/Services/alertaAuth";
@@ -23,6 +23,8 @@ import { RemapearForm } from "./RemapearForm";
 import { RestriccionesResumen } from "./RestriccionesResumen";
 import { sala } from "./salaStyles";
 
+const AnalisisPanel = lazy(() => import("./AnalisisPanel"));
+
 const textoConexion = { conectando: "Conectando…", "en-vivo": "En vivo", reconectando: "Reconectando…", desconectado: "Sin conexión en vivo" };
 const colorConexion = { conectando: "#f5b04a", "en-vivo": "#62d69e", reconectando: "#f5b04a", desconectado: "#ff6b6b" };
 
@@ -37,7 +39,7 @@ interface Remapeo { restriccion: RestriccionSinRemapear; tramos: number[] }
 export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuenta: CuentaAlerta; children?: ReactNode; dependenciasMotor?: DependenciasMotorSala }) {
   const revisa = cuenta.roles.some((rol) => ROLES_REVISORES.includes(rol));
   const s = useSala({ ordenes: revisa });
-  const [vista, setVista] = useState<"bandeja" | "ordenes">("bandeja");
+  const [vista, setVista] = useState<"bandeja" | "ordenes" | "analisis">("bandeja");
   const [ordenSeleccionada, setOrdenSeleccionada] = useState<string | null>(null);
   const [puntosEjecucion, setPuntosEjecucion] = useState<PuntoEjecucion[] | null>(null);
   const [catalogo, setCatalogo] = useState<CatalogoIncidentes | null>(null);
@@ -165,15 +167,20 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
       <div className="grid min-h-0 grid-cols-1 lg:grid-cols-[340px_1fr_400px]">
         <section aria-label="Bandeja" className="grid content-start gap-3 overflow-y-auto border-r border-white/10 p-3 lg:h-[calc(100dvh-65px)]">
           {revisa && (
-            <div role="tablist" aria-label="Vistas de la Sala" className="flex gap-2">
+            <div role="tablist" aria-label="Vistas de la Sala" className="flex flex-wrap gap-2">
               <button type="button" role="tab" aria-selected={vista === "bandeja"} className={pestana(vista === "bandeja")} onClick={() => setVista("bandeja")}>Bandeja</button>
               <button type="button" role="tab" aria-selected={vista === "ordenes"} className={pestana(vista === "ordenes")} onClick={() => setVista("ordenes")}>
                 {observadas > 0 ? `Órdenes · ${observadas === 1 ? "1 observada" : `${observadas} observadas`}` : "Órdenes"}
               </button>
+              <button type="button" role="tab" aria-selected={vista === "analisis"} className={pestana(vista === "analisis")} onClick={() => setVista("analisis")}>Análisis</button>
             </div>
           )}
           {vista === "ordenes" && revisa ? (
             <OrdenesPanel version={s.version} seleccionada={ordenSeleccionada} onSeleccionar={abrirOrden} />
+          ) : vista === "analisis" && revisa ? (
+            <Suspense fallback={<p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando análisis…</p>}>
+              <AnalisisPanel map={map} styleVersion={styleVersion} catalogo={catalogo} />
+            </Suspense>
           ) : (<>
           <BandejaFiltros filtro={s.filtro} catalogo={catalogo} onCambiar={s.setFiltro} />
           {s.error && <p role="alert" className={sala.error}>{s.error}</p>}

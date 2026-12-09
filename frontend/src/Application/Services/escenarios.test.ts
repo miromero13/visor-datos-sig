@@ -64,7 +64,7 @@ describe("exportarEscenario", () => {
       grafo: { idArchivoGrafo: 7, sha256: "ab", fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00" },
       tramos: [{ idTramo: 11, tipo: "Bloqueo", factor: null, origen: "vigente", desde: "2026-12-09T10:00:00Z", hasta: null }],
       ruta: { origen: { lat: -17.7834, lon: -63.1821 }, destino: { lat: -17.79, lon: -63.17 }, estado: "ok", tramos: [12], duracionS: 150, distanciaM: 2600 },
-      nota: "Escenario simulado en el navegador con alerta-core. Todavía no se guarda en la API (falta POST /api/analisis/escenarios).",
+      nota: "Escenario simulado en el navegador con alerta-core (Mesa de escenarios).",
     });
   });
 

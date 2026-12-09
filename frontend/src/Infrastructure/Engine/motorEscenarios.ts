@@ -17,7 +17,15 @@ export const RESOLUCION_ACCESIBILIDAD = 9;
 
 export interface InfoGrafo { nodos: number; aristas: number; fechaOsm: string | null; versionMotor: string }
 export interface Ajuste { idTramo: number; punto: Punto; distanciaM: number }
-export interface ResultadoAccesibilidad { celdas: number; sinRuta: number; ms: number }
+export interface CeldaAccesibilidad { idHex: string; costoMs: number | null; minutos: number | null }
+export interface ResultadoAccesibilidad {
+  celdas: number;
+  sinRuta: number;
+  ms: number;
+  serviciosEnRed: number;
+  serviciosFueraDeRed: number;
+  detalle: CeldaAccesibilidad[];
+}
 export interface MotorEscenarios {
   info: InfoGrafo;
   ajustar(punto: Punto): Ajuste | null;
@@ -27,10 +35,14 @@ export interface MotorEscenarios {
   liberar(): void;
 }
 
-const e7 = (p: Punto): AlertaCore.Coord => ({ lat_e7: Math.round(p.lat * 1e7), lon_e7: Math.round(p.lon * 1e7) });
+/** Matches C# `Math.Round(grados * 1e7, MidpointRounding.AwayFromZero)` used by `AccesibilidadService` (V40). */
+const e7Num = (grados: number) => Math.sign(grados) * Math.round(Math.abs(grados) * 1e7);
+const e7 = (p: Punto): AlertaCore.Coord => ({ lat_e7: e7Num(p.lat), lon_e7: e7Num(p.lon) });
 const grados = (c: AlertaCore.Coord): [number, number] => [c.lon_e7 / 1e7, c.lat_e7 / 1e7];
 const segundos = (iso: string | null, otro: number) => (iso ? Math.floor(Date.parse(iso) / 1000) : otro);
 const cm = (valor: number | null) => (valor === null ? null : valor / 100);
+/** Matches `ResultadoCelda.Minutos` in `AnalisisModels.cs` (`(ms + 59_999) / 60_000`). */
+export const costoMsAMinutos = (costoMs: number | null): number | null => (costoMs === null ? null : Math.floor((costoMs + 59_999) / 60_000));
 
 /** Scenario segments as engine restrictions: vigente ones keep their window, manual ones are always on. */
 function restricciones(tramos: TramoEscenario[]): AlertaCore.Restriction[] {
@@ -83,8 +95,36 @@ export function crearMotor(mod: AlertaCoreModule, bytes: Uint8Array, reloj: () =
       return { estado: r.status, distanciaM: cm(r.nearest_cm), ms, desconocidos };
     },
     accesibilidad(servicios, tramos, instante) {
-      const { valor: celdas, ms } = conRestricciones(tramos, instante, (rs) => graph.accessibility([], servicios.map(e7), MAX_AJUSTE_RUTA_CM, RESOLUCION_ACCESIBILIDAD, rs));
-      return { celdas: celdas.length, sinRuta: celdas.filter((c) => c.min_cost_ms === null).length, ms };
+      // Pre-snap services with MAX_AJUSTE_RUTA_CM (250 m), skipping out-of-network ones exactly like AccesibilidadService.Calcular (V40).
+      const enRed: AlertaCore.Coord[] = [];
+      let serviciosFueraDeRed = 0;
+      for (const s of servicios) {
+        const punto = e7(s);
+        let ok = false;
+        try {
+          ok = graph.snap(punto, MAX_AJUSTE_RUTA_CM).status === "ok";
+        } catch {
+          ok = false;
+        }
+        if (ok) enRed.push(punto);
+        else serviciosFueraDeRed += 1;
+      }
+      const { valor: celdas, ms } = conRestricciones(tramos, instante, (rs) =>
+        graph.accessibility([], enRed, MAX_AJUSTE_RUTA_CM, RESOLUCION_ACCESIBILIDAD, rs),
+      );
+      const detalle: CeldaAccesibilidad[] = celdas.map((c) => ({
+        idHex: c.cell,
+        costoMs: c.min_cost_ms,
+        minutos: costoMsAMinutos(c.min_cost_ms),
+      }));
+      return {
+        celdas: detalle.length,
+        sinRuta: detalle.filter((c) => c.costoMs === null).length,
+        ms,
+        serviciosEnRed: enRed.length,
+        serviciosFueraDeRed,
+        detalle,
+      };
     },
     liberar() {
       graph.free();

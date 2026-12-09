@@ -17,7 +17,7 @@ if (!preparado.ok) console.warn(`[motorEscenarios.wasm] SKIPPED: ${preparado.mot
 const fixtures = join(ENGINE_DIR, "fixtures", "equivalence");
 const doc = (name) => JSON.parse(readFileSync(join(fixtures, `${name}.json`), "utf8"));
 const punto = (c) => ({ lat: c.lat_e7 / 1e7, lon: c.lon_e7 / 1e7 });
-const iso = (unix) => new Date(unix * 1000).toISOString();
+const iso = (unix) => (unix >= 8_640_000_000_000 ? null : new Date(unix * 1000).toISOString());
 const tramos = (restrictions) =>
   restrictions.map((r) => ({ idTramo: r.segment_id, tipo: r.kind, factor: r.factor_permille ?? null, origen: "vigente", desde: iso(r.desde), hasta: iso(r.hasta) }));
 
@@ -84,5 +84,31 @@ describe.skipIf(!preparado.ok)("motorEscenarios over the real alerta-wasm packag
 
   it("reports the graph metadata", () => {
     expect(motor("grilla").info).toMatchObject({ versionMotor: "test" });
+  });
+
+  it("V40: browser WASM accessibility equals the shared API/engine fixture for accesibilidad-simulado", () => {
+    const q = doc("grilla").queries.find((x) => x.id === "accesibilidad-simulado");
+    expect(q.max_snap_cm).toBe(MAX_AJUSTE_RUTA_CM);
+    const servicios = q.origin_points.map(punto);
+    const r = motor("grilla").accesibilidad(servicios, tramos(q.restrictions), new Date(q.t * 1000));
+    expect(r.serviciosEnRed).toBe(servicios.length);
+    expect(r.serviciosFueraDeRed).toBe(0);
+    expect(r.ms).toBeGreaterThanOrEqual(0);
+    expect(r.detalle).toEqual(
+      q.expected.map((c) => ({
+        idHex: c.cell,
+        costoMs: c.min_cost_ms,
+        minutos: c.min_cost_ms === null ? null : Math.floor((c.min_cost_ms + 59_999) / 60_000),
+      })),
+    );
+  });
+
+  it("V40: skips out-of-network service points like AccesibilidadService without throwing", () => {
+    const q = doc("grilla").queries.find((x) => x.id === "accesibilidad-simulado");
+    const servicios = [...q.origin_points.map(punto), { lat: -16.0, lon: -63.0 }];
+    const r = motor("grilla").accesibilidad(servicios, tramos(q.restrictions), new Date(q.t * 1000));
+    expect(r.serviciosEnRed).toBe(q.origin_points.length);
+    expect(r.serviciosFueraDeRed).toBe(1);
+    expect(r.detalle.map((c) => ({ cell: c.idHex, min_cost_ms: c.costoMs }))).toEqual(q.expected);
   });
 });

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { CuentaAlerta } from "@/Application/Services/alertaAuth";
-import { fuenteServiciosSinEndpoint, type FuenteServicios } from "@/Application/Services/serviciosEmergencia";
+import { fuenteServiciosApi, type FuenteServicios } from "@/Application/Services/serviciosEmergencia";
 import { cargarAlertaCore } from "@/Infrastructure/Engine/alertaCore";
 import { crearCacheGrafo } from "@/Infrastructure/Storage/grafoCache";
 import { useMesaEscenarios, type DependenciasMesa, type PasoMesa } from "@/Presentation/Hooks/useMesaEscenarios";
@@ -27,7 +27,7 @@ interface Props {
  * `/panel/escenarios` (PT-64, design 02), team roles only (guarded by `PanelPage`). Lazily loaded: this chunk and the
  * alerta-core WebAssembly package never reach the public map's bundle.
  */
-export default function MesaDeEscenarios({ cuenta, children, dependencias, fuenteServicios = fuenteServiciosSinEndpoint }: Props) {
+export default function MesaDeEscenarios({ cuenta, children, dependencias, fuenteServicios = fuenteServiciosApi }: Props) {
   const [deps] = useState<DependenciasMesa>(() => dependencias ?? { cargarMotor: cargarAlertaCore, cache: crearCacheGrafo() });
   const carga = useMesaEscenarios(deps);
   const sinCalles = carga.estado === "listo" && carga.motor.info.aristas === 0;
