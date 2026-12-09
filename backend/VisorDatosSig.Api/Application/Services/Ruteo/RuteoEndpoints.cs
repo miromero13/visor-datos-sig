@@ -34,7 +34,7 @@ public static class RuteoEndpoints
     {
         services.TryAddSingleton(RuteoOptions.From(configuration));
         services.TryAddSingleton(TimeProvider.System);
-        services.TryAddSingleton<IH3Indexer, SinH3Indexer>();
+        services.TryAddSingleton<IH3Indexer, NativeH3Indexer>();
         // SQL Server storage (scripts 11 and 12). Tests register in-memory implementations before calling this method.
         services.TryAddSingleton<IArchivoGrafoVigenteSource, SqlArchivoGrafoVigenteSource>();
         services.TryAddSingleton<IRestriccionRepository, SqlRestriccionRepository>();

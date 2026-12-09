@@ -294,10 +294,29 @@ public sealed class RuteoEndpointTests
     }
 
     [Fact]
-    public async Task The_default_indexer_leaves_the_cell_empty()
+    public void The_native_indexer_returns_the_same_H3_cell_as_alerta_core()
     {
-        Assert.Null(new SinH3Indexer().Cell(-17.78, -63.18, 7));
-        await Task.CompletedTask;
+        // Plaza 24 de Septiembre; reference values shared with engine/alerta-ffi and AlertaCore.Tests.
+        var h3 = new NativeH3Indexer();
+        Assert.Equal(0x878b221a4ffffffUL, h3.Cell(-17.7834, -63.1821, 7));
+        Assert.Equal(0x898b221a42fffffUL, h3.Cell(-17.7834, -63.1821, 9));
+    }
+
+    [Fact]
+    public void The_native_indexer_returns_no_cell_for_invalid_input()
+    {
+        var h3 = new NativeH3Indexer();
+        Assert.Null(h3.Cell(-117.0, -63.18, 7));
+        Assert.Null(h3.Cell(double.NaN, -63.18, 7));
+        Assert.Null(h3.Cell(-17.78, -63.18, 16));
+    }
+
+    [Fact]
+    public void The_API_registers_the_native_indexer_by_default()
+    {
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        services.AddAlertaRuteo(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        Assert.Equal(typeof(NativeH3Indexer), services.Single(d => d.ServiceType == typeof(IH3Indexer)).ImplementationType);
     }
 
     // ---- Sin grafo ----

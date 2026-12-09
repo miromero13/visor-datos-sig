@@ -118,10 +118,10 @@ válida: mandá una polilínea codificada o un LineString GeoJSON.»
 
 ### Celda H3 del origen
 
-`CeldaH3Origen` sale de `IH3Indexer.Cell(lat, lon, 7)`. Hasta que `alerta-ffi`
-exponga la función H3 de `h3o`, la implementación por defecto (`SinH3Indexer`)
-devuelve null y la columna queda NULL; las pruebas verifican que la columna recibe lo
-que devuelve el indexador.
+`CeldaH3Origen` sale de `IH3Indexer.Cell(lat, lon, 7)`. La implementación registrada es
+`NativeH3Indexer`, que llama a `alerta_h3_cell` de `alerta-ffi` (h3o, el mismo H3 del motor), así que la
+API, el navegador y Android calculan la misma celda. Coordenadas o resolución inválidas dan `null` y la
+columna queda NULL, sin hacer fallar la ruta.
 
 ## Configuración en producción (solo nombres)
 

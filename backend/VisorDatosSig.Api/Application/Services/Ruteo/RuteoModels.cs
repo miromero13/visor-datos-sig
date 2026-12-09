@@ -107,16 +107,29 @@ public interface IRutasSolicitadasRepository
     Task RegistrarAsync(RutaSolicitada ruta, CancellationToken cancellationToken);
 }
 
-/// <summary>H3 index of a WGS84 point. The native implementation (alerta-core/h3o) is wired after T11.</summary>
+/// <summary>H3 index of a WGS84 point.</summary>
 public interface IH3Indexer
 {
     ulong? Cell(double lat, double lon, byte resolution);
 }
 
-/// <summary>Default until the native H3 function exists in alerta-ffi: no cell (<c>CeldaH3Origen</c> stays NULL).</summary>
-public sealed class SinH3Indexer : IH3Indexer
+/// <summary>
+/// H3 cell from alerta-core (<c>alerta_h3_cell</c>, h3o), the same H3 the engine uses for accessibility, so the API,
+/// the browser and Android agree on every cell. Invalid coordinates or resolution give no cell instead of failing the request.
+/// </summary>
+public sealed class NativeH3Indexer : IH3Indexer
 {
-    public ulong? Cell(double lat, double lon, byte resolution) => null;
+    public ulong? Cell(double lat, double lon, byte resolution)
+    {
+        try
+        {
+            return AlertaCore.AlertaH3.Cell(lat, lon, resolution);
+        }
+        catch (AlertaCore.AlertaException)
+        {
+            return null;
+        }
+    }
 }
 
 public static class CanalesRuta
