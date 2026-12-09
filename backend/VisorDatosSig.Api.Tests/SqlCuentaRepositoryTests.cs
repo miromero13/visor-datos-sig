@@ -83,7 +83,7 @@ public sealed class SqlCuentaRepositoryTests : IAsyncLifetime
         await using var command = connection.CreateCommand();
         command.CommandText = """
             DECLARE @lugar UNIQUEIDENTIFIER = NEWID();
-            INSERT dbo.LugaresGuardados (IdLugar, IdCuenta, Nombre, Geom, CeldaH3) VALUES (@lugar, @id, N'Casa', geography::Point(-17.78, -63.18, 4326), 613196570331971583);
+            INSERT dbo.LugaresGuardados (IdLugar, IdCuenta, Nombre, Geom, CeldaH3) VALUES (@lugar, @id, N'Casa', geometry::Point(-63.18, -17.78, 4326), 613196570331971583);
             INSERT dbo.SuscripcionesZona (IdSuscripcion, IdCuenta, CeldaH3, IdLugar, Tipo) VALUES (NEWID(), @id, 613196570331971583, @lugar, 'Lluvia');
             INSERT dbo.DispositivosPush (IdDispositivo, IdCuenta, TokenFcm) VALUES (NEWID(), @id, CONVERT(NVARCHAR(36), NEWID()));
             INSERT dbo.NotificacionesEnviadas (Tipo, IdCuenta, Resultado) VALUES ('Lluvia', @id, 'Enviada');
@@ -131,6 +131,121 @@ public sealed class SqlCuentaRepositoryTests : IAsyncLifetime
         var page = await repository.ListAsync("luis", 1, 10, default);
         Assert.Equal(1, page.Total);
         Assert.Equal(luis.Id, Assert.Single(page.Items).Id);
+    }
+
+    private async Task<string> Scalar(string sql)
+    {
+        await using var connection = new SqlConnection(configuration.GetConnectionString("MigrationDb"));
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return Convert.ToString(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture)!;
+    }
+
+    [SqlServerContainerFact]
+    public async Task Every_role_change_writes_the_history_including_the_configuration_bootstrap_and_deletion()
+    {
+        var repository = new SqlCuentaRepository(configuration);
+        var now = DateTimeOffset.UtcNow;
+        var admin = await repository.UpsertGoogleAsync(new GoogleIdentity("sub-h-admin", "h-admin@example.com", true, "Admin"), now, default);
+        var carla = await repository.UpsertGoogleAsync(new GoogleIdentity("sub-h-carla", "h-carla@example.com", true, "Carla"), now, default);
+
+        var bootstrapped = await repository.AsignarRolPorConfiguracionAsync(admin.Id, RolesAlerta.Administrador, now, default);
+        Assert.Equal([RolesAlerta.Ciudadano, RolesAlerta.Administrador], bootstrapped!.Roles);
+        await repository.AsignarRolPorConfiguracionAsync(admin.Id, RolesAlerta.Administrador, now, default); // no second row
+        await repository.SetRolesAsync(carla.Id, [RolesAlerta.Ciudadano, RolesAlerta.Validador], admin.Id, now, default);
+        await repository.SetRolesAsync(carla.Id, [RolesAlerta.Validador, RolesAlerta.Cuadrilla], admin.Id, now, default);
+        await repository.MarcarEliminadaAsync(carla.Id, now, default);
+
+        var adminText = admin.Id.ToString();
+        Assert.Equal(
+            [("Ciudadano", "Asignado", "sistema"), ("Administrador", "Asignado", "configuracion")],
+            (await repository.HistorialRolesAsync(admin.Id, default))!.Select(h => (h.Rol, h.Accion, h.AsignadoPor)).ToArray());
+        Assert.Equal(
+            [("Ciudadano", "Asignado", "sistema"), ("Validador", "Asignado", adminText), ("Ciudadano", "Retirado", adminText), ("Cuadrilla", "Asignado", adminText),
+             ("Validador", "Retirado", "sistema"), ("Cuadrilla", "Retirado", "sistema")],
+            (await repository.HistorialRolesAsync(carla.Id, default))!.Select(h => (h.Rol, h.Accion, h.AsignadoPor)).ToArray());
+        Assert.Null(await repository.HistorialRolesAsync(Guid.NewGuid(), default));
+    }
+
+    [SqlServerContainerFact]
+    public async Task An_administrator_creates_a_local_team_account_once_per_local_user()
+    {
+        var repository = new SqlCuentaRepository(configuration);
+        var now = DateTimeOffset.UtcNow;
+        var admin = await repository.UpsertGoogleAsync(new GoogleIdentity("sub-l-admin", "l-admin@example.com", true, "Admin"), now, default);
+
+        var (resultado, cuenta) = await repository.CrearCuentaLocalAsync(new AuthUser(2, "ana", "Ana", []), [RolesAlerta.Cuadrilla], admin.Id, now, default);
+        var (again, none) = await repository.CrearCuentaLocalAsync(new AuthUser(2, "ana", "Ana", []), [RolesAlerta.Validador], admin.Id, now, default);
+
+        Assert.Equal(VinculoLocalResultado.Vinculada, resultado);
+        Assert.Null(cuenta!.GoogleSub);
+        Assert.Null(cuenta.Email);
+        Assert.Equal("Ana", cuenta.Nombre);
+        Assert.Equal(2, cuenta.IdUsuarioLocal);
+        Assert.Equal([RolesAlerta.Cuadrilla], cuenta.Roles);
+        Assert.Equal(VinculoLocalResultado.LocalVinculadaAOtraCuenta, again);
+        Assert.Null(none);
+        Assert.Equal(cuenta.Id, (await repository.FindByUsuarioLocalAsync(2, default))!.Id);
+    }
+
+    [SqlServerContainerFact]
+    public async Task The_last_active_administrator_keeps_the_role_and_the_account()
+    {
+        var repository = new SqlCuentaRepository(configuration);
+        var now = DateTimeOffset.UtcNow;
+        var ilse = await repository.UpsertGoogleAsync(new GoogleIdentity("sub-u-ilse", "u-ilse@example.com", true, "Ilse"), now, default);
+        var bruno = await repository.UpsertGoogleAsync(new GoogleIdentity("sub-u-bruno", "u-bruno@example.com", true, "Bruno"), now, default);
+        await repository.AsignarRolPorConfiguracionAsync(ilse.Id, RolesAlerta.Administrador, now, default);
+
+        Assert.True(await repository.EsUltimoAdministradorActivoAsync(ilse.Id, default));
+        await Assert.ThrowsAsync<UltimoAdministradorException>(() => repository.SetRolesAsync(ilse.Id, [RolesAlerta.Ciudadano], bruno.Id, now, default));
+        await Assert.ThrowsAsync<UltimoAdministradorException>(() => repository.MarcarEliminadaAsync(ilse.Id, now, default));
+        Assert.Equal([RolesAlerta.Ciudadano, RolesAlerta.Administrador], (await repository.FindAsync(ilse.Id, default))!.Roles);
+        Assert.Equal(EstadosCuenta.Activa, (await repository.FindAsync(ilse.Id, default))!.Estado);
+        Assert.Equal(2, (await repository.HistorialRolesAsync(ilse.Id, default))!.Count);
+
+        await repository.SetRolesAsync(bruno.Id, [RolesAlerta.Administrador], ilse.Id, now, default);
+        Assert.False(await repository.EsUltimoAdministradorActivoAsync(ilse.Id, default));
+        Assert.Equal([RolesAlerta.Ciudadano], (await repository.SetRolesAsync(ilse.Id, [RolesAlerta.Ciudadano], bruno.Id, now, default))!.Roles);
+        Assert.True(await repository.EsUltimoAdministradorActivoAsync(bruno.Id, default));
+    }
+
+    [SqlServerContainerFact]
+    public async Task A_geography_column_from_the_first_script_version_is_converted_to_geometry_keeping_the_points()
+    {
+        var repository = new SqlCuentaRepository(configuration);
+        var cuenta = await repository.UpsertGoogleAsync(new GoogleIdentity("sub-geo", "geo@example.com", true, "Geo"), DateTimeOffset.UtcNow, default);
+        Assert.Equal("geometry", await Scalar("SELECT t.name FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id WHERE c.object_id = OBJECT_ID(N'dbo.LugaresGuardados') AND c.name = N'Geom'"));
+
+        // Recreate the table as the first version of the script did (geography), with one saved place.
+        await Execute(configuration.GetConnectionString("MigrationDb")!, $"""
+            ALTER TABLE dbo.SuscripcionesZona DROP CONSTRAINT FK_SuscripcionesZona_Lugares;
+            DROP TABLE dbo.LugaresGuardados;
+            CREATE TABLE dbo.LugaresGuardados (
+                IdLugar UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_LugaresGuardados PRIMARY KEY,
+                IdCuenta UNIQUEIDENTIFIER NOT NULL,
+                Nombre NVARCHAR(100) NOT NULL,
+                Geom geography NOT NULL,
+                CeldaH3 BIGINT NOT NULL,
+                RecibirAvisos BIT NOT NULL CONSTRAINT DF_LugaresGuardados_RecibirAvisos DEFAULT (1),
+                FechaAlta DATETIME2 NOT NULL CONSTRAINT DF_LugaresGuardados_FechaAlta DEFAULT (SYSUTCDATETIME()),
+                CONSTRAINT FK_LugaresGuardados_Cuentas FOREIGN KEY (IdCuenta) REFERENCES dbo.Cuentas(IdCuenta));
+            INSERT dbo.LugaresGuardados (IdLugar, IdCuenta, Nombre, Geom, CeldaH3) VALUES (NEWID(), '{cuenta.Id}', N'Casa', geography::Point(-17.78, -63.18, 4326), 613196570331971583);
+            ALTER TABLE dbo.SuscripcionesZona ADD CONSTRAINT FK_SuscripcionesZona_Lugares FOREIGN KEY (IdLugar) REFERENCES dbo.LugaresGuardados(IdLugar);
+            """);
+
+        var scripts = DatabaseScriptPath.Find() ?? throw new InvalidOperationException("ScriptDatabase not found.");
+        for (var run = 0; run < 2; run++)
+        {
+            var result = await new DatabaseScriptRunner(configuration).RunAsync(scripts, "13_cuentas.sql");
+            Assert.True(result.Succeeded, result.Message);
+        }
+
+        Assert.Equal("geometry", await Scalar("SELECT t.name FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id WHERE c.object_id = OBJECT_ID(N'dbo.LugaresGuardados') AND c.name = N'Geom'"));
+        Assert.Equal("0", await Scalar("SELECT CAST(c.is_nullable AS INT) FROM sys.columns c WHERE c.object_id = OBJECT_ID(N'dbo.LugaresGuardados') AND c.name = N'Geom'"));
+        Assert.Equal("4326 -63.18 -17.78", await Scalar("SELECT CONCAT(Geom.STSrid, ' ', Geom.STX, ' ', Geom.STY) FROM dbo.LugaresGuardados WHERE Nombre = N'Casa'"));
+        Assert.Equal("1", await Scalar("SELECT COUNT(*) FROM sys.check_constraints WHERE name = N'CK_LugaresGuardados_Srid'"));
     }
 
     [SqlServerContainerFact]

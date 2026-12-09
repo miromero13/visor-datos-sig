@@ -235,7 +235,7 @@ public sealed class CuentaEndpointTests
 
         var notLinked = await host.Client.PostAsJsonAsync("/api/auth/alerta/local", new { login = "luis", password = "clave-local-luis" });
         Assert.Equal(HttpStatusCode.Forbidden, notLinked.StatusCode);
-        Assert.Equal("Tu cuenta local no está vinculada a Alerta Cruceña. Ingresá con Google y vinculala desde tu cuenta.", await AlertaHost.Detail(notLinked));
+        Assert.Equal("Tu cuenta local todavía no está vinculada a Alerta Cruceña. Ingresá con Google y vinculala desde tu cuenta, o pedile a una persona administradora que la vincule.", await AlertaHost.Detail(notLinked));
         Assert.Empty(AlertaHost.SetCookies(notLinked));
 
         var wrong = await host.Client.PostAsJsonAsync("/api/auth/alerta/local", new { login = "luis", password = "otra" });

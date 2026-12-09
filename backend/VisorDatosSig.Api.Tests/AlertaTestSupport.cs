@@ -79,6 +79,16 @@ internal sealed class InMemoryCuentas : ICuentaRepository
     public List<(Guid Id, Guid Cuenta)> Dispositivos { get; } = new();
     public List<(Guid Id, Guid Cuenta)> Suscripciones { get; } = new();
     public List<(long Id, Guid? Cuenta)> Notificaciones { get; } = new();
+    /// <summary>dbo.CuentaRolesHistorial, oldest first.</summary>
+    public List<(Guid Cuenta, CambioRol Cambio)> Historial { get; } = new();
+
+    public CambioRol[] HistorialDe(Guid cuenta)
+    {
+        lock (sync) return Historial.Where(h => h.Cuenta == cuenta).Select(h => h.Cambio).ToArray();
+    }
+
+    private void Registrar(Guid cuenta, string rol, string accion, string asignadoPor, DateTimeOffset fecha) =>
+        Historial.Add((cuenta, new CambioRol(rol, accion, asignadoPor, fecha)));
 
     public Cuenta Add(string nombre, string email, string? googleSub = null, int? idUsuarioLocal = null, string estado = EstadosCuenta.Activa, params string[] roles)
     {
@@ -113,6 +123,7 @@ internal sealed class InMemoryCuentas : ICuentaRepository
             {
                 existing = new Cuenta(Guid.NewGuid(), identity.Subject, null, identity.Email, identity.EmailVerified, identity.Name, EstadosCuenta.Activa, now, now, null, [RolesAlerta.Ciudadano]);
                 Asignaciones[(existing.Id, RolesAlerta.Ciudadano)] = (null, now);
+                Registrar(existing.Id, RolesAlerta.Ciudadano, AccionesRol.Asignado, OrigenesRol.Sistema, now);
             }
             else if (existing.Estado == EstadosCuenta.Activa)
                 existing = existing with { Email = identity.Email, EmailVerificado = identity.EmailVerified, Nombre = identity.Name, UltimoAcceso = now };
@@ -167,8 +178,9 @@ internal sealed class InMemoryCuentas : ICuentaRepository
         lock (sync)
         {
             if (!Cuentas.TryGetValue(id, out var cuenta) || cuenta.Estado == EstadosCuenta.Eliminada) return Task.FromResult<Cuenta?>(null);
-            foreach (var removed in cuenta.Roles.Except(roles).ToList()) Asignaciones.Remove((id, removed));
-            foreach (var added in roles.Except(cuenta.Roles)) Asignaciones[(id, added)] = (asignadoPor, now);
+            if (!roles.Contains(RolesAlerta.Administrador) && EsUltimoAdministradorActivo(id)) throw new UltimoAdministradorException();
+            foreach (var removed in cuenta.Roles.Except(roles).ToList()) { Asignaciones.Remove((id, removed)); Registrar(id, removed, AccionesRol.Retirado, asignadoPor.ToString(), now); }
+            foreach (var added in roles.Except(cuenta.Roles)) { Asignaciones[(id, added)] = (asignadoPor, now); Registrar(id, added, AccionesRol.Asignado, asignadoPor.ToString(), now); }
             var updated = cuenta with { Roles = RolesAlerta.Todos.Where(roles.Contains).ToArray() };
             Cuentas[id] = updated;
             return Task.FromResult<Cuenta?>(updated);
@@ -180,10 +192,51 @@ internal sealed class InMemoryCuentas : ICuentaRepository
         lock (sync)
         {
             if (!Cuentas.TryGetValue(id, out var cuenta) || cuenta.Estado == EstadosCuenta.Eliminada) return Task.FromResult(false);
-            foreach (var key in Asignaciones.Keys.Where(k => k.Cuenta == id).ToList()) Asignaciones.Remove(key);
+            if (EsUltimoAdministradorActivo(id)) throw new UltimoAdministradorException();
+            foreach (var key in Asignaciones.Keys.Where(k => k.Cuenta == id).ToList()) { Asignaciones.Remove(key); Registrar(id, key.Rol, AccionesRol.Retirado, OrigenesRol.Sistema, now); }
             Cuentas[id] = cuenta with { GoogleSub = null, IdUsuarioLocal = null, Email = null, EmailVerificado = false, Nombre = null, Estado = EstadosCuenta.Eliminada, FechaEliminacion = now, Roles = [] };
             return Task.FromResult(true);
         }
+    }
+
+    private bool EsUltimoAdministradorActivo(Guid id) =>
+        Cuentas.TryGetValue(id, out var cuenta) && cuenta.Estado == EstadosCuenta.Activa && cuenta.Roles.Contains(RolesAlerta.Administrador) &&
+        !Cuentas.Values.Any(c => c.Id != id && c.Estado == EstadosCuenta.Activa && c.Roles.Contains(RolesAlerta.Administrador));
+
+    public Task<bool> EsUltimoAdministradorActivoAsync(Guid id, CancellationToken cancellationToken)
+    {
+        lock (sync) return Task.FromResult(EsUltimoAdministradorActivo(id));
+    }
+
+    public Task<Cuenta?> AsignarRolPorConfiguracionAsync(Guid id, string rol, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        lock (sync)
+        {
+            if (!Cuentas.TryGetValue(id, out var cuenta) || cuenta.Estado != EstadosCuenta.Activa) return Task.FromResult<Cuenta?>(null);
+            if (cuenta.Roles.Contains(rol)) return Task.FromResult<Cuenta?>(cuenta);
+            Asignaciones[(id, rol)] = (null, now);
+            Registrar(id, rol, AccionesRol.Asignado, OrigenesRol.Configuracion, now);
+            var updated = cuenta with { Roles = RolesAlerta.Todos.Where(r => r == rol || cuenta.Roles.Contains(r)).ToArray() };
+            Cuentas[id] = updated;
+            return Task.FromResult<Cuenta?>(updated);
+        }
+    }
+
+    public Task<(VinculoLocalResultado Resultado, Cuenta? Cuenta)> CrearCuentaLocalAsync(AuthUser usuarioLocal, IReadOnlyCollection<string> roles, Guid asignadoPor, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        lock (sync)
+        {
+            if (Cuentas.Values.Any(c => c.IdUsuarioLocal == usuarioLocal.Id)) return Task.FromResult<(VinculoLocalResultado, Cuenta?)>((VinculoLocalResultado.LocalVinculadaAOtraCuenta, null));
+            var cuenta = new Cuenta(Guid.NewGuid(), null, usuarioLocal.Id, null, false, usuarioLocal.Name, EstadosCuenta.Activa, now, null, null, RolesAlerta.Todos.Where(roles.Contains).ToArray());
+            Cuentas[cuenta.Id] = cuenta;
+            foreach (var rol in cuenta.Roles) { Asignaciones[(cuenta.Id, rol)] = (asignadoPor, now); Registrar(cuenta.Id, rol, AccionesRol.Asignado, asignadoPor.ToString(), now); }
+            return Task.FromResult<(VinculoLocalResultado, Cuenta?)>((VinculoLocalResultado.Vinculada, cuenta));
+        }
+    }
+
+    public Task<IReadOnlyList<CambioRol>?> HistorialRolesAsync(Guid id, CancellationToken cancellationToken)
+    {
+        lock (sync) return Task.FromResult<IReadOnlyList<CambioRol>?>(Cuentas.ContainsKey(id) ? HistorialDe(id) : null);
     }
 
     /// <summary>The in-memory counterpart of SqlDatosDeCuenta.</summary>
@@ -218,7 +271,7 @@ internal sealed class SpyDeletionStep : ICuentaDatosEliminables
     }
 }
 
-internal sealed class FakeLocalCredentials : ILocalCredentialVerifier
+internal sealed class FakeLocalCredentials : ILocalCredentialVerifier, ILocalUserDirectory
 {
     public Dictionary<string, (string Password, AuthUser User)> Users { get; } = new(StringComparer.Ordinal);
     public bool Unavailable { get; set; }
@@ -234,6 +287,12 @@ internal sealed class FakeLocalCredentials : ILocalCredentialVerifier
         if (Unavailable) throw new AuthenticationInfrastructureException();
         return Task.FromResult(Users.TryGetValue(login, out var entry) && entry.Password == password ? entry.User : null);
     }
+
+    public Task<AuthUser?> FindActiveByLoginAsync(string login, CancellationToken cancellationToken)
+    {
+        if (Unavailable) throw new AuthenticationInfrastructureException();
+        return Task.FromResult(Users.TryGetValue(login, out var entry) ? entry.User : null);
+    }
 }
 
 internal sealed class AlertaHost : IAsyncDisposable
@@ -246,7 +305,10 @@ internal sealed class AlertaHost : IAsyncDisposable
     public required FakeLocalCredentials Local { get; init; }
     public required SpyDeletionStep Spy { get; init; }
 
-    public static async Task<AlertaHost> StartAsync(Action<Microsoft.Extensions.Configuration.IConfiguration>? configure = null, string clientIds = FakeGoogle.AndroidClient + ", " + FakeGoogle.WebClient)
+    /// <summary>Test-only header: the middleware of this host uses it as <c>Connection.RemoteIpAddress</c>.</summary>
+    public const string TestRemoteIpHeader = "X-Test-Remote-Ip";
+
+    public static async Task<AlertaHost> StartAsync(Action<Microsoft.Extensions.Configuration.IConfiguration>? configure = null, string clientIds = FakeGoogle.AndroidClient + ", " + FakeGoogle.WebClient, Action<IServiceCollection>? services = null)
     {
         var store = new InMemoryCuentas();
         var google = new FakeGoogle();
@@ -258,11 +320,13 @@ internal sealed class AlertaHost : IAsyncDisposable
             builder.Configuration["GoogleAuth:ClientIds"] = clientIds;
             builder.Configuration["CORS_ALLOWED_ORIGINS"] = WebOrigin;
             configure?.Invoke(builder.Configuration);
+            services?.Invoke(builder.Services);
             builder.Services.AddApiCors(builder.Configuration, builder.Environment);
             builder.Services.AddSingleton<ICuentaRepository>(store);
             builder.Services.AddSingleton<ICuentaDatosEliminables>(new InMemoryCuentas.DatosPropios(store));
             builder.Services.AddSingleton<ICuentaDatosEliminables>(spy);
             builder.Services.AddSingleton<ILocalCredentialVerifier>(local);
+            builder.Services.AddSingleton<ILocalUserDirectory>(local);
             builder.Services.AddSingleton<AuthService>();
             builder.Services.AddSingleton<IGoogleSigningKeys>(new GoogleJwksSigningKeys(new HttpClient(google), TimeProvider.System));
             builder.Services.AddApiAuthentication(builder.Configuration);
@@ -270,6 +334,11 @@ internal sealed class AlertaHost : IAsyncDisposable
             builder.Services.AddAccountRateLimiting(builder.Configuration);
         }, app =>
         {
+            app.Use((context, next) =>
+            {
+                if (IPAddress.TryParse(context.Request.Headers[TestRemoteIpHeader].ToString(), out var ip)) context.Connection.RemoteIpAddress = ip;
+                return next(context);
+            });
             app.UseCors(ApiOrigins.CorsPolicy);
             app.UseCrossSiteRequestGuard();
             app.UseAuthentication();
@@ -306,9 +375,10 @@ internal sealed class AlertaHost : IAsyncDisposable
     public async Task<string> SignInAs(Cuenta cuenta) =>
         (await SignInAsync(cuenta.GoogleSub!, cuenta.Email!, cuenta.Nombre!)).AccessToken;
 
-    public Task<HttpResponseMessage> Send(HttpMethod method, string path, string? bearer = null, object? json = null, string? cookie = null, string? origin = null)
+    public Task<HttpResponseMessage> Send(HttpMethod method, string path, string? bearer = null, object? json = null, string? cookie = null, string? origin = null, string? remoteIp = null)
     {
         var request = new HttpRequestMessage(method, path);
+        if (remoteIp is not null) request.Headers.Add(TestRemoteIpHeader, remoteIp);
         if (bearer is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
         if (cookie is not null) request.Headers.Add("Cookie", cookie);
         if (origin is not null) request.Headers.Add("Origin", origin);
@@ -325,4 +395,11 @@ internal sealed class AlertaHost : IAsyncDisposable
 
     public static async Task<string?> Detail(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString();
+}
+
+/// <summary>A clock the test moves by hand.</summary>
+internal sealed class ManualTime(DateTimeOffset start) : TimeProvider
+{
+    public DateTimeOffset Now { get; set; } = start;
+    public override DateTimeOffset GetUtcNow() => Now;
 }

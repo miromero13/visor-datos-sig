@@ -21,7 +21,7 @@ public sealed class CuentasScriptTests
     [Fact]
     public void Every_table_of_section_7_2_is_created_only_when_missing()
     {
-        string[] tables = ["Cuentas", "CuentaRoles", "LugaresGuardados", "DispositivosPush", "SuscripcionesZona", "NotificacionesEnviadas"];
+        string[] tables = ["Cuentas", "CuentaRoles", "CuentaRolesHistorial", "LugaresGuardados", "DispositivosPush", "SuscripcionesZona", "NotificacionesEnviadas"];
         var created = Regex.Matches(Script, @"CREATE TABLE dbo\.(\w+)").Select(m => m.Groups[1].Value).ToArray();
         Assert.Equal(tables, created);
         foreach (var table in tables)
@@ -44,6 +44,34 @@ public sealed class CuentasScriptTests
         Assert.Contains("CREATE UNIQUE INDEX UX_Cuentas_IdUsuarioLocal ON dbo.Cuentas(IdUsuarioLocal) WHERE IdUsuarioLocal IS NOT NULL;", Script);
         Assert.Contains("CHECK (Rol IN ('Ciudadano', 'Validador', 'Cuadrilla', 'Administrador'))", Script);
         Assert.Contains("CHECK (Estado IN ('Activa', 'Suspendida', 'Eliminada'))", Script);
+    }
+
+    [Fact]
+    public void The_role_history_records_assignments_and_withdrawals_with_who_made_them()
+    {
+        var table = Regex.Match(Script, @"CREATE TABLE dbo\.CuentaRolesHistorial \((?<body>.*?)\n    \);", RegexOptions.Singleline).Groups["body"].Value;
+        Assert.Contains("IdCuenta UNIQUEIDENTIFIER NOT NULL", table);
+        Assert.Contains("Rol VARCHAR(20) NOT NULL", table);
+        Assert.Contains("Accion VARCHAR(10) NOT NULL", table);
+        Assert.Contains("AsignadoPor VARCHAR(36) NOT NULL", table);
+        Assert.Contains("Fecha DATETIME2 NOT NULL", table);
+        Assert.Contains("CHECK (Accion IN ('Asignado', 'Retirado'))", table);
+        Assert.Contains("CHECK (AsignadoPor IN ('configuracion', 'sistema') OR TRY_CONVERT(UNIQUEIDENTIFIER, AsignadoPor) IS NOT NULL)", table);
+        Assert.Contains("FOREIGN KEY (IdCuenta) REFERENCES dbo.Cuentas(IdCuenta)", table);
+    }
+
+    [Fact]
+    public void Spatial_columns_are_geometry_in_srid_4326_and_old_geography_columns_are_converted()
+    {
+        Assert.DoesNotMatch(new Regex(@"\bgeography\s+(NOT\s+)?NULL", RegexOptions.IgnoreCase), Script);
+        var lugares = Regex.Match(Script, @"CREATE TABLE dbo\.LugaresGuardados \((?<body>.*?)\n    \);", RegexOptions.Singleline).Groups["body"].Value;
+        Assert.Contains("Geom geometry NOT NULL", lugares);
+        Assert.Contains("CONSTRAINT CK_LugaresGuardados_Srid CHECK (Geom.STSrid = 4326)", lugares);
+        // Databases created by the first version of the script (geography) are converted in place, keeping the points.
+        Assert.Contains("t.name = N'geography'", Script);
+        Assert.Contains("geometry::STGeomFromWKB(Geom.STAsBinary(), 4326)", Script);
+        Assert.Contains("EXEC sp_rename N'dbo.LugaresGuardados.GeomPlano', N'Geom', N'COLUMN';", Script);
+        Assert.Contains("WHERE name = N'CK_LugaresGuardados_Srid' AND parent_object_id = OBJECT_ID(N'dbo.LugaresGuardados')", Script);
     }
 
     [Fact]

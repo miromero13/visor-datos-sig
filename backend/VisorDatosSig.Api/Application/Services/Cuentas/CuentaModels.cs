@@ -13,6 +13,46 @@ public static class RolesAlerta
     public static string? Normalizar(string? rol) => Todos.FirstOrDefault(r => string.Equals(r, rol?.Trim(), StringComparison.OrdinalIgnoreCase));
 }
 
+/// <summary>Values of <c>dbo.CuentaRolesHistorial.Accion</c>.</summary>
+public static class AccionesRol
+{
+    public const string Asignado = "Asignado";
+    public const string Retirado = "Retirado";
+}
+
+/// <summary>
+/// Non-account values of <c>dbo.CuentaRolesHistorial.AsignadoPor</c>; otherwise it holds the IdCuenta of the administrator.
+/// </summary>
+public static class OrigenesRol
+{
+    /// <summary>Granted at sign-in from <c>AlertaCrucena:AdministradoresIniciales</c>.</summary>
+    public const string Configuracion = "configuracion";
+    /// <summary>The initial Ciudadano role of a new Google account and the withdrawal of all roles on account deletion.</summary>
+    public const string Sistema = "sistema";
+}
+
+/// <summary>One row of the role audit history (<c>dbo.CuentaRolesHistorial</c>).</summary>
+public sealed record CambioRol(string Rol, string Accion, string AsignadoPor, DateTimeOffset Fecha);
+
+/// <summary>
+/// First administrators (T10b): verified Google emails listed in <c>AlertaCrucena:AdministradoresIniciales</c>
+/// (environment <c>AlertaCrucena__AdministradoresIniciales</c>), comma-separated. Removing an email does not revoke a role
+/// already granted.
+/// </summary>
+public sealed class AdministradoresIniciales(IEnumerable<string> emails)
+{
+    public const string ConfigurationKey = "AlertaCrucena:AdministradoresIniciales";
+
+    public IReadOnlySet<string> Emails { get; } = emails.Select(e => e.Trim()).Where(e => e.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    public static AdministradoresIniciales From(IConfiguration configuration) =>
+        new((configuration[ConfigurationKey] ?? "").Split(','));
+
+    /// <summary>True only for a verified email on the list.</summary>
+    public bool Incluye(GoogleIdentity identity) =>
+        identity.EmailVerified && !string.IsNullOrWhiteSpace(identity.Email) && Emails.Contains(identity.Email.Trim());
+}
+
 public static class EstadosCuenta
 {
     public const string Activa = "Activa";
@@ -40,6 +80,9 @@ public sealed record Cuenta(
 public sealed record GoogleIdentity(string Subject, string Email, bool EmailVerified, string? Name);
 
 public sealed record PaginaCuentas(IReadOnlyList<Cuenta> Items, int Total, int Page, int PageSize);
+
+/// <summary>The change would leave no active account with the role Administrador (T10b last-administrator guard).</summary>
+public sealed class UltimoAdministradorException() : Exception("The change would leave no active Administrador account.");
 
 public enum VinculoLocalResultado
 {
@@ -75,13 +118,35 @@ public interface ICuentaRepository
     /// Replaces the roles of a non-deleted account. Roles kept keep their original assigner and date; added roles record
     /// <paramref name="asignadoPor"/>. Returns null when the account does not exist or is deleted.
     /// </summary>
+    /// <exception cref="UltimoAdministradorException">The change removes Administrador from the last active administrator.</exception>
     Task<Cuenta?> SetRolesAsync(Guid id, IReadOnlyCollection<string> roles, Guid asignadoPor, DateTimeOffset now, CancellationToken cancellationToken);
 
     /// <summary>
     /// Last step of account deletion: removes roles, unlinks the local user and Google identity, clears email and name,
     /// sets Estado = Eliminada and FechaEliminacion. Returns false when the account does not exist or is already deleted.
     /// </summary>
+    /// <exception cref="UltimoAdministradorException">The account is the last active administrator.</exception>
     Task<bool> MarcarEliminadaAsync(Guid id, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>True when the account is active, has Administrador and no other active account has it.</summary>
+    Task<bool> EsUltimoAdministradorActivoAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Adds <paramref name="rol"/> to an active account, recorded in the history as assigned by
+    /// <see cref="OrigenesRol.Configuracion"/>. Does nothing when the account already has it. Returns null when the
+    /// account does not exist or is not active.
+    /// </summary>
+    Task<Cuenta?> AsignarRolPorConfiguracionAsync(Guid id, string rol, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Creates an active team account without Google, linked to <paramref name="usuarioLocal"/> and with
+    /// <paramref name="roles"/> assigned by <paramref name="asignadoPor"/> (D30). Returns
+    /// <see cref="VinculoLocalResultado.LocalVinculadaAOtraCuenta"/> and no account when the local user is already linked.
+    /// </summary>
+    Task<(VinculoLocalResultado Resultado, Cuenta? Cuenta)> CrearCuentaLocalAsync(AuthUser usuarioLocal, IReadOnlyCollection<string> roles, Guid asignadoPor, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Role history of the account, oldest first; null when the account never existed (deleted accounts keep it).</summary>
+    Task<IReadOnlyList<CambioRol>?> HistorialRolesAsync(Guid id, CancellationToken cancellationToken);
 }
 
 /// <summary>

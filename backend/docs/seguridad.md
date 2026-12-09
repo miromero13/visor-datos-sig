@@ -72,3 +72,13 @@ de `main` rechaza HTTP; solo `src/debug` lo permite.
 La imagen corre como `USER 10001:10001`; `/app/uploads` pertenece a ese usuario
 con modo 0750 (antes `chmod -R 777`). Ver `sqlserver-compose.md` para el
 modelo de propietarios de las credenciales.
+
+## Intentos fallidos de inicio de sesión (T10b)
+
+`POST /api/auth/login`, `POST /api/auth/alerta/local` y
+`POST /api/cuentas/yo/vincular-local` limitan los fallos de credenciales locales
+por usuario normalizado y por IP (`LoginAttemptThrottle`): al pasar el límite
+responden `429` con `Retry-After` sin verificar la contraseña. Un ingreso
+correcto bajo el límite responde igual que antes. La IP es
+`Connection.RemoteIpAddress`: detrás de Traefik hace falta `UseForwardedHeaders`
+(pendiente). Detalle y configuración en `cuentas.md`.

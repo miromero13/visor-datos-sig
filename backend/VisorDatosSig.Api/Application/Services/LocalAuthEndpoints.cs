@@ -12,6 +12,13 @@ public interface ILocalCredentialVerifier
     Task<AuthUser?> AuthenticateAsync(string login, string password, CancellationToken cancellationToken);
 }
 
+/// <summary>Looks up an active local (water module) user by login, without a password (administrator linking, D30).</summary>
+public interface ILocalUserDirectory
+{
+    /// <exception cref="AuthenticationInfrastructureException">The user store is unavailable.</exception>
+    Task<AuthUser?> FindActiveByLoginAsync(string login, CancellationToken cancellationToken);
+}
+
 /// <summary>Session endpoints of the local (water module) accounts. Moved out of Program.cs unchanged.</summary>
 public static class LocalAuthEndpoints
 {
@@ -37,9 +44,10 @@ public static class LocalAuthEndpoints
 
     public static IEndpointRouteBuilder MapLocalAuth(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/api/auth/login", async (LoginRequest request, ILocalCredentialVerifier auth, JwtTokenService tokens, SessionRegistry sessions, AuthAuditService audit, HttpContext context, CancellationToken cancellationToken) =>
+        app.MapPost("/api/auth/login", async (LoginRequest request, ILocalCredentialVerifier auth, LoginAttemptThrottle throttle, JwtTokenService tokens, SessionRegistry sessions, AuthAuditService audit, HttpContext context, CancellationToken cancellationToken) =>
         {
             if (string.IsNullOrWhiteSpace(request.Login) || string.IsNullOrEmpty(request.Password)) { audit.Record("LoginFailed", login: request.Login, reason: "invalid_credentials"); return AuthProblem("Debe ingresar su usuario y contraseña."); }
+            if (throttle.Rejection(context, request.Login) is { } throttled) { audit.Record("LoginThrottled", login: request.Login, reason: "too_many_failures"); return throttled; }
             AuthUser? user;
             try
             {
@@ -49,7 +57,8 @@ public static class LocalAuthEndpoints
             {
                 return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Service Unavailable", detail: "Authentication service unavailable.");
             }
-            if (user is null) { audit.Record("LoginFailed", login: request.Login, reason: "invalid_credentials_or_inactive"); return AuthProblem(); }
+            if (user is null) { throttle.RecordFailure(context, request.Login); audit.Record("LoginFailed", login: request.Login, reason: "invalid_credentials_or_inactive"); return AuthProblem(); }
+            throttle.RecordSuccess(request.Login);
             var sid = sessions.Create(user.Id);
             audit.Record("LoginSucceeded", user.Id, user.Login);
             var issued = tokens.Issue(user, request.RememberMe, sid);

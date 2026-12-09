@@ -78,6 +78,7 @@ export function PanelPage({ googleClientId: clientId = googleClientId() }: { goo
             {clientId && <GoogleSignInButton clientId={clientId} onCredential={(credential) => void signInGoogle(credential)} onError={setError} />}
             <form className="grid gap-2 border-t border-slate-100 pt-5" onSubmit={(event) => void submit(event, signInLocal)}>
               <p className="text-sm font-medium text-slate-700">Ingresá con tu cuenta local del equipo</p>
+              <p className="text-xs text-slate-500">¿No tenés cuenta de Google? Pedile a una persona administradora que vincule tu usuario local; después entrás acá con tu usuario y contraseña.</p>
               <label className="text-sm text-slate-700" htmlFor="panel-login">Usuario</label>
               <Input id="panel-login" autoComplete="username" value={login} onChange={(event) => setLogin(event.target.value)} required />
               <label className="text-sm text-slate-700" htmlFor="panel-password">Contraseña</label>

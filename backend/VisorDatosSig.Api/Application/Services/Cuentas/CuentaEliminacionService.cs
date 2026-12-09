@@ -12,6 +12,8 @@ public sealed class CuentaEliminacionService(ICuentaRepository cuentas, IEnumera
     {
         var cuenta = await cuentas.FindAsync(idCuenta, cancellationToken);
         if (cuenta is null || cuenta.Estado == EstadosCuenta.Eliminada) return false;
+        // Checked before any data is removed; MarcarEliminadaAsync repeats the check atomically.
+        if (await cuentas.EsUltimoAdministradorActivoAsync(idCuenta, cancellationToken)) throw new UltimoAdministradorException();
         foreach (var paso in pasos)
         {
             await paso.EliminarAsync(idCuenta, now, cancellationToken);

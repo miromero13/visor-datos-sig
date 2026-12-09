@@ -6,6 +6,17 @@ namespace VisorDatosSig.Api;
 /// <summary>SQL Server implementation of <see cref="ICuentaRepository"/> over script 13 (ConnectionStrings:MigrationDb).</summary>
 public sealed class SqlCuentaRepository(IConfiguration configuration) : ICuentaRepository
 {
+    /// <summary>
+    /// SQL predicate: account <c>@id</c> is active, has Administrador and no other active account has it. The other
+    /// administrators' rows are read with UPDLOCK/HOLDLOCK so that two concurrent removals cannot both pass.
+    /// </summary>
+    private const string UltimoAdministrador = """
+        EXISTS (SELECT 1 FROM dbo.Cuentas c JOIN dbo.CuentaRoles r ON r.IdCuenta = c.IdCuenta
+                WHERE c.IdCuenta = @id AND c.Estado = 'Activa' AND r.Rol = 'Administrador')
+        AND NOT EXISTS (SELECT 1 FROM dbo.CuentaRoles r WITH (UPDLOCK, HOLDLOCK) JOIN dbo.Cuentas c ON c.IdCuenta = r.IdCuenta
+                        WHERE r.Rol = 'Administrador' AND r.IdCuenta <> @id AND c.Estado = 'Activa')
+        """;
+
     private const string SelectCuenta = """
         SELECT c.IdCuenta, c.GoogleSub, c.IdUsuarioLocal, c.Email, c.EmailVerificado, c.Nombre, c.Estado, c.FechaAlta, c.UltimoAcceso, c.FechaEliminacion,
                (SELECT STRING_AGG(r.Rol, ',') FROM dbo.CuentaRoles r WHERE r.IdCuenta = c.IdCuenta) AS Roles
@@ -34,6 +45,7 @@ public sealed class SqlCuentaRepository(IConfiguration configuration) : ICuentaR
                 INSERT dbo.Cuentas (IdCuenta, GoogleSub, Email, EmailVerificado, Nombre, Estado, FechaAlta, UltimoAcceso)
                 VALUES (@id, @sub, @email, @verificado, @nombre, 'Activa', @now, @now);
                 INSERT dbo.CuentaRoles (IdCuenta, Rol, AsignadoPor, FechaAsignacion) VALUES (@id, 'Ciudadano', NULL, @now);
+                INSERT dbo.CuentaRolesHistorial (IdCuenta, Rol, Accion, AsignadoPor, Fecha) VALUES (@id, 'Ciudadano', 'Asignado', 'sistema', @now);
             END
             ELSE
                 UPDATE dbo.Cuentas SET Email = @email, EmailVerificado = @verificado, Nombre = @nombre, UltimoAcceso = @now
@@ -140,29 +152,49 @@ public sealed class SqlCuentaRepository(IConfiguration configuration) : ICuentaR
         await using var connection = Open(configuration);
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = """
+        command.CommandText = $"""
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
             IF NOT EXISTS (SELECT 1 FROM dbo.Cuentas WITH (UPDLOCK, HOLDLOCK) WHERE IdCuenta = @id AND Estado <> 'Eliminada')
             BEGIN
                 COMMIT TRANSACTION;
-                SELECT CAST(0 AS BIT);
+                SELECT 0;
                 RETURN;
             END;
             DECLARE @roles TABLE (Rol VARCHAR(20) PRIMARY KEY);
             INSERT @roles (Rol) SELECT DISTINCT value FROM STRING_SPLIT(@lista, ',') WHERE value <> '';
+            IF NOT EXISTS (SELECT 1 FROM @roles WHERE Rol = 'Administrador') AND {UltimoAdministrador}
+            BEGIN
+                COMMIT TRANSACTION;
+                SELECT 2;
+                RETURN;
+            END;
+            DECLARE @porTexto VARCHAR(36) = LOWER(CONVERT(VARCHAR(36), @por));
+            -- History first (withdrawn, then assigned), in the canonical role order.
+            INSERT dbo.CuentaRolesHistorial (IdCuenta, Rol, Accion, AsignadoPor, Fecha)
+            SELECT @id, x.Rol, 'Retirado', @porTexto, @now FROM dbo.CuentaRoles x
+            WHERE x.IdCuenta = @id AND x.Rol NOT IN (SELECT Rol FROM @roles)
+            ORDER BY CHARINDEX(',' + x.Rol + ',', ',Ciudadano,Validador,Cuadrilla,Administrador,');
+            INSERT dbo.CuentaRolesHistorial (IdCuenta, Rol, Accion, AsignadoPor, Fecha)
+            SELECT @id, r.Rol, 'Asignado', @porTexto, @now FROM @roles r
+            WHERE NOT EXISTS (SELECT 1 FROM dbo.CuentaRoles x WHERE x.IdCuenta = @id AND x.Rol = r.Rol)
+            ORDER BY CHARINDEX(',' + r.Rol + ',', ',Ciudadano,Validador,Cuadrilla,Administrador,');
             DELETE FROM dbo.CuentaRoles WHERE IdCuenta = @id AND Rol NOT IN (SELECT Rol FROM @roles);
             INSERT dbo.CuentaRoles (IdCuenta, Rol, AsignadoPor, FechaAsignacion)
             SELECT @id, r.Rol, @por, @now FROM @roles r
             WHERE NOT EXISTS (SELECT 1 FROM dbo.CuentaRoles x WHERE x.IdCuenta = @id AND x.Rol = r.Rol);
             COMMIT TRANSACTION;
-            SELECT CAST(1 AS BIT);
+            SELECT 1;
             """;
         command.Parameters.Add("@id", SqlDbType.UniqueIdentifier).Value = id;
         command.Parameters.Add("@lista", SqlDbType.VarChar, 200).Value = string.Join(',', roles);
         command.Parameters.Add("@por", SqlDbType.UniqueIdentifier).Value = asignadoPor;
         command.Parameters.Add("@now", SqlDbType.DateTime2).Value = now.UtcDateTime;
-        if (!(bool)(await command.ExecuteScalarAsync(cancellationToken))!) return null;
+        switch ((int)(await command.ExecuteScalarAsync(cancellationToken))!)
+        {
+            case 0: return null;
+            case 2: throw new UltimoAdministradorException();
+        }
         return await FindAsync(connection, "c.IdCuenta = @id", p => p.Add("@id", SqlDbType.UniqueIdentifier).Value = id, cancellationToken);
     }
 
@@ -171,9 +203,18 @@ public sealed class SqlCuentaRepository(IConfiguration configuration) : ICuentaR
         await using var connection = Open(configuration);
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = """
+        command.CommandText = $"""
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
+            IF {UltimoAdministrador}
+            BEGIN
+                COMMIT TRANSACTION;
+                SELECT -1;
+                RETURN;
+            END;
+            INSERT dbo.CuentaRolesHistorial (IdCuenta, Rol, Accion, AsignadoPor, Fecha)
+            SELECT IdCuenta, Rol, 'Retirado', 'sistema', @now FROM dbo.CuentaRoles WHERE IdCuenta = @id
+            ORDER BY CHARINDEX(',' + Rol + ',', ',Ciudadano,Validador,Cuadrilla,Administrador,');
             DELETE FROM dbo.CuentaRoles WHERE IdCuenta = @id;
             UPDATE dbo.Cuentas
                SET GoogleSub = NULL, IdUsuarioLocal = NULL, Email = NULL, EmailVerificado = 0, Nombre = NULL,
@@ -185,7 +226,103 @@ public sealed class SqlCuentaRepository(IConfiguration configuration) : ICuentaR
             """;
         command.Parameters.Add("@id", SqlDbType.UniqueIdentifier).Value = id;
         command.Parameters.Add("@now", SqlDbType.DateTime2).Value = now.UtcDateTime;
-        return (int)(await command.ExecuteScalarAsync(cancellationToken))! == 1;
+        var filas = (int)(await command.ExecuteScalarAsync(cancellationToken))!;
+        if (filas == -1) throw new UltimoAdministradorException();
+        return filas == 1;
+    }
+
+    public async Task<bool> EsUltimoAdministradorActivoAsync(Guid id, CancellationToken cancellationToken)
+    {
+        await using var connection = Open(configuration);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT CAST(CASE WHEN {UltimoAdministrador.Replace("WITH (UPDLOCK, HOLDLOCK) ", "")} THEN 1 ELSE 0 END AS BIT);";
+        command.Parameters.Add("@id", SqlDbType.UniqueIdentifier).Value = id;
+        return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    public async Task<Cuenta?> AsignarRolPorConfiguracionAsync(Guid id, string rol, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var connection = Open(configuration);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            IF NOT EXISTS (SELECT 1 FROM dbo.Cuentas WITH (UPDLOCK, HOLDLOCK) WHERE IdCuenta = @id AND Estado = 'Activa')
+            BEGIN
+                COMMIT TRANSACTION;
+                SELECT CAST(0 AS BIT);
+                RETURN;
+            END;
+            IF NOT EXISTS (SELECT 1 FROM dbo.CuentaRoles WITH (UPDLOCK, HOLDLOCK) WHERE IdCuenta = @id AND Rol = @rol)
+            BEGIN
+                INSERT dbo.CuentaRoles (IdCuenta, Rol, AsignadoPor, FechaAsignacion) VALUES (@id, @rol, NULL, @now);
+                INSERT dbo.CuentaRolesHistorial (IdCuenta, Rol, Accion, AsignadoPor, Fecha) VALUES (@id, @rol, 'Asignado', 'configuracion', @now);
+            END;
+            COMMIT TRANSACTION;
+            SELECT CAST(1 AS BIT);
+            """;
+        command.Parameters.Add("@id", SqlDbType.UniqueIdentifier).Value = id;
+        command.Parameters.Add("@rol", SqlDbType.VarChar, 20).Value = rol;
+        command.Parameters.Add("@now", SqlDbType.DateTime2).Value = now.UtcDateTime;
+        if (!(bool)(await command.ExecuteScalarAsync(cancellationToken))!) return null;
+        return await FindAsync(connection, "c.IdCuenta = @id", p => p.Add("@id", SqlDbType.UniqueIdentifier).Value = id, cancellationToken);
+    }
+
+    public async Task<(VinculoLocalResultado Resultado, Cuenta? Cuenta)> CrearCuentaLocalAsync(AuthUser usuarioLocal, IReadOnlyCollection<string> roles, Guid asignadoPor, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var connection = Open(configuration);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            IF EXISTS (SELECT 1 FROM dbo.Cuentas WITH (UPDLOCK, HOLDLOCK) WHERE IdUsuarioLocal = @local)
+            BEGIN
+                COMMIT TRANSACTION;
+                SELECT CAST(NULL AS UNIQUEIDENTIFIER);
+                RETURN;
+            END;
+            DECLARE @id UNIQUEIDENTIFIER = NEWID();
+            DECLARE @porTexto VARCHAR(36) = LOWER(CONVERT(VARCHAR(36), @por));
+            DECLARE @roles TABLE (Rol VARCHAR(20) PRIMARY KEY);
+            INSERT @roles (Rol) SELECT DISTINCT value FROM STRING_SPLIT(@lista, ',') WHERE value <> '';
+            INSERT dbo.Cuentas (IdCuenta, GoogleSub, IdUsuarioLocal, Email, EmailVerificado, Nombre, Estado, FechaAlta)
+            VALUES (@id, NULL, @local, NULL, 0, @nombre, 'Activa', @now);
+            INSERT dbo.CuentaRoles (IdCuenta, Rol, AsignadoPor, FechaAsignacion) SELECT @id, Rol, @por, @now FROM @roles;
+            INSERT dbo.CuentaRolesHistorial (IdCuenta, Rol, Accion, AsignadoPor, Fecha)
+            SELECT @id, Rol, 'Asignado', @porTexto, @now FROM @roles
+            ORDER BY CHARINDEX(',' + Rol + ',', ',Ciudadano,Validador,Cuadrilla,Administrador,');
+            COMMIT TRANSACTION;
+            SELECT @id;
+            """;
+        command.Parameters.Add("@local", SqlDbType.Int).Value = usuarioLocal.Id;
+        command.Parameters.Add("@nombre", SqlDbType.NVarChar, 200).Value = (object?)Truncate(usuarioLocal.Name, 200) ?? DBNull.Value;
+        command.Parameters.Add("@lista", SqlDbType.VarChar, 200).Value = string.Join(',', roles);
+        command.Parameters.Add("@por", SqlDbType.UniqueIdentifier).Value = asignadoPor;
+        command.Parameters.Add("@now", SqlDbType.DateTime2).Value = now.UtcDateTime;
+        if (await command.ExecuteScalarAsync(cancellationToken) is not Guid id) return (VinculoLocalResultado.LocalVinculadaAOtraCuenta, null);
+        return (VinculoLocalResultado.Vinculada, await FindAsync(connection, "c.IdCuenta = @id", p => p.Add("@id", SqlDbType.UniqueIdentifier).Value = id, cancellationToken));
+    }
+
+    public async Task<IReadOnlyList<CambioRol>?> HistorialRolesAsync(Guid id, CancellationToken cancellationToken)
+    {
+        await using var connection = Open(configuration);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.Cuentas WHERE IdCuenta = @id) THEN 1 ELSE 0 END AS BIT);
+            SELECT Rol, Accion, AsignadoPor, Fecha FROM dbo.CuentaRolesHistorial WHERE IdCuenta = @id ORDER BY Fecha, IdHistorial;
+            """;
+        command.Parameters.Add("@id", SqlDbType.UniqueIdentifier).Value = id;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken) || !reader.GetBoolean(0)) return null;
+        await reader.NextResultAsync(cancellationToken);
+        var items = new List<CambioRol>();
+        while (await reader.ReadAsync(cancellationToken))
+            items.Add(new CambioRol(reader.GetString(0), reader.GetString(1), reader.GetString(2), new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc))));
+        return items;
     }
 
     private static async Task<Cuenta?> FindAsync(SqlConnection connection, string where, Action<SqlParameterCollection> parameters, CancellationToken cancellationToken)

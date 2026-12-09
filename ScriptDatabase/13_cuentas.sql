@@ -11,7 +11,12 @@ GO
      módulo de agua (dbo.Usuarios) no cambian; IdUsuarioLocal es el vínculo
      opcional de una persona del equipo (D30).
    - CeldaH3: índice H3 como BIGINT (64 bits, el bit alto siempre es 0).
-   - Geom: geography POINT en WGS 84 (SRID 4326).
+   - Geom: geometry POINT en WGS 84 (SRID 4326, X = longitud, Y = latitud),
+     como todas las columnas espaciales del plan (sección 7). Una base creada
+     con la primera versión de este script (geography) se convierte en el
+     lugar, conservando los puntos (paso 3b).
+   - CuentaRolesHistorial: cada asignación o retiro de rol, con quién lo hizo
+     (IdCuenta administradora, 'configuracion' o 'sistema').
    - Eliminar una cuenta borra sus lugares, dispositivos, suscripciones y
      notificaciones, quita sus roles y su vínculo local, y limpia sus datos
      personales; la fila queda con Estado = 'Eliminada' (sección 14).
@@ -73,6 +78,31 @@ BEGIN
 END;
 GO
 
+-- 2b. Historial de roles (auditoría). AsignadoPor: IdCuenta administradora, 'configuracion'
+--     (AlertaCrucena__AdministradoresIniciales) o 'sistema' (Ciudadano inicial; retiro al eliminar la cuenta).
+IF OBJECT_ID(N'dbo.CuentaRolesHistorial', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.CuentaRolesHistorial (
+        IdHistorial BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_CuentaRolesHistorial PRIMARY KEY,
+        IdCuenta UNIQUEIDENTIFIER NOT NULL,
+        Rol VARCHAR(20) NOT NULL,
+        Accion VARCHAR(10) NOT NULL,
+        AsignadoPor VARCHAR(36) NOT NULL,
+        Fecha DATETIME2 NOT NULL CONSTRAINT DF_CuentaRolesHistorial_Fecha DEFAULT (SYSUTCDATETIME()),
+        CONSTRAINT FK_CuentaRolesHistorial_Cuentas FOREIGN KEY (IdCuenta) REFERENCES dbo.Cuentas(IdCuenta),
+        CONSTRAINT CK_CuentaRolesHistorial_Rol CHECK (Rol IN ('Ciudadano', 'Validador', 'Cuadrilla', 'Administrador')),
+        CONSTRAINT CK_CuentaRolesHistorial_Accion CHECK (Accion IN ('Asignado', 'Retirado')),
+        CONSTRAINT CK_CuentaRolesHistorial_AsignadoPor CHECK (AsignadoPor IN ('configuracion', 'sistema') OR TRY_CONVERT(UNIQUEIDENTIFIER, AsignadoPor) IS NOT NULL)
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_CuentaRolesHistorial_Cuenta' AND object_id = OBJECT_ID(N'dbo.CuentaRolesHistorial'))
+BEGIN
+    CREATE INDEX IX_CuentaRolesHistorial_Cuenta ON dbo.CuentaRolesHistorial(IdCuenta, Fecha, IdHistorial);
+END;
+GO
+
 -- 3. Lugares guardados para avisos
 IF OBJECT_ID(N'dbo.LugaresGuardados', N'U') IS NULL
 BEGIN
@@ -80,12 +110,36 @@ BEGIN
         IdLugar UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_LugaresGuardados PRIMARY KEY,
         IdCuenta UNIQUEIDENTIFIER NOT NULL,
         Nombre NVARCHAR(100) NOT NULL,
-        Geom geography NOT NULL,
+        Geom geometry NOT NULL,
         CeldaH3 BIGINT NOT NULL,
         RecibirAvisos BIT NOT NULL CONSTRAINT DF_LugaresGuardados_RecibirAvisos DEFAULT (1),
         FechaAlta DATETIME2 NOT NULL CONSTRAINT DF_LugaresGuardados_FechaAlta DEFAULT (SYSUTCDATETIME()),
-        CONSTRAINT FK_LugaresGuardados_Cuentas FOREIGN KEY (IdCuenta) REFERENCES dbo.Cuentas(IdCuenta)
+        CONSTRAINT FK_LugaresGuardados_Cuentas FOREIGN KEY (IdCuenta) REFERENCES dbo.Cuentas(IdCuenta),
+        CONSTRAINT CK_LugaresGuardados_Srid CHECK (Geom.STSrid = 4326)
     );
+END;
+GO
+
+-- 3b. Migración: la primera versión del script creó Geom como geography. Se convierte a geometry SRID 4326
+--     conservando cada punto (el WKB de geography ya trae X = longitud, Y = latitud). Una sola transacción;
+--     no hace nada si Geom ya es geometry.
+IF EXISTS (SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id
+           WHERE c.object_id = OBJECT_ID(N'dbo.LugaresGuardados') AND c.name = N'Geom' AND t.name = N'geography')
+BEGIN
+    SET XACT_ABORT ON;
+    BEGIN TRANSACTION;
+    EXEC (N'ALTER TABLE dbo.LugaresGuardados ADD GeomPlano geometry NULL;');
+    EXEC (N'UPDATE dbo.LugaresGuardados SET GeomPlano = geometry::STGeomFromWKB(Geom.STAsBinary(), 4326);');
+    EXEC (N'ALTER TABLE dbo.LugaresGuardados DROP COLUMN Geom;');
+    EXEC sp_rename N'dbo.LugaresGuardados.GeomPlano', N'Geom', N'COLUMN';
+    EXEC (N'ALTER TABLE dbo.LugaresGuardados ALTER COLUMN Geom geometry NOT NULL;');
+    COMMIT TRANSACTION;
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_LugaresGuardados_Srid' AND parent_object_id = OBJECT_ID(N'dbo.LugaresGuardados'))
+BEGIN
+    ALTER TABLE dbo.LugaresGuardados ADD CONSTRAINT CK_LugaresGuardados_Srid CHECK (Geom.STSrid = 4326);
 END;
 GO
 
@@ -182,6 +236,6 @@ SELECT t.name AS Tabla,
        (SELECT COUNT(*) FROM sys.columns c WHERE c.object_id = t.object_id) AS TotalColumnas,
        (SELECT COUNT(*) FROM sys.indexes i WHERE i.object_id = t.object_id AND i.is_hypothetical = 0) AS TotalIndices
 FROM sys.tables t
-WHERE t.name IN (N'Cuentas', N'CuentaRoles', N'LugaresGuardados', N'DispositivosPush', N'SuscripcionesZona', N'NotificacionesEnviadas')
+WHERE t.name IN (N'Cuentas', N'CuentaRoles', N'CuentaRolesHistorial', N'LugaresGuardados', N'DispositivosPush', N'SuscripcionesZona', N'NotificacionesEnviadas')
 ORDER BY t.name;
 GO

@@ -23,6 +23,7 @@ public static class AccountRateLimits
     {
         var permit = ReadPositive(configuration, "RateLimits:PorCuenta:PermitLimit", 30);
         var window = TimeSpan.FromSeconds(ReadPositive(configuration, "RateLimits:PorCuenta:WindowSeconds", 60));
+        services.AddLoginAttemptThrottle();
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;

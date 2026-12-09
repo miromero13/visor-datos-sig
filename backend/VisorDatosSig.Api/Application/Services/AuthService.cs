@@ -10,8 +10,35 @@ public sealed class AuthenticationInfrastructureException : Exception
     public AuthenticationInfrastructureException() : base("Authentication infrastructure is unavailable.") { }
 }
 
-public sealed class AuthService(IConfiguration configuration, ILogger<AuthService> logger) : ILocalCredentialVerifier
+public sealed class AuthService(IConfiguration configuration, ILogger<AuthService> logger) : ILocalCredentialVerifier, ILocalUserDirectory
 {
+    /// <summary>The active local user with this login (no password check, no roles), or null. Used by administrators to link accounts (D30).</summary>
+    public async Task<AuthUser?> FindActiveByLoginAsync(string login, CancellationToken cancellationToken)
+    {
+        var connectionString = configuration.GetConnectionString("MigrationDb");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            logger.LogError("Authentication configuration is unavailable.");
+            throw new AuthenticationInfrastructureException();
+        }
+        try
+        {
+            await using var connection = new SqlConnection(connectionString);
+            await connection.OpenAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT u.IdUsuario, u.Login, u.Nombre FROM dbo.Usuarios u WHERE u.Login = @login AND u.Activo = 1";
+            command.Parameters.Add("@login", System.Data.SqlDbType.NVarChar, 50).Value = login;
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            return await reader.ReadAsync(cancellationToken) ? new AuthUser(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), []) : null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (SqlException exception)
+        {
+            logger.LogError("Local user lookup SQL failure: {ExceptionType}, error number {SqlErrorNumber}, state {SqlErrorState}.", exception.GetType().Name, exception.Number, exception.State);
+            throw new AuthenticationInfrastructureException();
+        }
+    }
+
     public async Task<AuthUser?> AuthenticateAsync(string login, string password, CancellationToken cancellationToken)
     {
         var connectionString = configuration.GetConnectionString("MigrationDb");

@@ -11,20 +11,50 @@ Idempotente; `--migrate-database` lo ejecuta después de `10_Asignaciones_Tracki
 | Tabla | Notas |
 |---|---|
 | `Cuentas` | `GoogleSub` e `IdUsuarioLocal` son únicos solo cuando no son NULL (índices filtrados). Una cuenta `Eliminada` no tiene `GoogleSub`, `IdUsuarioLocal`, `Email` ni `Nombre` (restricción `CK_Cuentas_Eliminada`). |
-| `CuentaRoles` | `Ciudadano`, `Validador`, `Cuadrilla`, `Administrador`. `AsignadoPor` es la cuenta administradora (NULL para el `Ciudadano` inicial). |
-| `LugaresGuardados` | `Geom` es `geography` POINT en SRID 4326; `CeldaH3` es el índice H3 como `BIGINT`. |
+| `CuentaRoles` | `Ciudadano`, `Validador`, `Cuadrilla`, `Administrador`. `AsignadoPor` es la cuenta administradora (NULL para el `Ciudadano` inicial y para el `Administrador` asignado por configuración; el historial dice cuál). |
+| `CuentaRolesHistorial` | Auditoría: una fila por cada rol asignado o retirado (`Accion` = `Asignado` o `Retirado`), con `AsignadoPor` = `IdCuenta` de la administradora, `configuracion` (administradores iniciales) o `sistema` (`Ciudadano` inicial; retiro de todos los roles al eliminar la cuenta) y `Fecha` (UTC). Se conserva al eliminar la cuenta. |
+| `LugaresGuardados` | `Geom` es `geometry` POINT en SRID 4326 (X = longitud, Y = latitud), como todas las columnas espaciales del plan (§7); `CK_LugaresGuardados_Srid` exige SRID 4326. `CeldaH3` es el índice H3 como `BIGINT`. |
 | `DispositivosPush`, `SuscripcionesZona`, `NotificacionesEnviadas` | Se borran al eliminar la cuenta. `NotificacionesEnviadas.IdIncidente` no tiene FK hasta que exista `dbo.Incidentes` (Etapa 5). |
 
-El script no crea cuentas. La primera persona administradora se asigna a mano
-después de su primer ingreso con Google:
+### Migración de `LugaresGuardados.Geom` (geography → geometry)
 
-```sql
-INSERT dbo.CuentaRoles (IdCuenta, Rol, AsignadoPor, FechaAsignacion)
-SELECT IdCuenta, 'Administrador', NULL, SYSUTCDATETIME()
-FROM dbo.Cuentas WHERE Email = N'<correo verificado de la persona>' AND Estado = 'Activa';
-```
+La primera versión del script creaba `Geom` como `geography`. El script actual lo
+detecta (`sys.columns` + `sys.types`) y, en una sola transacción, agrega
+`GeomPlano geometry`, copia cada punto con
+`geometry::STGeomFromWKB(Geom.STAsBinary(), 4326)` (mismo X = longitud,
+Y = latitud), borra la columna vieja, renombra `GeomPlano` a `Geom`, la deja
+`NOT NULL` y después agrega `CK_LugaresGuardados_Srid`. Si `Geom` ya es
+`geometry` no hace nada. No hace falta ningún paso manual: basta
+`--migrate-database`. Probado en CI (`SqlCuentaRepositoryTests`).
+
+### Primera persona administradora (configuración)
+
+El script no crea cuentas. La primera administradora sale de la configuración:
+
+- `AlertaCrucena__AdministradoresIniciales`: correos de Google separados por comas
+  (sin distinguir mayúsculas; se ignoran espacios y entradas vacías).
+- Al entrar con Google, si el correo del token está **verificado** y está en la
+  lista, la cuenta (nueva o existente, activa) recibe `Administrador`. Queda en
+  `CuentaRolesHistorial` con `AsignadoPor = 'configuracion'` y en el log
+  `AlertaRolesAssigned` con `login = configuracion`. Un correo sin verificar nunca
+  la recibe (Google ya rechaza el ingreso con `401`). Una cuenta suspendida no
+  recibe nada.
+- **Quitar un correo de la lista no retira el rol**: la cuenta sigue siendo
+  administradora. Para retirarlo, otra administradora usa
+  `PUT /api/admin/cuentas/{id}/roles`.
 
 Las siguientes se asignan con `PUT /api/admin/cuentas/{id}/roles`.
+
+### Siempre queda una administradora activa
+
+Ningún cambio puede dejar cero cuentas activas con `Administrador`, lo haga quien
+lo haga: `PUT /api/admin/cuentas/{id}/roles` responde `409` («No puede quedar
+Alerta Cruceña sin una persona administradora activa…») y
+`DELETE /api/cuentas/yo` de la última administradora activa responde `409`
+(«Sos la única persona administradora activa…») sin borrar ningún dato. El
+repositorio lo verifica dentro de la transacción (`UPDLOCK, HOLDLOCK` sobre las
+demás administradoras). Hoy no hay endpoint de suspensión; cuando exista debe
+aplicar la misma regla.
 
 ## Sesiones y tipos de identidad
 
@@ -51,32 +81,74 @@ Las siguientes se asignan con `PUT /api/admin/cuentas/{id}/roles`.
 
 ## Equipo: Google o cuenta local (D30, V31)
 
-1. La persona entra con Google y una administradora le asigna un rol del equipo.
-2. Con ese rol llama `POST /api/cuentas/yo/vincular-local` con su usuario y
-   contraseña locales (verificados con `AuthService`). Una cuenta local solo se
-   vincula a una cuenta (`409` si ya está vinculada a otra).
-3. Desde entonces `POST /api/auth/alerta/local` con las credenciales locales abre
-   la sesión de la misma cuenta, con los mismos roles. Sin vínculo responde `403`.
+"El equipo entra al panel con Google o con su cuenta local." Tres caminos al vínculo:
+
+1. **La propia persona (con Google):** entra con Google, una administradora le
+   asigna un rol del equipo y ella llama `POST /api/cuentas/yo/vincular-local` con
+   su usuario y contraseña locales (verificados con `AuthService`).
+2. **Una administradora vincula una cuenta existente:**
+   `PUT /api/admin/cuentas/{id}/usuario-local` con `{ "login": "..." }`. La cuenta
+   debe tener un rol del equipo.
+3. **Una administradora crea la cuenta de alguien sin Google:**
+   `POST /api/admin/cuentas/local` con `{ "login": "...", "roles": ["Cuadrilla"] }`.
+   Crea una cuenta sin `GoogleSub` ni correo, con el nombre del usuario local,
+   vinculada y con esos roles (al menos uno del equipo). Si esa persona entra
+   después con Google obtiene otra cuenta (ciudadana); no se fusionan.
+
+Una cuenta local solo se vincula a una cuenta (`409` si ya está vinculada a otra).
+Desde entonces `POST /api/auth/alerta/local` con las credenciales locales abre la
+sesión de la misma cuenta, con los mismos roles (`/panel` ofrece "Ingresá con tu
+cuenta local del equipo"). Sin vínculo responde `403` con «Tu cuenta local todavía
+no está vinculada a Alerta Cruceña. Ingresá con Google y vinculala desde tu cuenta,
+o pedile a una persona administradora que la vincule.»
 
 `POST /api/auth/login` y el resto del módulo de agua no cambiaron: la cuenta
-local sigue entrando con sus roles del agua, esté vinculada o no.
+local sigue entrando con sus roles del agua, esté vinculada o no. La única
+diferencia es el límite de intentos fallidos (abajo), compartido por los tres
+endpoints que verifican credenciales locales.
+
+## Intentos fallidos con credenciales locales
+
+`POST /api/auth/login`, `POST /api/auth/alerta/local` y
+`POST /api/cuentas/yo/vincular-local` comparten `LoginAttemptThrottle`
+(en memoria, por instancia de la API):
+
+- Cuenta los fallos de credenciales en una ventana fija, por usuario normalizado
+  (sin espacios, sin distinguir mayúsculas) y por IP del cliente.
+- Al llegar al límite de cualquiera de las dos claves, responde `429` con
+  `Retry-After` y «Demasiados intentos fallidos de inicio de sesión. Esperá unos
+  minutos y volvé a intentar.» sin verificar la contraseña, hasta que termina la
+  ventana.
+- Un ingreso correcto reinicia el contador de ese usuario; el de la IP sigue
+  (una cuenta válida no sirve para reiniciar el contador de una dirección).
+- Los campos vacíos y los errores de infraestructura (`503`) no cuentan.
+- Configuración: `RateLimits__Login__MaxFallosPorUsuario` (5),
+  `RateLimits__Login__MaxFallosPorIp` (20), `RateLimits__Login__VentanaSegundos` (900).
+- La IP es `Connection.RemoteIpAddress`. **Detrás de Traefik es la IP del proxy**
+  hasta que la API use `UseForwardedHeaders` con los proxies conocidos (no está
+  configurado todavía; pendiente para el despliegue). Mientras tanto el límite por
+  IP actúa como límite global de fallos; el límite por usuario funciona igual.
 
 ## Endpoints
 
 | Método y ruta | Acceso | Respuestas |
 |---|---|---|
 | `POST /api/auth/google` | Anónimo | 200 sesión; 400 sin token; 401 token inválido o correo sin verificar; 403 cuenta suspendida; 503 sin `GoogleAuth:ClientIds` o sin acceso a Google. |
-| `POST /api/auth/alerta/local` | Anónimo | 200 sesión; 401 credenciales; 403 sin vínculo o suspendida. |
+| `POST /api/auth/alerta/local` | Anónimo | 200 sesión; 401 credenciales; 403 sin vínculo o suspendida; 429 demasiados intentos fallidos. |
 | `GET /api/cuentas/yo` | Cuenta | Datos propios y roles (nunca el `sub` de Google). |
-| `DELETE /api/cuentas/yo` | Cuenta | 204; 503 si falla un paso (la cuenta sigue activa y se puede reintentar). |
-| `POST /api/cuentas/yo/vincular-local` | Validador, Cuadrilla o Administrador; límite por cuenta | 200; 400 credenciales; 409 ya vinculada. |
+| `DELETE /api/cuentas/yo` | Cuenta | 204; 409 si es la última administradora activa; 503 si falla un paso (la cuenta sigue activa y se puede reintentar). |
+| `POST /api/cuentas/yo/vincular-local` | Validador, Cuadrilla o Administrador; límite por cuenta | 200; 400 credenciales; 409 ya vinculada; 429 demasiados intentos fallidos. |
 | `GET /api/admin/cuentas?q=&page=&pageSize=` | Administrador | Cuentas no eliminadas, más nuevas primero. |
-| `PUT /api/admin/cuentas/{id}/roles` | Administrador | `{ "roles": [...] }` reemplaza los roles; 400 rol inválido o lista vacía; 404 cuenta inexistente o eliminada; 409 si la persona se quita a sí misma `Administrador`. Queda registrado quién asignó (`AsignadoPor` y el log `AlertaRolesAssigned`). |
+| `PUT /api/admin/cuentas/{id}/roles` | Administrador | `{ "roles": [...] }` reemplaza los roles; 400 rol inválido o lista vacía; 404 cuenta inexistente o eliminada; 409 si la persona se quita a sí misma `Administrador` o si no quedaría ninguna administradora activa. Queda registrado quién asignó (`AsignadoPor`, `CuentaRolesHistorial` y el log `AlertaRolesAssigned`). |
+| `GET /api/admin/cuentas/{id}/historial-roles` | Administrador | `{ items: [{ rol, accion, asignadoPor, fecha }] }`, del más antiguo al más nuevo (también de cuentas eliminadas); 404 cuenta inexistente. |
+| `PUT /api/admin/cuentas/{id}/usuario-local` | Administrador | `{ "login": "..." }` vincula un usuario local activo; 200; 400 sin usuario; 404 usuario local o cuenta inexistente; 409 la cuenta no tiene rol del equipo, ya está vinculada a otro usuario, o el usuario ya está vinculado a otra cuenta. |
+| `POST /api/admin/cuentas/local` | Administrador | `{ "login": "...", "roles": [...] }` crea una cuenta del equipo sin Google; 201; 400 sin usuario, rol inválido o sin rol del equipo; 404 usuario local inexistente; 409 el usuario ya está vinculado. |
 
 ## Eliminación de cuenta (D19, §14, V21)
 
-`CuentaEliminacionService` ejecuta cada `ICuentaDatosEliminables` registrado y
-después `MarcarEliminadaAsync` (quita roles, vínculo local, `GoogleSub`, correo y
+`CuentaEliminacionService` primero rechaza a la última administradora activa
+(`409`, sin borrar nada), ejecuta cada `ICuentaDatosEliminables` registrado y
+después `MarcarEliminadaAsync` (quita roles con su fila `Retirado`/`sistema` en el historial, vínculo local, `GoogleSub`, correo y
 nombre; `Estado = Eliminada`, `FechaEliminacion`), y revoca todas las sesiones.
 Cada paso es idempotente.
 
@@ -103,14 +175,17 @@ después de `UseAuthorization()`. No limita solicitudes sin cuenta.
 - `GoogleAuth__ClientIds`: IDs de cliente OAuth de Android y de la web, separados por comas.
 - `Jwt__SigningKey` (ya existente).
 - `CORS_ALLOWED_ORIGINS` (ya existente; `https://alerta.devhooh.com`).
-- Opcionales: `RateLimits__PorCuenta__PermitLimit`, `RateLimits__PorCuenta__WindowSeconds`.
+- `AlertaCrucena__AdministradoresIniciales`: correos de Google verificados de las primeras administradoras, separados por comas.
+- Opcionales: `RateLimits__PorCuenta__PermitLimit`, `RateLimits__PorCuenta__WindowSeconds`,
+  `RateLimits__Login__MaxFallosPorUsuario`, `RateLimits__Login__MaxFallosPorIp`, `RateLimits__Login__VentanaSegundos`.
 - Web: `VITE_GOOGLE_CLIENT_ID` (ver `frontend/docs/deployment.md`).
 
 ## Pruebas
 
 - Sin SQL Server: `GoogleAuthEndpointTests`, `CuentaEndpointTests`,
-  `LocalLoginRegressionTests`, `GoogleSigningKeysTests`, `CuentasScriptTests`
-  (JWKS falso y repositorio en memoria).
+  `AdministradoresInicialesTests`, `AdminCuentaLocalTests`, `UltimoAdministradorTests`,
+  `LoginThrottleTests`, `LocalLoginRegressionTests`, `GoogleSigningKeysTests`,
+  `CuentasScriptTests` (JWKS falso y repositorio en memoria).
 - Con SQL Server en contenedor: `SqlCuentaRepositoryTests` (Testcontainers). Solo
   corren con `CI=true` (GitHub Actions) o `VISOR_SQL_CONTAINER_TESTS=1`; en local se
   informan como omitidas y no necesitan Docker.

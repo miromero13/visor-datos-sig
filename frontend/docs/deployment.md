@@ -93,14 +93,20 @@ público, D40) ofrecen "Ingresá con Google" con Google Identity Services.
   ingreso con cuenta local.
 - Con la variable, el script `https://accounts.google.com/gsi/client` se carga
   solo cuando se muestra el botón. El ID de cliente no es secreto, pero como las
-  demás `VITE_*` se incorpora al bundle al compilar: el `Dockerfile` actual no la
-  recibe como argumento, así que hay que agregarla antes de usarla en la imagen.
+  demás `VITE_*` se incorpora al bundle al compilar: el `Dockerfile` la recibe
+  como argumento de compilación (`ARG VITE_GOOGLE_CLIENT_ID`).
 - En Google Cloud, el cliente web debe tener como orígenes JavaScript
   autorizados los dominios de la web (por ejemplo `https://alerta.devhooh.com`).
 - nginx no envía `Content-Security-Policy`; si se agrega una, debe permitir
   `https://accounts.google.com` en `script-src`, `frame-src` y `connect-src`.
 - `/login` (módulo de agua) no cambió. En `/panel`, no tener sesión del agua no
   redirige a `/login`.
+- `/panel` también ofrece "Ingresá con tu cuenta local del equipo"
+  (`POST /api/auth/alerta/local`, D30). Una persona sin Google entra así cuando
+  una administradora vinculó su usuario local; sin vínculo la API responde el
+  mensaje «Tu cuenta local todavía no está vinculada…» y, tras demasiados
+  intentos fallidos, `429` («Demasiados intentos fallidos…»). Ver
+  `backend/docs/cuentas.md`.
 
 ## Coolify y dominios
 

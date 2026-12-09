@@ -67,7 +67,7 @@ describe("PanelPage (/panel)", () => {
     vi.stubGlobal("fetch", vi.fn()
       .mockResolvedValueOnce(json(401, {}))
       .mockResolvedValueOnce(json(401, {}))
-      .mockResolvedValueOnce(json(403, { detail: "Tu cuenta local no está vinculada a Alerta Cruceña. Ingresá con Google y vinculala desde tu cuenta." })));
+      .mockResolvedValueOnce(json(403, { detail: "Tu cuenta local todavía no está vinculada a Alerta Cruceña. Ingresá con Google y vinculala desde tu cuenta, o pedile a una persona administradora que la vincule." })));
     vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "");
     renderPanel({ withGoogle: false });
     expect(await screen.findByRole("button", { name: "Ingresar con cuenta local" })).toBeInTheDocument();
@@ -75,7 +75,28 @@ describe("PanelPage (/panel)", () => {
     fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: "luis" } });
     fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "clave-local" } });
     fireEvent.click(screen.getByRole("button", { name: "Ingresar con cuenta local" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Tu cuenta local no está vinculada a Alerta Cruceña.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tu cuenta local todavía no está vinculada a Alerta Cruceña.");
+    expect(screen.queryByText(/Sesión iniciada como/)).not.toBeInTheDocument();
+  });
+
+  it("tells a team member without Google how to enter with the local account", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json(401, {})).mockResolvedValueOnce(json(401, {})));
+    renderPanel({ withGoogle: false });
+    expect(await screen.findByText("Ingresá con tu cuenta local del equipo")).toBeInTheDocument();
+    expect(screen.getByText("¿No tenés cuenta de Google? Pedile a una persona administradora que vincule tu usuario local; después entrás acá con tu usuario y contraseña.")).toBeInTheDocument();
+  });
+
+  it("shows the throttling message after too many failed local attempts", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(json(401, {}))
+      .mockResolvedValueOnce(json(401, {}))
+      .mockResolvedValueOnce(json(429, { detail: "Demasiados intentos fallidos de inicio de sesión. Esperá unos minutos y volvé a intentar." })));
+    renderPanel({ withGoogle: false });
+    fireEvent.change(await screen.findByLabelText("Usuario"), { target: { value: "luis" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "otra" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ingresar con cuenta local" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Demasiados intentos fallidos de inicio de sesión. Esperá unos minutos y volvé a intentar.");
+    expect((screen.getByLabelText("Contraseña") as HTMLInputElement).value).toBe("otra");
   });
 
   it("deletes the account only after confirmation", async () => {

@@ -12,6 +12,8 @@ public sealed record GoogleLoginRequest(string? IdToken, bool RememberMe = false
 public sealed record AlertaLocalLoginRequest(string? Login, string? Password, bool RememberMe = false);
 public sealed record VincularLocalRequest(string? Login, string? Password);
 public sealed record AsignarRolesRequest(string[]? Roles);
+public sealed record VincularUsuarioLocalRequest(string? Login);
+public sealed record CrearCuentaLocalRequest(string? Login, string[]? Roles);
 
 /// <summary>
 /// Alerta Cruceña accounts (plan §5.3, §8, Etapa 3): Google sign-in, sessions, the team link to a local account (D30),
@@ -22,10 +24,18 @@ public static class CuentaEndpoints
     private const string InvalidGoogleToken = "No pudimos validar tu inicio de sesión con Google. Volvé a intentar.";
     private const string Suspended = "Tu cuenta de Alerta Cruceña está suspendida.";
     private const string Unavailable = "El servicio de cuentas no está disponible. Volvé a intentar en unos minutos.";
+    private const string NotFound = "La cuenta no existe.";
+    private const string LastAdmin = "No puede quedar Alerta Cruceña sin una persona administradora activa. Asigná el rol Administrador a otra cuenta antes de quitarlo.";
+    private const string LocalLinkedElsewhere = "Esa cuenta local ya está vinculada a otra cuenta de Alerta Cruceña.";
+    internal const string LocalNotLinked = "Tu cuenta local todavía no está vinculada a Alerta Cruceña. Ingresá con Google y vinculala desde tu cuenta, o pedile a una persona administradora que la vincule.";
+    private static readonly string[] RolesDelEquipo = [RolesAlerta.Validador, RolesAlerta.Cuadrilla, RolesAlerta.Administrador];
 
     public static IServiceCollection AddAlertaCuentas(this IServiceCollection services, IConfiguration configuration)
     {
         services.TryAddSingleton(GoogleAuthOptions.From(configuration));
+        services.TryAddSingleton(AdministradoresIniciales.From(configuration));
+        // Administrator linking (D30) looks local users up in dbo.Usuarios through AuthService.
+        services.TryAddSingleton<ILocalUserDirectory>(sp => sp.GetRequiredService<AuthService>());
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IGoogleSigningKeys>(sp => new GoogleJwksSigningKeys(
             new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15) }) { Timeout = TimeSpan.FromSeconds(10) },
@@ -70,6 +80,22 @@ public static class CuentaEndpoints
         _ => ((HttpStatusCode)status).ToString()
     };
 
+    /// <summary>The roles in canonical order, or the 400 problem for an empty list or an unknown role.</summary>
+    private static (string[]? Roles, IResult? Problem) ParseRoles(string[]? requested)
+    {
+        if (requested is not { Length: > 0 }) return (null, Problem(400, "Indicá al menos un rol."));
+        var roles = new List<string>();
+        foreach (var value in requested)
+        {
+            var rol = RolesAlerta.Normalizar(value);
+            if (rol is null) return (null, Problem(400, $"Rol no válido: {value}. Roles permitidos: {string.Join(", ", RolesAlerta.Todos)}."));
+            if (!roles.Contains(rol)) roles.Add(rol);
+        }
+        return (RolesAlerta.Todos.Where(roles.Contains).ToArray(), null);
+    }
+
+    private static object HistorialDto(CambioRol cambio) => new { rol = cambio.Rol, accion = cambio.Accion, asignadoPor = cambio.AsignadoPor, fecha = cambio.Fecha };
+
     private static IResult StartSession(HttpContext context, Cuenta cuenta, bool rememberMe, JwtTokenService tokens, SessionRegistry sessions)
     {
         var sid = sessions.Create(SessionRegistry.CuentaSubject(cuenta.Id));
@@ -80,7 +106,7 @@ public static class CuentaEndpoints
 
     public static IEndpointRouteBuilder MapAlertaCuentas(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/api/auth/google", async (GoogleLoginRequest request, GoogleIdTokenValidator validator, ICuentaRepository cuentas, JwtTokenService tokens, SessionRegistry sessions, AuthAuditService audit, TimeProvider time, HttpContext context, ILogger<GoogleIdTokenValidator> logger, CancellationToken cancellationToken) =>
+        app.MapPost("/api/auth/google", async (GoogleLoginRequest request, GoogleIdTokenValidator validator, ICuentaRepository cuentas, AdministradoresIniciales administradoresIniciales, JwtTokenService tokens, SessionRegistry sessions, AuthAuditService audit, TimeProvider time, HttpContext context, ILogger<GoogleIdTokenValidator> logger, CancellationToken cancellationToken) =>
         {
             if (string.IsNullOrWhiteSpace(request.IdToken)) return Problem(400, "Falta el token de inicio de sesión de Google.");
             var result = await validator.ValidateAsync(request.IdToken, cancellationToken);
@@ -102,6 +128,12 @@ public static class CuentaEndpoints
             {
                 var cuenta = await cuentas.UpsertGoogleAsync(result.Identity!, time.GetUtcNow(), cancellationToken);
                 if (cuenta.Estado != EstadosCuenta.Activa) { audit.Record("AlertaLoginRejected", login: "cuenta:" + cuenta.Id, reason: cuenta.Estado); return Problem(403, Suspended); }
+                if (administradoresIniciales.Incluye(result.Identity!) && !cuenta.Roles.Contains(RolesAlerta.Administrador))
+                {
+                    // First administrator from configuration; recorded in the history as assigned by "configuracion".
+                    cuenta = await cuentas.AsignarRolPorConfiguracionAsync(cuenta.Id, RolesAlerta.Administrador, time.GetUtcNow(), cancellationToken) ?? cuenta;
+                    audit.Record("AlertaRolesAssigned", login: OrigenesRol.Configuracion, reason: $"cuenta:{cuenta.Id};roles:{string.Join(',', cuenta.Roles)}");
+                }
                 audit.Record("AlertaGoogleLoginSucceeded", login: "cuenta:" + cuenta.Id);
                 return StartSession(context, cuenta, request.RememberMe, tokens, sessions);
             }
@@ -112,16 +144,18 @@ public static class CuentaEndpoints
             }
         }).AllowAnonymous();
 
-        app.MapPost("/api/auth/alerta/local", async (AlertaLocalLoginRequest request, ILocalCredentialVerifier local, ICuentaRepository cuentas, JwtTokenService tokens, SessionRegistry sessions, AuthAuditService audit, TimeProvider time, HttpContext context, ILogger<GoogleIdTokenValidator> logger, CancellationToken cancellationToken) =>
+        app.MapPost("/api/auth/alerta/local", async (AlertaLocalLoginRequest request, ILocalCredentialVerifier local, LoginAttemptThrottle throttle, ICuentaRepository cuentas, JwtTokenService tokens, SessionRegistry sessions, AuthAuditService audit, TimeProvider time, HttpContext context, ILogger<GoogleIdTokenValidator> logger, CancellationToken cancellationToken) =>
         {
             if (string.IsNullOrWhiteSpace(request.Login) || string.IsNullOrEmpty(request.Password)) return LocalAuthEndpoints.AuthProblem("Debe ingresar su usuario y contraseña.");
+            if (throttle.Rejection(context, request.Login) is { } throttled) { audit.Record("AlertaLocalLoginThrottled", login: request.Login, reason: "too_many_failures"); return throttled; }
             try
             {
                 var user = await local.AuthenticateAsync(request.Login, request.Password, cancellationToken);
-                if (user is null) { audit.Record("AlertaLocalLoginFailed", login: request.Login, reason: "invalid_credentials_or_inactive"); return LocalAuthEndpoints.AuthProblem(); }
+                if (user is null) { throttle.RecordFailure(context, request.Login); audit.Record("AlertaLocalLoginFailed", login: request.Login, reason: "invalid_credentials_or_inactive"); return LocalAuthEndpoints.AuthProblem(); }
+                throttle.RecordSuccess(request.Login);
                 var cuenta = await cuentas.FindByUsuarioLocalAsync(user.Id, cancellationToken);
                 if (cuenta is null || cuenta.Estado == EstadosCuenta.Eliminada)
-                    return Problem(403, "Tu cuenta local no está vinculada a Alerta Cruceña. Ingresá con Google y vinculala desde tu cuenta.");
+                    return Problem(403, LocalNotLinked);
                 if (cuenta.Estado != EstadosCuenta.Activa) return Problem(403, Suspended);
                 await cuentas.TouchAsync(cuenta.Id, time.GetUtcNow(), cancellationToken);
                 audit.Record("AlertaLocalLoginSucceeded", user.Id, user.Login, reason: "cuenta:" + cuenta.Id);
@@ -201,6 +235,10 @@ public static class CuentaEndpoints
             {
                 await eliminacion.EliminarAsync(id, time.GetUtcNow(), cancellationToken);
             }
+            catch (UltimoAdministradorException)
+            {
+                return Problem(409, "Sos la única persona administradora activa. Asigná el rol Administrador a otra cuenta antes de eliminar la tuya.");
+            }
             catch (Exception exception) when (exception is SqlException or InvalidOperationException or IOException)
             {
                 logger.LogError(exception, "Account deletion failed for account {IdCuenta}; it stays active and can be retried.", id);
@@ -211,18 +249,20 @@ public static class CuentaEndpoints
             return Results.NoContent();
         }).RequireAuthorization(ApiAuthentication.AlertaCuentaPolicy);
 
-        app.MapPost("/api/cuentas/yo/vincular-local", async (VincularLocalRequest request, ClaimsPrincipal principal, ILocalCredentialVerifier local, ICuentaRepository cuentas, AuthAuditService audit, CancellationToken cancellationToken) =>
+        app.MapPost("/api/cuentas/yo/vincular-local", async (VincularLocalRequest request, ClaimsPrincipal principal, ILocalCredentialVerifier local, LoginAttemptThrottle throttle, ICuentaRepository cuentas, AuthAuditService audit, HttpContext context, CancellationToken cancellationToken) =>
         {
             var id = JwtTokenService.CuentaIdFromPrincipal(principal);
             if (string.IsNullOrWhiteSpace(request.Login) || string.IsNullOrEmpty(request.Password)) return Problem(400, "Ingresá el usuario y la contraseña de tu cuenta local.");
+            if (throttle.Rejection(context, request.Login) is { } throttled) { audit.Record("AlertaLocalLinkThrottled", login: request.Login, reason: "cuenta:" + id); return throttled; }
             try
             {
                 var user = await local.AuthenticateAsync(request.Login, request.Password, cancellationToken);
-                if (user is null) { audit.Record("AlertaLocalLinkFailed", login: request.Login, reason: "cuenta:" + id); return Problem(400, "Usuario o contraseña de la cuenta local incorrectos."); }
+                if (user is null) { throttle.RecordFailure(context, request.Login); audit.Record("AlertaLocalLinkFailed", login: request.Login, reason: "cuenta:" + id); return Problem(400, "Usuario o contraseña de la cuenta local incorrectos."); }
+                throttle.RecordSuccess(request.Login);
                 var result = await cuentas.VincularLocalAsync(id, user.Id, cancellationToken);
                 switch (result)
                 {
-                    case VinculoLocalResultado.LocalVinculadaAOtraCuenta: return Problem(409, "Esa cuenta local ya está vinculada a otra cuenta de Alerta Cruceña.");
+                    case VinculoLocalResultado.LocalVinculadaAOtraCuenta: return Problem(409, LocalLinkedElsewhere);
                     case VinculoLocalResultado.CuentaVinculadaAOtroLocal: return Problem(409, "Tu cuenta ya está vinculada a otra cuenta local.");
                     case VinculoLocalResultado.CuentaNoEncontrada: return Problem(401, "Tu sesión venció. Ingresá de nuevo.");
                 }
@@ -249,23 +289,76 @@ public static class CuentaEndpoints
         app.MapPut("/api/admin/cuentas/{id:guid}/roles", async (Guid id, AsignarRolesRequest request, ClaimsPrincipal principal, ICuentaRepository cuentas, AuthAuditService audit, TimeProvider time, CancellationToken cancellationToken) =>
         {
             var admin = JwtTokenService.CuentaIdFromPrincipal(principal);
-            if (request.Roles is not { Length: > 0 }) return Problem(400, "Indicá al menos un rol.");
-            var roles = new List<string>();
-            foreach (var requested in request.Roles)
-            {
-                var rol = RolesAlerta.Normalizar(requested);
-                if (rol is null) return Problem(400, $"Rol no válido: {requested}. Roles permitidos: {string.Join(", ", RolesAlerta.Todos)}.");
-                if (!roles.Contains(rol)) roles.Add(rol);
-            }
-            if (id == admin && !roles.Contains(RolesAlerta.Administrador))
+            var (roles, invalid) = ParseRoles(request.Roles);
+            if (invalid is not null) return invalid;
+            if (id == admin && !roles!.Contains(RolesAlerta.Administrador))
                 return Problem(409, "No podés quitarte el rol Administrador. Pedíselo a otra persona administradora.");
             try
             {
-                var updated = await cuentas.SetRolesAsync(id, RolesAlerta.Todos.Where(roles.Contains).ToArray(), admin, time.GetUtcNow(), cancellationToken);
-                if (updated is null) return Problem(404, "La cuenta no existe.");
+                var updated = await cuentas.SetRolesAsync(id, roles!, admin, time.GetUtcNow(), cancellationToken);
+                if (updated is null) return Problem(404, NotFound);
                 audit.Record("AlertaRolesAssigned", login: "cuenta:" + admin, reason: $"cuenta:{id};roles:{string.Join(',', updated.Roles)}");
                 return Results.Ok(Envelope(updated));
             }
+            catch (UltimoAdministradorException) { return Problem(409, LastAdmin); }
+            catch (SqlException) { return Problem(503, Unavailable); }
+        }).RequireAuthorization(ApiAuthentication.AlertaAdministradorPolicy);
+
+        app.MapGet("/api/admin/cuentas/{id:guid}/historial-roles", async (Guid id, ICuentaRepository cuentas, CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var historial = await cuentas.HistorialRolesAsync(id, cancellationToken);
+                if (historial is null) return Problem(404, NotFound);
+                return Results.Ok(new { data = new { items = historial.Select(HistorialDto) }, meta = new { } });
+            }
+            catch (SqlException) { return Problem(503, Unavailable); }
+        }).RequireAuthorization(ApiAuthentication.AlertaAdministradorPolicy);
+
+        // D30: a team member without Google enters /panel with the local account an administrator linked.
+        app.MapPut("/api/admin/cuentas/{id:guid}/usuario-local", async (Guid id, VincularUsuarioLocalRequest request, ClaimsPrincipal principal, ILocalUserDirectory directory, ICuentaRepository cuentas, AuthAuditService audit, CancellationToken cancellationToken) =>
+        {
+            var admin = JwtTokenService.CuentaIdFromPrincipal(principal);
+            if (string.IsNullOrWhiteSpace(request.Login)) return Problem(400, "Indicá el usuario local.");
+            try
+            {
+                var user = await directory.FindActiveByLoginAsync(request.Login.Trim(), cancellationToken);
+                if (user is null) return Problem(404, "No existe un usuario local activo con ese nombre.");
+                var cuenta = await cuentas.FindAsync(id, cancellationToken);
+                if (cuenta is null || cuenta.Estado == EstadosCuenta.Eliminada) return Problem(404, NotFound);
+                if (!cuenta.Roles.Any(RolesDelEquipo.Contains))
+                    return Problem(409, "La cuenta no tiene un rol del equipo. Asignale un rol del equipo antes de vincular su cuenta local.");
+                switch (await cuentas.VincularLocalAsync(id, user.Id, cancellationToken))
+                {
+                    case VinculoLocalResultado.LocalVinculadaAOtraCuenta: return Problem(409, LocalLinkedElsewhere);
+                    case VinculoLocalResultado.CuentaVinculadaAOtroLocal: return Problem(409, "La cuenta ya está vinculada a otra cuenta local.");
+                    case VinculoLocalResultado.CuentaNoEncontrada: return Problem(404, NotFound);
+                }
+                audit.Record("AlertaLocalLinkedByAdmin", user.Id, user.Login, reason: $"admin:{admin};cuenta:{id}");
+                return Results.Ok(Envelope((await cuentas.FindAsync(id, cancellationToken))!));
+            }
+            catch (AuthenticationInfrastructureException) { return Problem(503, Unavailable); }
+            catch (SqlException) { return Problem(503, Unavailable); }
+        }).RequireAuthorization(ApiAuthentication.AlertaAdministradorPolicy);
+
+        app.MapPost("/api/admin/cuentas/local", async (CrearCuentaLocalRequest request, ClaimsPrincipal principal, ILocalUserDirectory directory, ICuentaRepository cuentas, AuthAuditService audit, TimeProvider time, CancellationToken cancellationToken) =>
+        {
+            var admin = JwtTokenService.CuentaIdFromPrincipal(principal);
+            if (string.IsNullOrWhiteSpace(request.Login)) return Problem(400, "Indicá el usuario local.");
+            var (roles, invalid) = ParseRoles(request.Roles);
+            if (invalid is not null) return invalid;
+            if (!roles!.Any(RolesDelEquipo.Contains))
+                return Problem(400, "Una cuenta local del equipo necesita un rol del equipo: Validador, Cuadrilla o Administrador.");
+            try
+            {
+                var user = await directory.FindActiveByLoginAsync(request.Login.Trim(), cancellationToken);
+                if (user is null) return Problem(404, "No existe un usuario local activo con ese nombre.");
+                var (resultado, cuenta) = await cuentas.CrearCuentaLocalAsync(user, roles, admin, time.GetUtcNow(), cancellationToken);
+                if (resultado != VinculoLocalResultado.Vinculada || cuenta is null) return Problem(409, LocalLinkedElsewhere);
+                audit.Record("AlertaLocalAccountCreated", user.Id, user.Login, reason: $"admin:{admin};cuenta:{cuenta.Id};roles:{string.Join(',', cuenta.Roles)}");
+                return Results.Json(Envelope(cuenta), statusCode: StatusCodes.Status201Created);
+            }
+            catch (AuthenticationInfrastructureException) { return Problem(503, Unavailable); }
             catch (SqlException) { return Problem(503, Unavailable); }
         }).RequireAuthorization(ApiAuthentication.AlertaAdministradorPolicy);
 
