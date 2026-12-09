@@ -298,19 +298,6 @@ export ALERTA_RELEASE_KEY_PASSWORD=<secreto>
 # ci.yml, job alerta-crusena: versionCode del AAB; el workflow usa github.run_number. No es secreto.
 export ALERTA_VERSION_CODE=<numero-de-corrida>
 
-# --- Desarrollo local (scripts/dev/; SQL Server en Docker solo para levantar las apps, nunca para las pruebas) ---
-# Carpeta fuera del repo con la contraseña de sa generada (sa-password, permisos 600) y las fotos locales.
-# Opcional; por defecto ~/.config/visor-datos-sig. No es secreto (el archivo sí lo es).
-export VISOR_DEV_DIR=~/.config/visor-datos-sig
-# Nombre del contenedor de SQL Server local. Opcional; por defecto visor-sql-local. No es secreto.
-export VISOR_SQL_CONTAINER=visor-sql-local
-# Puerto local (solo 127.0.0.1) del SQL Server de desarrollo. Opcional; por defecto 1433. No es secreto.
-export VISOR_SQL_PORT=1433
-# Imagen del SQL Server de desarrollo (x86, corre con Rosetta en Apple Silicon). Opcional; por defecto
-# mcr.microsoft.com/mssql/server:2022-latest. No es secreto.
-export VISOR_SQL_IMAGE=mcr.microsoft.com/mssql/server:2022-latest
-# Base que usa entorno-local.sh en ConnectionStrings__MigrationDb. Opcional; por defecto VisorDatosSIG. No es secreto.
-export VISOR_SQL_DATABASE=VisorDatosSIG
 ```
 
 ---

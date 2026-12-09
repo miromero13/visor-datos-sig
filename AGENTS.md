@@ -42,8 +42,7 @@ READMEs con la sección: `README.md`, `backend/README.md`, `frontend/README.md`,
 - Todo es real: nada de datos de demostración en producción (solo en pruebas y prototipos), ni cifras, contactos o
   números de emergencia inventados; lo que no está confirmado se marca «a verificar».
 - Los textos de la interfaz van en voseo cruceño («Reportá», «Indicá»).
-- Sin Docker para las pruebas locales: Docker solo en CI (SQL Server real) y en producción. Única excepción: el
-  SQL Server de desarrollo de `scripts/dev/sqlserver-local.sh`, para levantar las apps en local (nunca para las pruebas).
+- Sin Docker en local: Docker solo en CI (SQL Server real) y en producción (Coolify). Las apps se prueban desplegadas.
 - La app Android de Alerta Cruceña vive en `alerta-crusena/` (proyecto Gradle propio); `mobile/` es GeoIT.
 - Nunca leas archivos `.env*`, secretos, llaves, `google-services.json` ni los valores de `local.properties`.
   De los scripts de compilación solo podés leer los *nombres* de las claves.
