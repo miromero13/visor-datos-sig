@@ -221,6 +221,20 @@ namespace AlertaCore.Native
         [DllImport(__DllName, EntryPoint = "alerta_dbscan", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern AlertaStatus alerta_dbscan(AlertaCoord* points, nuint len, double eps_m, uint min_points, long* out_labels);
 
+        /// <summary>
+        ///  Celda H3 de `resolution` (0..=15) que contiene el punto WGS84 en grados × 10⁷
+        ///  (misma convención que [`AlertaCoord`]). Usa el mismo `h3o` que el motor y no
+        ///  necesita un grafo cargado. Devuelve `Ok` con `*out_cell` lleno, `InvalidCoord`
+        ///  (latitud fuera de ±90° o longitud fuera de ±180°), `InvalidArgument`
+        ///  (resolución inválida) o `NullArgument`; ante un error `*out_cell` no se escribe.
+        ///
+        ///  # Safety
+        ///
+        ///  `out_cell` debe ser nulo o válido para escribir un `u64` alineado.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "alerta_h3_cell", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern AlertaStatus alerta_h3_cell(int lat_e7, int lon_e7, byte resolution, ulong* out_cell);
+
 
     }
 

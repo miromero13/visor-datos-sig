@@ -1054,9 +1054,120 @@ pub unsafe extern "C" fn alerta_dbscan(
     })
 }
 
+/// Celda H3 de `resolution` (0..=15) que contiene el punto WGS84 en grados × 10⁷
+/// (misma convención que [`AlertaCoord`]). Usa el mismo `h3o` que el motor y no
+/// necesita un grafo cargado. Devuelve `Ok` con `*out_cell` lleno, `InvalidCoord`
+/// (latitud fuera de ±90° o longitud fuera de ±180°), `InvalidArgument`
+/// (resolución inválida) o `NullArgument`; ante un error `*out_cell` no se escribe.
+///
+/// # Safety
+///
+/// `out_cell` debe ser nulo o válido para escribir un `u64` alineado.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_h3_cell(
+    lat_e7: i32,
+    lon_e7: i32,
+    resolution: u8,
+    out_cell: *mut u64,
+) -> AlertaStatus {
+    guard(|| {
+        let c = Coord::new(lat_e7, lon_e7);
+        if !c.is_valid() {
+            return fail(
+                AlertaStatus::InvalidCoord,
+                format!("coordenada inválida: ({lat_e7}, {lon_e7}) × 10⁻⁷"),
+            );
+        }
+        let Ok(res) = h3o::Resolution::try_from(resolution) else {
+            return fail(
+                AlertaStatus::InvalidArgument,
+                format!("resolución H3 inválida: {resolution}"),
+            );
+        };
+        // Misma conversión que `alerta_core::access::NodeCells`.
+        let Ok(ll) = h3o::LatLng::new(c.lat_deg(), c.lon_deg()) else {
+            return fail(AlertaStatus::InvalidCoord, "coordenada inválida");
+        };
+        let cell = u64::from(ll.to_cell(res));
+        // SAFETY: por contrato `out_cell` es nulo (se rechaza) o válido para escribir.
+        unsafe { write_out(out_cell, cell, "out_cell") }?;
+        Ok(AlertaStatus::Ok)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Celda por la ABI; `Err` con el estado si falla.
+    fn h3_cell(lat_e7: i32, lon_e7: i32, resolution: u8) -> Result<u64, AlertaStatus> {
+        let mut cell = 0u64;
+        // SAFETY: `cell` es una variable local válida para escribir.
+        let status = unsafe { alerta_h3_cell(lat_e7, lon_e7, resolution, &mut cell) };
+        if status == AlertaStatus::Ok {
+            Ok(cell)
+        } else {
+            Err(status)
+        }
+    }
+
+    #[test]
+    fn h3_cell_matches_h3o_in_santa_cruz() {
+        let points = [
+            (-177_834_000, -631_821_000), // Plaza 24 de Septiembre
+            (-177_620_000, -631_960_000), // norte
+            (-178_300_000, -631_500_000), // sur
+            (-177_800_000, -631_760_000),
+        ];
+        for (lat_e7, lon_e7) in points {
+            for res in [7u8, 9] {
+                let c = Coord::new(lat_e7, lon_e7);
+                let expected = h3o::LatLng::new(c.lat_deg(), c.lon_deg())
+                    .expect("coordenada válida")
+                    .to_cell(h3o::Resolution::try_from(res).expect("resolución válida"));
+                assert_eq!(h3_cell(lat_e7, lon_e7, res), Ok(u64::from(expected)));
+            }
+        }
+    }
+
+    #[test]
+    fn h3_cell_reference_values_for_plaza_24_de_septiembre() {
+        // Mismos valores que `AlertaCore.Tests/H3Tests.cs`.
+        assert_eq!(
+            h3_cell(-177_834_000, -631_821_000, 7),
+            Ok(0x0878_b221_a4ff_ffff)
+        );
+        assert_eq!(
+            h3_cell(-177_834_000, -631_821_000, 9),
+            Ok(0x0898_b221_a42f_ffff)
+        );
+    }
+
+    #[test]
+    fn h3_cell_rejects_invalid_input_without_writing() {
+        assert_eq!(
+            h3_cell(-177_834_000, -631_821_000, 16),
+            Err(AlertaStatus::InvalidArgument)
+        );
+        assert_eq!(h3_cell(900_000_001, 0, 9), Err(AlertaStatus::InvalidCoord));
+        assert_eq!(
+            h3_cell(0, -1_800_000_001, 9),
+            Err(AlertaStatus::InvalidCoord)
+        );
+        assert!(h3_cell(900_000_000, 1_800_000_000, 0).is_ok());
+        let mut cell = 7u64;
+        // SAFETY: `cell` es local; la coordenada inválida no debe escribirse.
+        let status = unsafe { alerta_h3_cell(i32::MAX, 0, 9, &mut cell) };
+        assert_eq!(status, AlertaStatus::InvalidCoord);
+        assert_eq!(cell, 7);
+        // SAFETY: `out_cell` nulo; la función debe rechazarlo sin escribir.
+        let status = unsafe { alerta_h3_cell(-177_834_000, -631_821_000, 9, ptr::null_mut()) };
+        assert_eq!(status, AlertaStatus::NullArgument);
+        let msg = alerta_last_error_message();
+        assert!(!msg.is_null());
+        // SAFETY: `msg` viene de `alerta_last_error_message`.
+        unsafe { alerta_string_free(msg) };
+    }
 
     #[test]
     fn null_arguments_are_reported_not_dereferenced() {

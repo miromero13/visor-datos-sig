@@ -43,6 +43,13 @@ distancia al tramo más cercano si lo hay); el resto son errores con código (`F
 `alerta-core/tests/equivalence.rs`; cada enlace reproduce exactamente cada `expected`
 de `fixtures/equivalence/` (V38) y CI lo corre en `.github/workflows/rust.yml`.
 
+El ABI C de .NET expone además `alerta_h3_cell(lat_e7, lon_e7, resolution, out_cell)`:
+la celda H3 (`u64`) que contiene un punto en grados × 10⁷, calculada con el mismo `h3o`
+(sin `std`) y sin grafo cargado. Devuelve `InvalidCoord`, `InvalidArgument` (resolución
+fuera de 0..15) o `NullArgument` sin escribir `out_cell`. Referencia: Plaza 24 de
+Septiembre (−17.7834, −63.1821) → `0x878b221a4ffffff` (res. 7) y `0x898b221a42fffff`
+(res. 9). En C#: `AlertaH3.Cell(lat, lon, resolution)`.
+
 ```sh
 # .NET (P/Invoke)
 cargo build --release --locked -p alerta-ffi

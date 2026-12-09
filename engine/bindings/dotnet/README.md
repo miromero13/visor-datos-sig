@@ -15,7 +15,14 @@ if (r.Status == RouteStatus.Ok) { /* r.Route!.Geometry, Traversed, Segments, Cos
 var s = graph.Snap(punto, 2_000);                           // SnapStatus.Ok | FueraDeRed (NearestCm)
 var celdas = graph.Accessibility(origenesOsm, puntos, 5_000, rs);   // resolución H3 9
 var grupos = AlertaGraph.Dbscan(puntos, 15.0, 3);           // null = ruido
+ulong celda = AlertaH3.Cell(-17.7834, -63.1821, 9);         // 0x898b221a42fffff; sin grafo
 ```
+
+`AlertaH3.Cell(lat, lon, resolution)` llama a `alerta_h3_cell`: redondea los grados a
+10⁻⁷ (mitades lejos de cero, como `Coord::from_degrees`) y devuelve la celda H3 del
+mismo `h3o` que usa el motor. Lanza `AlertaException` con `InvalidCoord` (latitud fuera
+de ±90°, longitud fuera de ±180° o no finita) o `InvalidArgument` (resolución fuera de
+0..15).
 
 `AlertaGraph` y `RestrictionSet` son seguros entre hilos; las restricciones solo valen
 para el grafo que las creó (`AlertaErrorCode.GraphMismatch`).
