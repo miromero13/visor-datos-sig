@@ -1,7 +1,8 @@
 # Notificaciones y retención de Alerta Cruceña (Etapa 8: PT-28, PT-29, PT-47)
 
 Lugares guardados, dispositivos push, avisos por zona al validar un incidente, push a
-validadores por cada reporte pendiente y el trabajo de retención de fotos a los 90 días.
+validadores por cada reporte pendiente, push a la cuadrilla por cada orden asignada
+(Etapa 7, ver `cuadrillas.md`) y el trabajo de retención de fotos a los 90 días.
 Plan: Etapa 8, secciones 7.2, 8 y 14 de `docs/fair/PLAN_IMPLEMENTACION_FERIA.md`
 (D18, D19, D21, D25; V16, V17, V21, V27).
 
@@ -9,7 +10,8 @@ Plan: Etapa 8, secciones 7.2, 8 y 14 de `docs/fair/PLAN_IMPLEMENTACION_FERIA.md`
 
 Las tablas son de `ScriptDatabase/13_cuentas.sql` (ver `cuentas.md`).
 `ScriptDatabase/15_Notificaciones.sql` (idempotente; `--migrate-database` lo ejecuta
-después de `14_Incidentes.sql` y antes de `16_Idempotencia_Incidentes.sql`) solo agrega:
+después de `14_Incidentes.sql` y antes de `16_Idempotencia_Incidentes.sql` y
+`17_Cuadrillas.sql`) solo agrega:
 
 | Objeto | Para qué |
 |---|---|
@@ -29,6 +31,11 @@ también se borran sus suscripciones.
 - `recibirAvisos` es `true` si no se indica.
 - Límite por cuenta: `Lugares__MaxPorCuenta` (10). Se verifica dentro de una transacción
   (`UPDLOCK, HOLDLOCK`), así dos altas a la vez no lo pasan.
+- `PATCH /api/lugares/{id}` (T22) cambia `nombre` y/o `recibirAvisos` sin cambiar el id,
+  el punto ni la celda. El nombre sigue las mismas reglas que en el alta. La ubicación no
+  se cambia (para eso se borra el lugar y se guarda otro). Un lugar de otra cuenta
+  responde 404, igual que uno que no existe. Con `recibirAvisos = false` el lugar deja de
+  contar para los avisos por zona desde ese momento.
 
 ## Dispositivos push (`/api/push/dispositivos`)
 
@@ -97,11 +104,30 @@ celda inválida o un `k` fuera de 0..10 dan una zona vacía: no se avisa a nadie
   descripción ni cuenta.
 - Se deduplica igual que los avisos por zona (`Tipo = ReportePendiente`).
 
+## Push a la cuadrilla por una orden asignada (Etapa 7)
+
+- **Disparador:** se crea una orden de cuadrilla o se reasigna a otra cuenta
+  (`POST /api/cuadrillas/ordenes`, `POST /api/cuadrillas/ordenes/{id}/reasignar`).
+- **Destinatarios:** los dispositivos activos de la cuenta de cuadrilla asignada.
+- **Copia:**
+  - título: «Nueva orden de cuadrilla»;
+  - cuerpo: «<Tipo>, prioridad <alta|media|baja>. Abrí Alerta Cruceña para ver el detalle y la ruta.»;
+  - prioridad Android `HIGH`.
+- **Datos del mensaje:** `tipo = OrdenAsignada`, `idOrden`, `idIncidente` y `prioridad`.
+  Sin coordenadas ni descripción: la app lee la orden de `GET /api/cuadrillas/mis-ordenes`.
+- Se deduplica igual que los demás avisos (`Tipo = OrdenAsignada`, cuenta e incidente):
+  si una orden del mismo incidente vuelve a la misma cuenta, no se repite el push (el
+  evento en tiempo real sí llega).
+- Sin FCM configurado es un no-op con log (`NoConfigurado`), como los demás avisos.
+
 ## Cómo se engancha con los incidentes
 
 `IncidenteService` llama a cada `IIncidenteObservador` registrado después de guardar un
 reporte (`ReportadoAsync`) y después de cada transición guardada (`EstadoCambiadoAsync`).
 Un observador que falla queda en el log y nunca hace fallar el reporte ni la transición.
+
+`CuadrillaService` llama a cada `IOrdenCuadrillaObservador` después de crear o reasignar
+una orden; `NotificacionObservador` implementa los dos ganchos.
 
 `NotificacionObservador` solo encola el trabajo en `ColaNotificaciones` (en memoria,
 10 000 trabajos). `NotificacionHostedService` lo procesa en segundo plano, de a uno, así
@@ -151,8 +177,12 @@ arranque. Cada pasada:
   reintenta en la próxima pasada. Las demás siguen.
 
 El trabajo es idempotente y registra en el log cuántas fotos borró. Cada tipo de foto es
-una `IFuenteFotosVencidas`: hoy solo `FotosDeIncidentes`. Las fotos de ejecuciones de
-cuadrilla se agregan con su propia fuente cuando la Etapa 7 cree la tabla.
+una `IFuenteFotosVencidas`: `FotosDeIncidentes` (por `FechaReporte`) y
+`FotosDeEjecuciones` (Etapa 7, registrada por `AddAlertaCuadrillas`): las fotos de
+ejecuciones de cuadrilla con `FechaRecepcion` de más de 90 días se borran del mismo
+almacenamiento y se marca `EjecucionesCuadrilla.FotoEliminadaEn`; la ejecución queda.
+Desde ahí `GET /api/cuadrillas/ejecuciones/{id}/foto` responde 404 «La ejecución no
+tiene foto.».
 
 ## Eliminación de cuenta (D19, V21)
 
@@ -168,6 +198,7 @@ paso `IncidentesDeCuenta` (ver `incidentes.md`). Hay una prueba de SQL en CI.
 |---|---|---|
 | `GET /api/lugares` | Cuenta (`AlertaCuenta`) | `{ items: [{ id, nombre, lat, lon, recibirAvisos, fechaAlta }], maximo }`, del más antiguo al más nuevo. |
 | `POST /api/lugares` | Cuenta; límite `por-cuenta` | `{ nombre, lat, lon, recibirAvisos? }` → 201 `{ id, nombre, lat, lon, recibirAvisos, fechaAlta }`; 400 «Poné un nombre para el lugar (hasta 100 caracteres).», «Indicá la ubicación del lugar con lat y lon.»; 409 «Ya guardaste N lugares, el máximo. Borrá uno para guardar otro.» |
+| `PATCH /api/lugares/{id}` | Cuenta; límite `por-cuenta` | `{ nombre?, recibirAvisos? }` → 200 `{ id, nombre, lat, lon, recibirAvisos, fechaAlta }` (mismo id); 400 «Poné un nombre para el lugar (hasta 100 caracteres).», «Indicá el nombre o recibirAvisos para cambiar.», «La ubicación de un lugar no se cambia: borralo y guardá uno nuevo.» (si viene `lat` o `lon`); 404 «El lugar no existe.» (también si es de otra cuenta). |
 | `DELETE /api/lugares/{id}` | Cuenta | 204; 404 «El lugar no existe.» (también si es de otra cuenta). |
 | `POST /api/push/dispositivos` | Cuenta; límite `por-cuenta` | `{ token, plataforma? (Android \| Web; Android por defecto), avisosPendientes? }` → 201 alta o 200 token ya conocido: `{ id, plataforma, activo, avisosPendientes, fechaRegistro }`; 400 «Falta el token de notificaciones del dispositivo.», «El token de notificaciones no es válido.» (más de 512 caracteres), «Plataforma no válida. Usá Android o Web.» |
 | `DELETE /api/push/dispositivos/{id}` | Cuenta | 204; 404 «El dispositivo no existe.» (también si es de otra cuenta). |
@@ -192,15 +223,17 @@ disponibles. Volvé a intentar en unos minutos.»
 ## Pruebas
 
 - **Sin SQL Server:**
-  - `LugarDispositivoEndpointTests`;
+  - `LugarDispositivoEndpointTests` y `LugarPatchTests` (`PATCH /api/lugares/{id}`);
   - `NotificacionZonaTests` (V17, V27, deduplicación, tokens dados de baja, aislamiento
     de fallas, no-op sin configuración);
   - `FcmSenderTests` (OAuth con una clave generada en la prueba, lotes, tiempo agotado,
     reintentos, `UNREGISTERED`, con un `HttpMessageHandler` falso);
-  - `RetencionFotosTests` (V16);
+  - `RetencionFotosTests` (V16) y, para las fotos de ejecuciones y el push de orden
+    asignada, `CuadrillaEjecucionTests` y `CuadrillaOrdenTests`;
   - `VecindadH3Tests` y `NotificacionZonaH3Tests` (`NativeH3Vecindad`: `k = 1` avisa a la
     celda del incidente y sus 6 vecinas y no a un lugar a 2 anillos);
   - `LogoutDispositivoTests` (logout con `idDispositivo`);
   - `NotificacionesScriptTests`.
 - **Con SQL Server en contenedor (solo CI):** `SqlNotificacionRepositoryTests`
-  (repositorios, deduplicación, fotos vencidas y `SqlDatosDeCuenta`, V21).
+  (repositorios, deduplicación, fotos vencidas y `SqlDatosDeCuenta`, V21) y
+  `SqlCuadrillaRepositoryTests` (`SqlLugarRepository.ActualizarAsync`).

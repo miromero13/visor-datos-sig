@@ -78,6 +78,17 @@ internal sealed class InMemoryNotificaciones(InMemoryCuentas cuentas) : ILugarRe
         lock (sync) return Task.FromResult(Lugares.RemoveAll(l => l.IdCuenta == idCuenta && l.IdLugar == idLugar) > 0);
     }
 
+    public Task<LugarGuardado?> ActualizarAsync(Guid idCuenta, Guid idLugar, string? nombre, bool? recibirAvisos, CancellationToken cancellationToken)
+    {
+        lock (sync)
+        {
+            var i = Lugares.FindIndex(l => l.IdCuenta == idCuenta && l.IdLugar == idLugar);
+            if (i < 0) return Task.FromResult<LugarGuardado?>(null);
+            Lugares[i] = Lugares[i] with { Nombre = nombre ?? Lugares[i].Nombre, RecibirAvisos = recibirAvisos ?? Lugares[i].RecibirAvisos };
+            return Task.FromResult<LugarGuardado?>(Lugares[i]);
+        }
+    }
+
     public Task<IReadOnlyList<Guid>> ListarCuentasConAvisosEnCeldasAsync(IReadOnlyCollection<long> celdas, CancellationToken cancellationToken)
     {
         lock (sync)
@@ -206,13 +217,13 @@ internal sealed class NotificacionesHost : IAsyncDisposable
     public ColaNotificaciones Cola => Host.App.Services.GetRequiredService<ColaNotificaciones>();
     public RetencionFotosService Retencion => Host.App.Services.GetRequiredService<RetencionFotosService>();
 
-    public static async Task<NotificacionesHost> StartAsync(IReadOnlyDictionary<string, string?>? settings = null, Action<IServiceCollection>? services = null)
+    public static async Task<NotificacionesHost> StartAsync(IReadOnlyDictionary<string, string?>? settings = null, Action<IServiceCollection>? services = null, string? grafo = null, Action<Microsoft.AspNetCore.Builder.WebApplication>? extraMap = null)
     {
         var h3 = new GridH3();
         var vecindad = new GridVecindad();
         var sender = new FakePushSender();
         InMemoryNotificaciones? datos = null;
-        var incidentes = await IncidentesHost.StartAsync(grafo: null, settings: settings, extra: (s, configuration) =>
+        var incidentes = await IncidentesHost.StartAsync(grafo: grafo, settings: settings, extra: (s, configuration) =>
         {
             s.AddSingleton<IH3Indexer>(h3);
             s.AddSingleton<IH3Vecindad>(vecindad);
@@ -228,7 +239,11 @@ internal sealed class NotificacionesHost : IAsyncDisposable
             s.AddSingleton<IIncidenteFotosRepository>(sp => new InMemoryIncidenteFotos((InMemoryIncidentes)sp.GetRequiredService<IIncidenteRepository>()));
             services?.Invoke(s);
             s.AddAlertaNotificaciones(configuration);
-        }, extraMap: app => app.MapAlertaNotificaciones());
+        }, extraMap: app =>
+        {
+            app.MapAlertaNotificaciones();
+            extraMap?.Invoke(app);
+        });
         return new NotificacionesHost
         {
             Incidentes = incidentes,

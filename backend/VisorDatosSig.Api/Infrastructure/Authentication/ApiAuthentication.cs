@@ -23,6 +23,8 @@ public static class ApiAuthentication
     public const string AlertaAdministradorPolicy = "AlertaAdministrador";
     /// <summary>Validador or Administrador: validate, derive, reject and merge incidents (plan §8).</summary>
     public const string AlertaValidadorPolicy = "AlertaValidador";
+    /// <summary>Cuadrilla: the crew's own orders and their execution (plan §8, Etapa 7).</summary>
+    public const string AlertaCuadrillaPolicy = "AlertaCuadrilla";
 
     public static IServiceCollection AddApiAuthentication(this IServiceCollection services, IConfiguration configuration)
     {
@@ -133,6 +135,11 @@ public static class ApiAuthentication
                 .RequireAuthenticatedUser()
                 .RequireClaim(JwtTokenService.PrincipalTypeClaim, JwtTokenService.CuentaPrincipalType)
                 .RequireRole(RolesAlerta.Validador, RolesAlerta.Administrador));
+            options.AddPolicy(AlertaCuadrillaPolicy, policy => policy
+                .AddAuthenticationSchemes(AlertaScheme)
+                .RequireAuthenticatedUser()
+                .RequireClaim(JwtTokenService.PrincipalTypeClaim, JwtTokenService.CuentaPrincipalType)
+                .RequireRole(RolesAlerta.Cuadrilla));
             options.AddPolicy(AlertaAdministradorPolicy, policy => policy
                 .AddAuthenticationSchemes(AlertaScheme)
                 .RequireAuthenticatedUser()

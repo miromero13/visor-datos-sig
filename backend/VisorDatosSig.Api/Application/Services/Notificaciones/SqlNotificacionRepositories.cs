@@ -93,6 +93,26 @@ public sealed class SqlLugarRepository(IConfiguration configuration) : ILugarRep
         return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) > 0;
     }
 
+    public async Task<LugarGuardado?> ActualizarAsync(Guid idCuenta, Guid idLugar, string? nombre, bool? recibirAvisos, CancellationToken cancellationToken)
+    {
+        await using var connection = await SqlNotificaciones.AbrirAsync(configuration, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE dbo.LugaresGuardados
+            SET Nombre = COALESCE(@nombre, Nombre), RecibirAvisos = COALESCE(@avisos, RecibirAvisos)
+            OUTPUT INSERTED.IdLugar, INSERTED.IdCuenta, INSERTED.Nombre, INSERTED.Geom.STY, INSERTED.Geom.STX, INSERTED.CeldaH3, INSERTED.RecibirAvisos, INSERTED.FechaAlta
+            WHERE IdLugar = @id AND IdCuenta = @cuenta;
+            """;
+        command.Parameters.Add("@id", SqlDbType.UniqueIdentifier).Value = idLugar;
+        command.Parameters.Add("@cuenta", SqlDbType.UniqueIdentifier).Value = idCuenta;
+        command.Parameters.Add("@nombre", SqlDbType.NVarChar, NotificacionOptions.MaxNombreLugar).Value = (object?)nombre ?? DBNull.Value;
+        command.Parameters.Add("@avisos", SqlDbType.Bit).Value = recibirAvisos is { } avisos ? avisos : DBNull.Value;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new LugarGuardado(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetDouble(3), reader.GetDouble(4), reader.GetInt64(5), reader.GetBoolean(6), SqlRuteo.Utc(reader.GetDateTime(7)))
+            : null;
+    }
+
     public async Task<IReadOnlyList<Guid>> ListarCuentasConAvisosEnCeldasAsync(IReadOnlyCollection<long> celdas, CancellationToken cancellationToken)
     {
         if (celdas.Count == 0) return [];

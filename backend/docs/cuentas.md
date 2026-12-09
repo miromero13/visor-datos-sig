@@ -6,7 +6,7 @@ de agua (`dbo.Usuarios`). Plan: secciones 5.3, 7.2, 8 y 14 de
 
 ## Tablas (`ScriptDatabase/13_cuentas.sql`)
 
-Idempotente; `--migrate-database` lo ejecuta después de `11_Red_Vial.sql` y `12_Ruteo.sql` (ver `ruteo.md`) y antes de `14_Incidentes.sql` (ver `incidentes.md`), `15_Notificaciones.sql` (ver `notificaciones.md`) y `16_Idempotencia_Incidentes.sql`.
+Idempotente; `--migrate-database` lo ejecuta después de `11_Red_Vial.sql` y `12_Ruteo.sql` (ver `ruteo.md`) y antes de `14_Incidentes.sql` (ver `incidentes.md`), `15_Notificaciones.sql` (ver `notificaciones.md`), `16_Idempotencia_Incidentes.sql` y `17_Cuadrillas.sql` (ver `cuadrillas.md`).
 
 | Tabla | Notas |
 |---|---|
@@ -164,6 +164,12 @@ Cada paso es idempotente.
 - `IncidentesDeCuenta` (Etapa 5) pone `IdCuentaReportante = NULL` y
   `CuentaDesvinculadaEn` en los incidentes de la cuenta; los incidentes se
   conservan, anónimos (ver `incidentes.md`).
+- `OrdenesDeCuenta` (Etapa 7, T22) cancela las órdenes de cuadrilla abiertas de la
+  cuenta (`Asignada` u `Observada` → `Cancelada`, con `FechaCierre`) y pone
+  `IdCuenta = NULL` y `CuentaDesvinculadaEn` en todas sus órdenes y ejecuciones. Las
+  filas, resultados, observaciones y fotos se conservan, anónimas; las fotos siguen la
+  retención de 90 días. El incidente de una orden cancelada puede recibir una orden
+  nueva para otra cuadrilla (ver `cuadrillas.md`).
 
 Si la persona vuelve a entrar con la misma cuenta de Google, empieza una cuenta
 nueva, sin datos ni roles anteriores.

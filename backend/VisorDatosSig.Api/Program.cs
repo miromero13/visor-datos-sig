@@ -119,6 +119,7 @@ builder.Services.AddAccountRateLimiting(builder.Configuration);
 builder.Services.AddAlertaRuteo(builder.Configuration);
 builder.Services.AddAlertaIncidentes(builder.Configuration);
 builder.Services.AddAlertaNotificaciones(builder.Configuration);
+builder.Services.AddAlertaCuadrillas();
 var app = builder.Build();
 app.UseCors(ApiOrigins.CorsPolicy);
 app.UseCrossSiteRequestGuard();
@@ -136,6 +137,7 @@ app.MapAlertaCuentas();
 app.MapAlertaRuteo();
 app.MapAlertaIncidentes();
 app.MapAlertaNotificaciones();
+app.MapAlertaCuadrillas();
 
 app.MapPost("/api/migrations/validate", async ([FromForm] IFormFileCollection files, ShapefileMigrationService migration, CancellationToken cancellationToken) =>
 {

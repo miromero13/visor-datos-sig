@@ -18,6 +18,8 @@ public static class NotificacionEndpoints
     private const string NoDisponible = "Las notificaciones no están disponibles. Volvé a intentar en unos minutos.";
     private const string NombreInvalido = "Poné un nombre para el lugar (hasta 100 caracteres).";
     private const string UbicacionInvalida = "Indicá la ubicación del lugar con lat y lon.";
+    private const string UbicacionFija = "La ubicación de un lugar no se cambia: borralo y guardá uno nuevo.";
+    private const string SinCambios = "Indicá el nombre o recibirAvisos para cambiar.";
     private const string TokenFaltante = "Falta el token de notificaciones del dispositivo.";
     private const string TokenInvalido = "El token de notificaciones no es válido.";
     private const string PlataformaInvalida = "Plataforma no válida. Usá Android o Web.";
@@ -45,8 +47,10 @@ public static class NotificacionEndpoints
         services.TryAddSingleton<ColaNotificaciones>();
         services.TryAddSingleton<NotificacionService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IIncidenteObservador, NotificacionObservador>());
+        // Etapa 7: the push of a new crew order to the assigned account.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IOrdenCuadrillaObservador, NotificacionObservador>());
         services.AddHostedService<NotificacionHostedService>();
-        // §14.2 retention: incident photos now; crew executions add their own IFuenteFotosVencidas (Etapa 7).
+        // §14.2 retention: incident photos here; crew execution photos are added by AddAlertaCuadrillas (FotosDeEjecuciones).
         services.TryAddSingleton<IncidenteFotoStore>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IFuenteFotosVencidas, FotosDeIncidentes>());
         services.TryAddSingleton<RetencionFotosService>();
@@ -131,6 +135,24 @@ public static class NotificacionEndpoints
                     ? Results.NoContent()
                     : Problem(404, "El lugar no existe.")))
             .RequireAuthorization(ApiAuthentication.AlertaCuentaPolicy);
+
+        app.MapPatch("/api/lugares/{id:guid}", (Guid id, LugarRequest? body, ClaimsPrincipal principal, ILugarRepository lugares, ILogger<NotificacionService> logger, CancellationToken cancellationToken) =>
+            Seguro(logger, "el cambio del lugar", async () =>
+            {
+                // Same rules as POST for the name; the point (and so its H3 cell and the id) never changes.
+                if (body?.Lat is not null || body?.Lon is not null) return Problem(400, UbicacionFija);
+                if (body?.Nombre is null && body?.RecibirAvisos is null) return Problem(400, SinCambios);
+                string? nombre = null;
+                if (body.Nombre is not null)
+                {
+                    nombre = body.Nombre.Trim();
+                    if (nombre.Length == 0 || nombre.Length > NotificacionOptions.MaxNombreLugar) return Problem(400, NombreInvalido);
+                }
+                var lugar = await lugares.ActualizarAsync(JwtTokenService.CuentaIdFromPrincipal(principal), id, nombre, body.RecibirAvisos, cancellationToken);
+                return lugar is null ? Problem(404, "El lugar no existe.") : Results.Ok(new { data = LugarDto(lugar), meta = new { } });
+            }))
+            .RequireAuthorization(ApiAuthentication.AlertaCuentaPolicy)
+            .RequireRateLimiting(AccountRateLimits.PorCuenta);
 
         // ---- Dispositivos push ----
 

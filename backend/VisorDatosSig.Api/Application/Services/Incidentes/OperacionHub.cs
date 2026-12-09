@@ -9,6 +9,7 @@ namespace VisorDatosSig.Api;
 /// the session as <c>?access_token=</c> on the WebSocket (or the <c>alerta-crucena.access</c> cookie). Each connection
 /// joins one group per team role (<c>rol:Validador</c>, <c>rol:Cuadrilla</c>, <c>rol:Administrador</c>). Citizens cannot
 /// connect, so they are never told about anybody's pending report (D25). Clients only listen; the hub has no methods.
+/// The connection also remembers its account, so crew events (Etapa 7) reach only the crew they concern.
 /// </summary>
 public sealed class OperacionHub(OperacionConexiones conexiones) : Hub
 {
@@ -20,7 +21,8 @@ public sealed class OperacionHub(OperacionConexiones conexiones) : Hub
     {
         var roles = EventosOperacion.Equipo.Where(r => Context.User?.IsInRole(r) == true).ToArray();
         foreach (var rol in roles) await Groups.AddToGroupAsync(Context.ConnectionId, Grupo(rol));
-        conexiones.Agregar(Context.ConnectionId, roles);
+        Guid? cuenta = Guid.TryParse(Context.User?.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value, out var id) ? id : null;
+        conexiones.Agregar(Context.ConnectionId, roles, cuenta);
         await base.OnConnectedAsync();
     }
 
@@ -31,24 +33,33 @@ public sealed class OperacionHub(OperacionConexiones conexiones) : Hub
     }
 }
 
-/// <summary>Roles of each open hub connection, so an event reaches a person with two roles only once.</summary>
+/// <summary>Roles and account of each open hub connection, so an event reaches a person with two roles only once.</summary>
 public sealed class OperacionConexiones
 {
-    private readonly ConcurrentDictionary<string, string[]> roles = new();
+    private readonly ConcurrentDictionary<string, (string[] Roles, Guid? Cuenta)> conexiones = new();
 
-    public void Agregar(string connectionId, string[] rolesConexion) => roles[connectionId] = rolesConexion;
-    public void Quitar(string connectionId) => roles.TryRemove(connectionId, out _);
+    public void Agregar(string connectionId, string[] rolesConexion, Guid? cuenta = null) => conexiones[connectionId] = (rolesConexion, cuenta);
+    public void Quitar(string connectionId) => conexiones.TryRemove(connectionId, out _);
 
     public IReadOnlyList<string> De(IReadOnlyCollection<string> destino) =>
-        roles.Where(c => c.Value.Any(destino.Contains)).Select(c => c.Key).ToList();
+        conexiones.Where(c => c.Value.Roles.Any(destino.Contains)).Select(c => c.Key).ToList();
+
+    /// <summary>Connections of <paramref name="cuenta"/> that hold one of the <paramref name="destino"/> roles.</summary>
+    public IReadOnlyList<string> DeCuenta(Guid cuenta, IReadOnlyCollection<string> destino) =>
+        conexiones.Where(c => c.Value.Cuenta == cuenta && c.Value.Roles.Any(destino.Contains)).Select(c => c.Key).ToList();
 }
 
 /// <summary>Publishes through SignalR to the connections whose role is in the audience. A failure is logged, never thrown.</summary>
 internal sealed class SignalROperacionEventos(IHubContext<OperacionHub> hub, OperacionConexiones conexiones, ILogger<SignalROperacionEventos> logger) : IOperacionEventos
 {
-    public async Task PublicarAsync(string evento, object payload, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default)
+    public Task PublicarAsync(string evento, object payload, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default) =>
+        EnviarAsync(conexiones.De(roles), evento, payload, cancellationToken);
+
+    public Task PublicarACuentaAsync(string evento, object payload, Guid idCuenta, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default) =>
+        EnviarAsync(conexiones.DeCuenta(idCuenta, roles), evento, payload, cancellationToken);
+
+    private async Task EnviarAsync(IReadOnlyList<string> ids, string evento, object payload, CancellationToken cancellationToken)
     {
-        var ids = conexiones.De(roles);
         if (ids.Count == 0) return;
         try
         {

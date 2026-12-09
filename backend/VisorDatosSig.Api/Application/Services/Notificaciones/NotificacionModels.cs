@@ -29,6 +29,8 @@ public static class TiposNotificacion
     public const string IncidenteCerca = "IncidenteCerca";
     /// <summary>A new pending report, to validators who opted in (PT-47, V27).</summary>
     public const string ReportePendiente = "ReportePendiente";
+    /// <summary>A crew order assigned to the account (Etapa 7); once per (account, incident).</summary>
+    public const string OrdenAsignada = "OrdenAsignada";
 }
 
 /// <summary>Values of <c>dbo.NotificacionesEnviadas.Resultado</c>.</summary>
@@ -54,6 +56,12 @@ public interface ILugarRepository
 
     /// <summary>Deletes a place of the account (and its zone subscriptions); false when it is not the account's or does not exist.</summary>
     Task<bool> EliminarAsync(Guid idCuenta, Guid idLugar, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Changes the name and/or <c>RecibirAvisos</c> (null keeps the value) of a place of the account; id, point, cell and
+    /// date stay. Null when it is not the account's or does not exist.
+    /// </summary>
+    Task<LugarGuardado?> ActualizarAsync(Guid idCuenta, Guid idLugar, string? nombre, bool? recibirAvisos, CancellationToken cancellationToken);
 
     /// <summary>Distinct active accounts with at least one place with <c>RecibirAvisos</c> whose cell is in <paramref name="celdas"/>.</summary>
     Task<IReadOnlyList<Guid>> ListarCuentasConAvisosEnCeldasAsync(IReadOnlyCollection<long> celdas, CancellationToken cancellationToken);

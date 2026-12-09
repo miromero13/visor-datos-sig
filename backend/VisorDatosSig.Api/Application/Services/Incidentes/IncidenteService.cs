@@ -428,6 +428,28 @@ public sealed class IncidenteService(
         return await CerrarAsync(incidente, AccionIncidente.Resolver, "cuenta:" + quien, cancellationToken);
     }
 
+    /// <summary>
+    /// After a crew execution Resuelto stored the transition (Resolver, <see cref="MaquinaEstadosIncidente"/>) and lifted the
+    /// incident's restrictions in the same transaction (<see cref="ICuadrillaRepository.RegistrarEjecucionAsync"/>): refreshes
+    /// the in-memory restrictions of the router, audits <c>AlertaIncidenteResuelto</c> and announces the change exactly like
+    /// <see cref="ResolverAsync"/> (events and <see cref="IIncidenteObservador"/>).
+    /// </summary>
+    public async Task ResueltoPorCuadrillaAsync(Incidente antes, Incidente despues, IReadOnlyList<RestriccionTramo> levantadas, Guid idCuenta, Guid idOrden, CancellationToken cancellationToken)
+    {
+        if (levantadas.Count > 0)
+        {
+            try { await grafos.RefrescarRestriccionesAsync(cancellationToken); }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogError(exception, "AlertaIncidentes: no se pudieron refrescar las restricciones tras resolver {IdIncidente}; se refrescan en la próxima recarga.", despues.IdIncidente);
+            }
+        }
+        audit.Record("AlertaIncidenteResuelto", login: "cuenta:" + idCuenta, reason: $"incidente:{despues.IdIncidente};restricciones:{levantadas.Count};orden:{idOrden}");
+        await CambioDeEstadoAsync(antes, despues, (await TiposAsync(cancellationToken)).GetValueOrDefault(despues.IdTipo), cancellationToken);
+        if (levantadas.Count > 0)
+            await eventos.PublicarAsync(EventosOperacion.RestriccionLevantada, new { idIncidente = despues.IdIncidente, idsRestriccion = levantadas.Select(r => r.IdRestriccion) }, EventosOperacion.Equipo, cancellationToken);
+    }
+
     /// <summary>Background job (V4): every Validado or Derivado incident whose VigenteHasta passed becomes Expirado and its restrictions are lifted.</summary>
     public async Task<int> ExpirarVencidosAsync(CancellationToken cancellationToken = default)
     {
