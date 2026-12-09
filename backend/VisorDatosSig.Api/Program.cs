@@ -120,6 +120,7 @@ builder.Services.AddAlertaRuteo(builder.Configuration);
 builder.Services.AddAlertaIncidentes(builder.Configuration);
 builder.Services.AddAlertaNotificaciones(builder.Configuration);
 builder.Services.AddAlertaCuadrillas();
+builder.Services.AddAlertaAnalisis(builder.Configuration);
 var app = builder.Build();
 app.UseCors(ApiOrigins.CorsPolicy);
 app.UseCrossSiteRequestGuard();
@@ -138,6 +139,7 @@ app.MapAlertaRuteo();
 app.MapAlertaIncidentes();
 app.MapAlertaNotificaciones();
 app.MapAlertaCuadrillas();
+app.MapAlertaAnalisis();
 
 app.MapPost("/api/migrations/validate", async ([FromForm] IFormFileCollection files, ShapefileMigrationService migration, CancellationToken cancellationToken) =>
 {

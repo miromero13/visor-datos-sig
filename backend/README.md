@@ -199,6 +199,23 @@ export Fcm__TamanoLote=500
 # Espera base en milisegundos del reintento exponencial (1 a 60000). Opcional; por defecto 1000. No es secreto.
 export Fcm__RetrasoBaseMilisegundos=1000
 
+# --- Análisis espacial (accesibilidad, Gi*, susceptibilidad; ver docs/analisis.md) ---
+# Minutos al servicio más cercano por encima de los cuales la población de un hexágono cuenta en el indicador.
+# Opcional; sin valor por defecto (sin él, o sin justificación, el indicador es null). No es secreto.
+export Analisis__UmbralMinutos=<minutos>
+# Fuente o razón del umbral, que devuelve la API. Opcional; sin valor por defecto; el umbral solo se aplica con ella. No es secreto.
+export Analisis__UmbralJustificacion=<fuente-del-umbral>
+# Anillos H3 de la vecindad de Gi* (1..10). Opcional; por defecto 1. No es secreto.
+export Analisis__GiAnillos=1
+# Nivel de significación de las celdas Gi* informadas (0 < α ≤ 0,5). Opcional; por defecto 0.05. No es secreto.
+export Analisis__GiAlfa=0.05
+# Segundos que servicios, población y susceptibilidad leídos de SQL quedan en memoria. Opcional; por defecto 300. No es secreto.
+export Analisis__RecargaDatosSegundos=300
+# Máximo de tramos por consulta de susceptibilidad. Opcional; por defecto 5000. No es secreto.
+export Analisis__MaxTramosSusceptibilidad=5000
+# Máximo de escenarios guardados que lista GET /api/analisis/escenarios. Opcional; por defecto 100. No es secreto.
+export Analisis__MaxEscenarios=100
+
 # --- Retención de fotos ---
 # Segundos entre pasadas de borrado de fotos vencidas (1 a 604800). Opcional; por defecto 3600. No es secreto.
 export Retencion__IntervaloSegundos=3600

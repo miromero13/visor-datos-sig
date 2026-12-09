@@ -39,6 +39,14 @@ namespace AlertaCore.Native
         ///  `k` máximo de [`alerta_h3_grid_disk`] (331 celdas como mucho).
         /// </summary>
         public const uint ALERTA_H3_GRID_DISK_MAX_K = 10;
+        /// <summary>
+        ///  Máximo de vértices del contorno de una celda H3 ([`alerta_h3_cell_boundary`]).
+        /// </summary>
+        public const nuint ALERTA_H3_MAX_BOUNDARY = 10;
+        /// <summary>
+        ///  Máximo de anillos de vecindad de [`alerta_gi_star`].
+        /// </summary>
+        public const uint ALERTA_GI_STAR_MAX_RINGS = 10;
 
 
 
@@ -261,6 +269,44 @@ namespace AlertaCore.Native
         /// </summary>
         [DllImport(__DllName, EntryPoint = "alerta_h3_grid_disk", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern AlertaStatus alerta_h3_grid_disk(ulong cell, uint k, ulong* out_buf, nuint cap, nuint* out_len);
+
+        /// <summary>
+        ///  Centro y contorno de una celda H3, en grados × 10⁻⁷ (redondeo al entero más
+        ///  cercano, como `Coord::from_degrees`). Usa el mismo `h3o` que el motor. El contorno
+        ///  tiene de 5 a [`ALERTA_H3_MAX_BOUNDARY`] vértices, sin repetir el primero.
+        ///
+        ///  Si `cap` es menor que la cantidad de vértices devuelve `BufferTooSmall` con la
+        ///  cantidad necesaria en `*out_len` y no escribe `out_center` ni `out_vertices`. Con
+        ///  `cap` suficiente devuelve `Ok` y escribe `*out_center`, `out_vertices[..*out_len]`
+        ///  y `*out_len`. Devuelve `InvalidCell` (índice inválido) o `NullArgument` (`out_len`
+        ///  u `out_center` nulos, o `out_vertices` nulo con `cap &gt; 0`) sin escribir nada.
+        ///
+        ///  # Safety
+        ///
+        ///  `out_center` y `out_len` deben ser nulos o válidos para escribir; `out_vertices`
+        ///  debe ser nulo o apuntar a `cap` [`AlertaCoord`] escribibles; no deben solaparse.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "alerta_h3_cell_boundary", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern AlertaStatus alerta_h3_cell_boundary(ulong cell, AlertaCoord* out_center, AlertaCoord* out_vertices, nuint cap, nuint* out_len);
+
+        /// <summary>
+        ///  Getis-Ord Gi* (`alerta_core::stats::gi_star`) sobre `len` celdas H3 de la misma
+        ///  resolución con sus valores (conteos), con vecindad de `rings` anillos
+        ///  (0..=[`ALERTA_GI_STAR_MAX_RINGS`]). Escribe en `out` (de `len` elementos,
+        ///  reservado por quien llama) un resultado por celda **ordenado por índice de celda**.
+        ///  Las celdas sin reportes deben ir con valor 0.
+        ///
+        ///  Devuelve `InvalidCell` (índice inválido), `InvalidArgument` (menos de dos celdas,
+        ///  celda repetida, resoluciones distintas, valor no finito o `rings` mayor que el
+        ///  máximo) o `NullArgument`; ante un error no escribe `out`.
+        ///
+        ///  # Safety
+        ///
+        ///  `cells` y `values` deben apuntar a `len` valores (o ser nulos con `len == 0`) y
+        ///  `out` a `len` [`AlertaGiStar`] escribibles que no se solapen con las entradas.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "alerta_gi_star", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern AlertaStatus alerta_gi_star(ulong* cells, double* values, nuint len, uint rings, AlertaGiStar* @out);
 
 
     }
@@ -539,6 +585,38 @@ namespace AlertaCore.Native
         ///  Cantidad de celdas.
         /// </summary>
         public nuint len;
+    }
+
+    /// <summary>
+    ///  Resultado de Getis-Ord Gi* por celda ([`alerta_gi_star`]).
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe partial struct AlertaGiStar
+    {
+        /// <summary>
+        ///  Índice H3.
+        /// </summary>
+        public ulong cell;
+        /// <summary>
+        ///  Valor observado.
+        /// </summary>
+        public double value;
+        /// <summary>
+        ///  Vecinos dentro del área de estudio (incluida la celda).
+        /// </summary>
+        public uint neighbors;
+        /// <summary>
+        ///  1 si `z` y `p` están definidos (si no, valen 0).
+        /// </summary>
+        public byte has_z;
+        /// <summary>
+        ///  Puntaje z `G*_i`.
+        /// </summary>
+        public double z;
+        /// <summary>
+        ///  Valor p bilateral.
+        /// </summary>
+        public double p;
     }
 
     /// <summary>

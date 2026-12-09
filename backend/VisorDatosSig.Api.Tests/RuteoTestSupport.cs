@@ -131,7 +131,7 @@ internal sealed class RuteoHost : IAsyncDisposable
     public GrafoVigenteService Grafos => Host.App.Services.GetRequiredService<GrafoVigenteService>();
     public RestriccionService Gestion => Host.App.Services.GetRequiredService<RestriccionService>();
 
-    public static async Task<RuteoHost> StartAsync(string? grafo = "dos_caminos", IReadOnlyDictionary<string, string?>? settings = null, Action<InMemoryRestricciones>? seed = null)
+    public static async Task<RuteoHost> StartAsync(string? grafo = "dos_caminos", IReadOnlyDictionary<string, string?>? settings = null, Action<InMemoryRestricciones>? seed = null, Action<IServiceCollection>? extraServices = null, Action<Microsoft.AspNetCore.Builder.WebApplication>? extraMap = null)
     {
         var fuente = new FakeArchivoGrafo { Actual = grafo is null ? null : Fixtures.Archivo(grafo) };
         var restricciones = new InMemoryRestricciones();
@@ -154,8 +154,13 @@ internal sealed class RuteoHost : IAsyncDisposable
                 s.AddSingleton<IRutasSolicitadasRepository>(rutas);
                 s.AddSingleton<IH3Indexer>(h3);
                 s.AddAlertaRuteo(configuration);
+                extraServices?.Invoke(s);
             },
-            map: app => app.MapAlertaRuteo());
+            map: app =>
+            {
+                app.MapAlertaRuteo();
+                extraMap?.Invoke(app);
+            });
         return new RuteoHost { Host = host, Fuente = fuente, Restricciones = restricciones, Rutas = rutas, H3 = h3 };
     }
 

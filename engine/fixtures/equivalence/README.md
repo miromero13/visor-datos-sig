@@ -41,7 +41,7 @@ sin vértices consecutivos repetidos (decisión L11; ver `engine/README.md`).
 |---|---|
 | `topologia` | cruce, puente sin nodo compartido, sentido único, ajuste |
 | `dos_caminos` | bloqueos vigente/vencido/futuro, penalizaciones, `SinRuta` |
-| `grilla` | rutas entre puntos, mismo tramo, puntos sobre nodos, fuera de la red, ajuste, accesibilidad H3, DBSCAN |
+| `grilla` | rutas entre puntos, mismo tramo, puntos sobre nodos, fuera de la red, ajuste, accesibilidad H3, DBSCAN; `accesibilidad-simulado`: escenario de la Mesa (solo servicios como puntos, ajuste de 250 m, tramos siempre vigentes) que la API reproduce por `POST /api/analisis/escenarios` (V40, `backend/VisorDatosSig.Api.Tests/AccesibilidadEquivalenciaTests.cs`) |
 | `geometria` | tramos con vértices intermedios recorridos a favor y en contra, accesos cortados, atajo por el mismo tramo, punto sobre un vértice, acceso bloqueado |
 
 ## Variables de entorno

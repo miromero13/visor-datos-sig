@@ -11,7 +11,9 @@
 //!    `RedVialNodos` agrega los nodos nuevos y actualiza la geometría de los que ya
 //!    estaban. Al recargar la **misma** instantánea, sus tramos se actualizan, se agregan
 //!    los nuevos y se borran los que ya no están, salvo los que tienen restricciones.
-//!    `Servicios` y `RedDrenaje` se reemplazan (nada los referencia).
+//!    `Servicios` y `RedDrenaje` se reemplazan (nada los referencia). Si existen las
+//!    columnas `Servicios.Fuente` y `FechaFuente` (`ScriptDatabase/18_Analisis.sql`),
+//!    se llenan con el extracto y la fecha de la instantánea.
 //! 3. `ArchivosGrafo`: registra el archivo (o reutiliza el de la misma suma) y lo deja
 //!    como único `Vigente`; su instantánea pasa a ser la vigente.
 //! 4. Re-mapeo de restricciones (si existe `RestriccionesTramo`): cada restricción
@@ -457,6 +459,17 @@ async fn load_tx(c: &mut DbClient, input: &LoadInput<'_>) -> Result<LoadResult, 
         },
     )
     .await?;
+    // Fuente y fecha de los servicios (D8) si el script 18 ya agregó las columnas; SQL
+    // dinámico porque el lote no compila si la columna todavía no existe.
+    let mut q = Query::new(
+        "IF COL_LENGTH(N'dbo.Servicios', N'Fuente') IS NOT NULL \
+         EXEC sp_executesql N'UPDATE dbo.Servicios SET Fuente = @f, \
+         FechaFuente = CONVERT(datetime2(0), @d, 120)', \
+         N'@f NVARCHAR(300), @d VARCHAR(19)', @f = @P1, @d = @P2;",
+    );
+    q.bind(crate::servicios::source_text(&input.source_name));
+    q.bind(date.clone());
+    q.execute(c).await?;
     insert_rows(
         c,
         "dbo.RedDrenaje (IdDrenaje, OsmWayId, Tipo, Nombre, Geom)",
@@ -545,6 +558,86 @@ async fn load_tx(c: &mut DbClient, input: &LoadInput<'_>) -> Result<LoadResult, 
         graph_file_id,
         restrictions_remapped,
         restrictions_unmapped,
+    })
+}
+
+/// Reemplaza en `dbo.Servicios` las filas `Hospital` y `Bomberos` por `services`, con
+/// `Fuente` y `FechaFuente` (subcomando `servicios`, T25), en una transacción. Necesita
+/// las columnas de `ScriptDatabase/18_Analisis.sql`. Devuelve las filas cargadas.
+pub fn load_services(
+    conn: &str,
+    services: &[&crate::Service],
+    fuente: &str,
+    snapshot_unix: i64,
+) -> Result<usize, DbError> {
+    runtime()?.block_on(async {
+        let mut c = connect(conn).await?;
+        let missing = c
+            .simple_query(
+                "SELECT CASE WHEN OBJECT_ID(N'dbo.Servicios', N'U') IS NULL \
+                 OR COL_LENGTH(N'dbo.Servicios', N'Fuente') IS NULL \
+                 OR COL_LENGTH(N'dbo.Servicios', N'FechaFuente') IS NULL THEN 1 ELSE 0 END",
+            )
+            .await?
+            .into_row()
+            .await?
+            .and_then(|r| r.get::<i32, _>(0))
+            .unwrap_or(1);
+        if missing == 1 {
+            return Err(DbError(
+                "faltan dbo.Servicios o sus columnas Fuente/FechaFuente: ejecutar \
+                 ScriptDatabase/11_Red_Vial.sql y 18_Analisis.sql"
+                    .to_owned(),
+            ));
+        }
+        c.simple_query("BEGIN TRANSACTION")
+            .await?
+            .into_results()
+            .await?;
+        let date = sql_datetime(snapshot_unix);
+        let result = async {
+            c.simple_query("DELETE FROM dbo.Servicios WHERE Tipo IN ('Hospital', 'Bomberos');")
+                .await?
+                .into_results()
+                .await?;
+            insert_rows(
+                &mut c,
+                "dbo.Servicios (OsmId, OsmTipo, Tipo, Nombre, Geom, Fuente, FechaFuente)",
+                "(@{}, @{}, @{}, @{}, geometry::STGeomFromText(@{}, 4326), @{}, \
+                 CONVERT(datetime2(0), @{}, 120))",
+                7,
+                services.iter().copied(),
+                |q, s| {
+                    q.bind(s.osm_id);
+                    q.bind(s.osm_type.letter());
+                    q.bind(s.kind.as_str());
+                    q.bind(s.name.clone());
+                    q.bind(point_wkt(s.coord));
+                    q.bind(fuente.to_owned());
+                    q.bind(date.clone());
+                },
+            )
+            .await
+        }
+        .await;
+        match result {
+            Ok(()) => {
+                c.simple_query("COMMIT TRANSACTION")
+                    .await?
+                    .into_results()
+                    .await?;
+                Ok(services.len())
+            }
+            Err(e) => {
+                if let Ok(s) = c
+                    .simple_query("IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION")
+                    .await
+                {
+                    let _ = s.into_results().await;
+                }
+                Err(e)
+            }
+        }
     })
 }
 

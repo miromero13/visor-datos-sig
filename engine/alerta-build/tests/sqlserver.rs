@@ -282,4 +282,68 @@ fn scripts_and_load_are_idempotent() {
         ),
         1
     );
+
+    // T25: ScriptDatabase/18_Analisis.sql agrega Servicios.Fuente/FechaFuente; la
+    // importación del grafo las llena y `servicios --load-db` reemplaza solo
+    // hospitales y bomberos.
+    let script18 = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../ScriptDatabase/18_Analisis.sql"
+    ))
+    .unwrap();
+    run_script(&master, &script18).expect("primera ejecución del script 18");
+    run_script(&master, &script18).expect("segunda ejecución del script 18 (idempotente)");
+    run(&fixture(2), "c.osm.pbf");
+    assert_eq!(
+        count(
+            &db,
+            "SELECT COUNT(*) FROM dbo.Servicios WHERE Fuente = N'© colaboradores de OpenStreetMap (ODbL), Geofabrik c.osm.pbf' \
+             AND FechaFuente = '2025-12-08T00:00:00'"
+        ),
+        1,
+        "la importación del grafo llena la fuente y la fecha de los servicios"
+    );
+    let mut o = Osm::new(TS);
+    o.node(1, deg(-17.79, -63.18), &[])
+        .node(2, deg(-17.79, -63.179), &[])
+        .node(
+            3,
+            deg(-17.7834, -63.1821),
+            &[("amenity", "hospital"), ("name", "Hospital Ñ")],
+        );
+    o.way(100, &[1, 2], &[("highway", "residential")]);
+    let input = o.write(dir.path(), "s.osm.pbf");
+    let out = dir.path().join("servicios.geojson");
+    for _ in 0..2 {
+        let r = Command::new(env!("CARGO_BIN_EXE_alerta-build"))
+            .args(["servicios", "--input", input.to_str().unwrap()])
+            .args(["--output", out.to_str().unwrap(), "--load-db"])
+            .env(CONNECTION_ENV, &db)
+            .output()
+            .unwrap();
+        assert_eq!(
+            r.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&r.stderr)
+        );
+    }
+    assert_eq!(
+        count(
+            &db,
+            "SELECT COUNT(*) FROM dbo.Servicios WHERE Tipo = 'Hospital' AND OsmTipo = 'N' AND OsmId = 3 \
+             AND Nombre = N'Hospital Ñ' AND FechaFuente = '2025-12-08T00:00:00' \
+             AND Fuente = N'© colaboradores de OpenStreetMap (ODbL), Geofabrik s.osm.pbf'"
+        ),
+        1,
+        "servicios --load-db es idempotente"
+    );
+    assert_eq!(
+        count(
+            &db,
+            "SELECT COUNT(*) FROM dbo.Servicios WHERE Tipo = 'Policia'"
+        ),
+        1,
+        "las comisarías de la importación del grafo no se tocan"
+    );
 }

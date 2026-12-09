@@ -9,6 +9,8 @@
 //! - [`osm`]: lectura del `.pbf`, recorte y partición de vías en nodos compartidos
 //!   (sección 3), servicios de emergencia y red de drenaje.
 //! - [`Network::to_graph`]: archivo de grafo v1 con `alerta-core` (sección 5).
+//! - [`servicios`]: subcomando `servicios` (hospitales y bomberos de E9.1 con su
+//!   fecha de instantánea, carga en `dbo.Servicios`).
 //! - [`manifest`]: resumen JSON de la corrida; [`time`]: fechas de instantánea y
 //!   comparación con OSRM (P7, V42); [`db`]: carga en SQL Server.
 
@@ -17,6 +19,7 @@ pub mod cli;
 pub mod db;
 pub mod manifest;
 pub mod osm;
+pub mod servicios;
 pub mod tags;
 pub mod time;
 

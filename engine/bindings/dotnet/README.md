@@ -17,6 +17,8 @@ var celdas = graph.Accessibility(origenesOsm, puntos, 5_000, rs);   // resoluci�
 var grupos = AlertaGraph.Dbscan(puntos, 15.0, 3);           // null = ruido
 ulong celda = AlertaH3.Cell(-17.7834, -63.1821, 9);         // 0x898b221a42fffff; sin grafo
 var disco = AlertaH3.GridDisk(celda, 1);                    // 7 celdas ordenadas; sin grafo
+var (centro, contorno) = AlertaH3.CellBoundary(celda);      // centro y 6 vértices; sin grafo
+var gi = AlertaStats.GiStar([(celda, 10.0), …], 1);         // Gi*: z y p por celda (null si no definidos)
 ```
 
 `AlertaH3.Cell(lat, lon, resolution)` llama a `alerta_h3_cell`: redondea los grados a
