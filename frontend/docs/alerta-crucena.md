@@ -214,13 +214,10 @@ de Google (`src/test/googleIdentityMock.ts`) y `@microsoft/signalr`
 
 ## Pendientes y huecos de la API
 
-- **Entidades para validadores:** `GET /api/admin/entidades` es solo de Administrador. Una
-  persona validadora no puede elegir entidad para derivar; la Sala se lo dice. Falta un
-  listado de entidades activas para `AlertaValidador`.
-- **Geometría de tramos:** `GET /api/restricciones/vigentes` y el detalle dan `idTramo` sin
-  geometría, así que el mapa marca las restricciones en el punto de su incidente y no dibuja
-  los tramos. Falta un endpoint GeoJSON de tramos (o de restricciones con geometría).
-- **Re-validar restricciones sin re-mapear:** no hay acción en la API todavía (L25-7).
+- **Cerrados en la API (9169c7a), falta conectarlos en la web:** `GET /api/entidades/activas`
+  (validadores eligen entidad para derivar), geometría de tramos (`GET /api/tramos?ids=`,
+  `tramosSugeridosGeometria` en el detalle y `?geometria=1` en restricciones vigentes) y
+  `POST /api/restricciones/{id}/revalidar`. La Sala todavía usa el comportamiento anterior.
 - **Servicios de emergencia:** no hay endpoint público de `Servicios` (hospitales, bomberos);
   la accesibilidad de la Mesa queda detrás de `FuenteServicios` hasta que exista.
 - **Guardar escenarios:** falta `POST /api/analisis/escenarios`; por ahora, exportación JSON
