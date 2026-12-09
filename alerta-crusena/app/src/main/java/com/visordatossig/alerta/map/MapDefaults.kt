@@ -6,6 +6,8 @@ package com.visordatossig.alerta.map
  */
 object MapDefaults {
     const val STYLE_HOST = "maps.devhooh.com"
+    /** Photon (`/photon/`) y OSRM (`/osrm/`) del mismo servidor. */
+    const val MAP_SERVER_URL = "https://maps.devhooh.com/"
     const val ATTRIBUTION = "© OpenStreetMap contributors · © OpenMapTiles"
 
     /** Centro inicial de la cámara: Plaza 24 de Septiembre, Santa Cruz de la Sierra. */

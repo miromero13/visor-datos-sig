@@ -9,14 +9,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,24 +28,8 @@ import androidx.compose.ui.unit.sp
 import com.visordatossig.alerta.ui.theme.MisionTheme
 import com.visordatossig.alerta.ui.theme.ModoMision
 
+/** Solo para los modos que llegan en tareas siguientes: Cuadrilla (PT-27) y Administrador. */
 const val NOT_YET_AVAILABLE = "Todavía no está disponible en esta versión de la app."
-
-@Composable
-fun NotYetAvailableDialog(title: String, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Entendido") } },
-        title = { Text(title) },
-        text = { Text(NOT_YET_AVAILABLE) },
-    )
-}
-
-/** Modo Validador (PT-25): pendientes cercanos con foto y validación rápida. Marcador hasta esa tarea. */
-@Composable
-fun ValidadorPlaceholder() = ModePlaceholder(
-    title = "Pendientes cercanos",
-    body = "Acá vas a validar los reportes cercanos con su foto y el tramo sugerido. $NOT_YET_AVAILABLE",
-)
 
 /** Modo Administrador: asignación de roles y auditoría (la edición completa vive en el panel web). Marcador. */
 @Composable

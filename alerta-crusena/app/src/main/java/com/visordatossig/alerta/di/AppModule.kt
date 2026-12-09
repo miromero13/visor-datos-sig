@@ -9,6 +9,21 @@ import com.visordatossig.alerta.config.AppConfig
 import com.visordatossig.alerta.network.AlertaAuthApi
 import com.visordatossig.alerta.network.ApiJson
 import com.visordatossig.alerta.network.AuthInterceptor
+import com.visordatossig.alerta.network.IncidentesApi
+import com.visordatossig.alerta.network.MapServerApi
+import com.visordatossig.alerta.location.FusedLocationProvider
+import com.visordatossig.alerta.location.LocationProvider
+import com.visordatossig.alerta.map.PublicIncidentsRepository
+import com.visordatossig.alerta.report.AlertaDatabase
+import com.visordatossig.alerta.report.CatalogRepository
+import com.visordatossig.alerta.report.PendingReportDao
+import com.visordatossig.alerta.report.PhotoProcessor
+import com.visordatossig.alerta.report.ReportRepository
+import com.visordatossig.alerta.report.ReportSender
+import com.visordatossig.alerta.report.WorkManagerReportScheduler
+import com.visordatossig.alerta.route.RouteRepository
+import com.visordatossig.alerta.validador.ValidadorRepository
+import androidx.room.Room
 import com.visordatossig.alerta.network.CuentasApi
 import com.visordatossig.alerta.network.TokenRefresher
 import com.visordatossig.alerta.network.apiRetrofit
@@ -91,6 +106,58 @@ object AppModule {
     @Singleton
     fun provideAuthRepository(authApi: AlertaAuthApi, cuentasApi: CuentasApi, store: SessionStore, json: Json): AuthRepository =
         AuthRepository(authApi, cuentasApi, store, json)
+
+    @Provides
+    @Singleton
+    fun provideIncidentesApi(@Named(AUTHED) client: OkHttpClient, config: AppConfig, json: Json): IncidentesApi =
+        retrofit(client, config, json).create(IncidentesApi::class.java)
+
+    /** Photon y OSRM de maps.devhooh.com: cliente sin sesión (el token nunca sale hacia el servidor de mapas). */
+    @Provides
+    @Singleton
+    fun provideMapServerApi(@Named(PLAIN) client: OkHttpClient, config: AppConfig, json: Json): MapServerApi =
+        apiRetrofit(config.mapServerUrl, client, json).create(MapServerApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): AlertaDatabase =
+        Room.databaseBuilder(context, AlertaDatabase::class.java, AlertaDatabase.NAME).build()
+
+    @Provides
+    fun providePendingReportDao(database: AlertaDatabase): PendingReportDao = database.pendingReports()
+
+    @Provides
+    @Singleton
+    fun provideReportSender(dao: PendingReportDao, api: IncidentesApi, clock: Clock): ReportSender = ReportSender(dao, api, clock)
+
+    @Provides
+    @Singleton
+    fun provideReportRepository(@ApplicationContext context: Context, dao: PendingReportDao, sender: ReportSender, api: IncidentesApi, clock: Clock): ReportRepository =
+        ReportRepository(dao, sender, api, WorkManagerReportScheduler(context), clock)
+
+    @Provides
+    @Singleton
+    fun provideCatalogRepository(api: IncidentesApi): CatalogRepository = CatalogRepository(api)
+
+    @Provides
+    @Singleton
+    fun provideRouteRepository(mapServer: MapServerApi, api: IncidentesApi): RouteRepository = RouteRepository(mapServer, api)
+
+    @Provides
+    @Singleton
+    fun providePublicIncidentsRepository(api: IncidentesApi): PublicIncidentsRepository = PublicIncidentsRepository(api)
+
+    @Provides
+    @Singleton
+    fun provideValidadorRepository(api: IncidentesApi): ValidadorRepository = ValidadorRepository(api)
+
+    @Provides
+    @Singleton
+    fun provideLocationProvider(@ApplicationContext context: Context): LocationProvider = FusedLocationProvider(context)
+
+    @Provides
+    @Singleton
+    fun providePhotoProcessor(): PhotoProcessor = PhotoProcessor()
 
     @Provides
     @Singleton

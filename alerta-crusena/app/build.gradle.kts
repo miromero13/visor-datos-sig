@@ -56,6 +56,7 @@ android {
         }
 
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", googleWebClientId.asBuildConfigString())
+        buildConfigField("String", "MAP_SERVER_URL", "https://maps.devhooh.com/".asBuildConfigString())
         buildConfigField("String", "MAP_STYLE_URL", "https://maps.devhooh.com/styles/bright.json".asBuildConfigString())
     }
 
@@ -168,13 +169,22 @@ dependencies {
     implementation(libs.okhttp.core)
     implementation(libs.okhttp.logging)
 
-    // Room (cola sin conexión) y WorkManager llegan con el reporte (PT-23) y las cuadrillas (PT-27).
+    // Room + WorkManager: cola sin conexión de reportes (PT-23); las cuadrillas (PT-27) la reutilizan.
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.work.runtime.ktx)
 
     implementation(libs.maplibre.android.sdk)
+
+    // Reporte (PT-23): foto con CameraX (se achica y recomprime en el teléfono) y ubicación por GPS.
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.androidx.exifinterface)
+    implementation(libs.play.services.location)
+    implementation(libs.kotlinx.coroutines.play.services)
 
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)

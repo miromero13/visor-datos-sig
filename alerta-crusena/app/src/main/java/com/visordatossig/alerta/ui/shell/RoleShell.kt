@@ -48,7 +48,7 @@ import com.visordatossig.alerta.roles.defaultMode
 import com.visordatossig.alerta.ui.modes.AdministradorPlaceholder
 import com.visordatossig.alerta.ui.modes.CiudadanoScreen
 import com.visordatossig.alerta.ui.modes.CuadrillaPlaceholder
-import com.visordatossig.alerta.ui.modes.ValidadorPlaceholder
+import com.visordatossig.alerta.ui.validador.ValidadorScreen
 import com.visordatossig.alerta.ui.theme.RutaSegura
 
 /**
@@ -111,7 +111,7 @@ fun RoleShell(cuenta: Cuenta, modes: List<Mode>, notice: String?, mapStyleUrl: S
                         composable(mode.route) {
                             when (mode) {
                                 Mode.Ciudadano -> CiudadanoScreen(mapStyleUrl)
-                                Mode.Validador -> ValidadorPlaceholder()
+                                Mode.Validador -> ValidadorScreen()
                                 Mode.Cuadrilla -> CuadrillaPlaceholder()
                                 Mode.Administrador -> AdministradorPlaceholder()
                             }
