@@ -4,8 +4,8 @@
 
 **Equipo:** Ilse Romero y Luis Janco. Desarrollo asistido por IA (sección 11.1).
 **Plazo:** sin fecha límite. El trabajo avanza por etapas con dependencias (sección 6), no por semanas.
-**Estado:** plan con las decisiones del equipo incorporadas (2026-12-08, tres rondas de preguntas: D1–D42; motor geoespacial en Rust aprobado como D43). Ninguna etapa iniciada.
-**Actualizado:** 2026-12-08.
+**Estado:** en implementación. Hechas E0–E6 y E10; E8 en el backend; E9 parcial; E7, E11, E12 y E13 pendientes. Detalle por paquete de trabajo en `docs/fair/AVANCE_IMPLEMENTACION.md`.
+**Actualizado:** 2026-12-09.
 
 ---
 
