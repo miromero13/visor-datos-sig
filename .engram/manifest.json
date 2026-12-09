@@ -8,6 +8,14 @@
       "sessions": 114,
       "memories": 55,
       "prompts": 0
+    },
+    {
+      "id": "71752b10",
+      "created_by": "sauterdev",
+      "created_at": "2026-12-09T15:57:34.169681Z",
+      "sessions": 8,
+      "memories": 2,
+      "prompts": 0
     }
   ]
 }
