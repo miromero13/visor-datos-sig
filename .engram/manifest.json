@@ -16,6 +16,22 @@
       "sessions": 8,
       "memories": 2,
       "prompts": 0
+    },
+    {
+      "id": "931bac85",
+      "created_by": "sauterdev",
+      "created_at": "2026-12-09T16:16:32.208559Z",
+      "sessions": 1,
+      "memories": 1,
+      "prompts": 0
+    },
+    {
+      "id": "4c03e69d",
+      "created_by": "sauterdev",
+      "created_at": "2026-12-09T16:43:04.982622Z",
+      "sessions": 1,
+      "memories": 1,
+      "prompts": 0
     }
   ]
 }
