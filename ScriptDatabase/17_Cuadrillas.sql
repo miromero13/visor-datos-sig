@@ -4,7 +4,7 @@ GO
 /* =========================================================================
    Script 17: Cuadrillas de drenaje (Alerta Cruceña, Etapa 7, T22)
    Sistema: VisorDatosSIG / Alerta Cruceña (plan de feria, secciones 7.4 y 8;
-            /api/cuadrillas/*)
+            las rutas /api/cuadrillas/...)
    Depende de: 13_cuentas.sql (Cuentas) y 14_Incidentes.sql (Incidentes,
                RestriccionesTramo).
    Idempotente: cada objeto se crea solo si no existe. No toca filas.
