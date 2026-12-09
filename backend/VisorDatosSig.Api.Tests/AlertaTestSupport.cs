@@ -135,7 +135,7 @@ internal sealed class InMemoryCuentas : ICuentaRepository
             // Same rule as SqlCuentaRepository: an active account without Google identity whose email matches (the
             // ADMIN_EMAIL account) takes this Google identity.
             if (existing is null && identity.EmailVerified &&
-                Cuentas.Values.FirstOrDefault(c => c.GoogleSub is null && c.Estado == EstadosCuenta.Activa && string.Equals(c.Email, identity.Email, StringComparison.OrdinalIgnoreCase)) is { } porCorreo)
+                Cuentas.Values.FirstOrDefault(c => c.GoogleSub is null && c.IdUsuarioLocal is not null && c.Estado == EstadosCuenta.Activa && string.Equals(c.Email, identity.Email, StringComparison.OrdinalIgnoreCase)) is { } porCorreo)
             {
                 existing = porCorreo with { GoogleSub = identity.Subject };
                 Cuentas[existing.Id] = existing;

@@ -127,6 +127,23 @@ public sealed class AdministradorEntornoTests
         Assert.Equal(creada.IdUsuarioLocal, host.Store.Cuentas[creada.Id].IdUsuarioLocal);
     }
 
+    [Fact]
+    public async Task Google_never_claims_an_account_with_that_email_unless_it_is_linked_to_a_local_user()
+    {
+        // Defense in depth (T35 verify advisory): only the ADMIN_EMAIL account (email + local user, no Google
+        // identity) may take a Google identity by email. Any other account with an email stays untouched.
+        var (host, _, _) = await Start(new Dictionary<string, string?>());
+        await using var __ = host;
+        var sinVinculo = host.Store.Add("Ana", "ana@example.com");
+        host.Store.Cuentas[sinVinculo.Id] = host.Store.Cuentas[sinVinculo.Id] with { GoogleSub = null, IdUsuarioLocal = null };
+
+        var (_, id, _) = await host.SignInAsync(sub: "google-sub-otra", email: "ana@example.com", name: "Otra persona");
+
+        Assert.NotEqual(sinVinculo.Id, id);
+        Assert.Null(host.Store.Cuentas[sinVinculo.Id].GoogleSub);
+        Assert.Equal(2, host.Store.Cuentas.Count);
+    }
+
     [Theory]
     [InlineData(Email, null, "Falta ADMIN_PASSWORD (o ADMIN_PASSWORD_FILE): para crear el administrador inicial hacen falta ADMIN_EMAIL y su contraseña.")]
     [InlineData(Email, "   ", "Falta ADMIN_PASSWORD (o ADMIN_PASSWORD_FILE): para crear el administrador inicial hacen falta ADMIN_EMAIL y su contraseña.")]
