@@ -308,7 +308,7 @@ internal sealed class AlertaHost : IAsyncDisposable
     /// <summary>Test-only header: the middleware of this host uses it as <c>Connection.RemoteIpAddress</c>.</summary>
     public const string TestRemoteIpHeader = "X-Test-Remote-Ip";
 
-    public static async Task<AlertaHost> StartAsync(Action<Microsoft.Extensions.Configuration.IConfiguration>? configure = null, string clientIds = FakeGoogle.AndroidClient + ", " + FakeGoogle.WebClient, Action<IServiceCollection>? services = null)
+    public static async Task<AlertaHost> StartAsync(Action<Microsoft.Extensions.Configuration.IConfiguration>? configure = null, string clientIds = FakeGoogle.AndroidClient + ", " + FakeGoogle.WebClient, Action<IServiceCollection>? services = null, Action<WebApplication>? map = null)
     {
         var store = new InMemoryCuentas();
         var google = new FakeGoogle();
@@ -346,6 +346,7 @@ internal sealed class AlertaHost : IAsyncDisposable
             app.UseRateLimiter();
             app.MapLocalAuth();
             app.MapAlertaCuentas();
+            map?.Invoke(app);
         }, authentication: false);
         var manualCookies = new HttpClient(new HttpClientHandler { UseCookies = false }) { BaseAddress = client.BaseAddress };
         client.Dispose();

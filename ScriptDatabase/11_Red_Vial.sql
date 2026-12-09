@@ -9,6 +9,15 @@ GO
    Carga: engine/alerta-build (--load-db). Idempotente: se puede ejecutar
           varias veces; solo crea lo que falta.
    Geometrías: tipo geometry con SRID 4326 (x = longitud, y = latitud).
+
+   Carga versionada (T11): RedVialTramos guarda los tramos de cada
+   instantánea OSM (PK IdInstantanea + IdTramo) y alerta-build ya no borra
+   las instantáneas anteriores: así las restricciones (12_Ruteo.sql) siguen
+   apuntando a un tramo que existe. La instantánea vigente es la del único
+   ArchivosGrafo con Vigente = 1 (vista dbo.RedVialTramosVigentes).
+   RedVialNodos acumula los nodos de todas las instantáneas (se actualiza la
+   geometría de un nodo que vuelve a aparecer). Servicios y RedDrenaje
+   siguen reemplazándose en cada carga (nada los referencia).
    ========================================================================= */
 
 -- 1. Instantáneas OSM (grafo, OSRM y mapa base) — V19, V42
@@ -44,10 +53,11 @@ GO
 
 -- 3. Tramos: cada vía partida en sus nodos; IdTramo = OsmWayId * 10000 + parte.
 --    Un tramo de sentido único va siempre de IdNodoOrigen a IdNodoDestino.
+--    IdTramo solo es estable dentro de un extracto: la clave incluye la instantánea.
 IF OBJECT_ID(N'dbo.RedVialTramos', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.RedVialTramos (
-        IdTramo BIGINT NOT NULL CONSTRAINT PK_RedVialTramos PRIMARY KEY,
+        IdTramo BIGINT NOT NULL,
         OsmWayId BIGINT NOT NULL,
         IdNodoOrigen BIGINT NOT NULL,
         IdNodoDestino BIGINT NOT NULL,
@@ -61,12 +71,39 @@ BEGIN
         Capa SMALLINT NOT NULL CONSTRAINT DF_RedVialTramos_Capa DEFAULT (0),
         IdInstantanea INT NOT NULL,
         Geom GEOMETRY NOT NULL,
+        CONSTRAINT PK_RedVialTramos PRIMARY KEY CLUSTERED (IdInstantanea, IdTramo),
         CONSTRAINT FK_RedVialTramos_NodoOrigen FOREIGN KEY (IdNodoOrigen) REFERENCES dbo.RedVialNodos(IdNodo),
         CONSTRAINT FK_RedVialTramos_NodoDestino FOREIGN KEY (IdNodoDestino) REFERENCES dbo.RedVialNodos(IdNodo),
         CONSTRAINT FK_RedVialTramos_Instantanea FOREIGN KEY (IdInstantanea) REFERENCES dbo.InstantaneasOsm(IdInstantanea),
         CONSTRAINT CK_RedVialTramos_LongitudM CHECK (LongitudM >= 0),
         CONSTRAINT CK_RedVialTramos_VelocidadKmh CHECK (VelocidadKmh > 0)
     );
+END;
+GO
+
+-- 3b. Bases creadas con la primera versión del script (PK solo en IdTramo): la clave
+--     pasa a (IdInstantanea, IdTramo). El índice espacial se vuelve a crear en el paso 8.
+IF EXISTS (
+    SELECT 1
+    FROM sys.key_constraints kc
+    WHERE kc.name = N'PK_RedVialTramos'
+      AND kc.parent_object_id = OBJECT_ID(N'dbo.RedVialTramos')
+      AND (SELECT COUNT(*) FROM sys.index_columns ic
+           WHERE ic.object_id = kc.parent_object_id AND ic.index_id = kc.unique_index_id) = 1)
+BEGIN
+    SET XACT_ABORT ON;
+    BEGIN TRANSACTION;
+    IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'SIX_RedVialTramos_Geom' AND object_id = OBJECT_ID(N'dbo.RedVialTramos'))
+        DROP INDEX SIX_RedVialTramos_Geom ON dbo.RedVialTramos;
+    ALTER TABLE dbo.RedVialTramos DROP CONSTRAINT PK_RedVialTramos;
+    ALTER TABLE dbo.RedVialTramos ADD CONSTRAINT PK_RedVialTramos PRIMARY KEY CLUSTERED (IdInstantanea, IdTramo);
+    COMMIT TRANSACTION;
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_RedVialTramos_IdTramo' AND object_id = OBJECT_ID(N'dbo.RedVialTramos'))
+BEGIN
+    CREATE INDEX IX_RedVialTramos_IdTramo ON dbo.RedVialTramos(IdTramo);
 END;
 GO
 
@@ -217,4 +254,13 @@ BEGIN
     CREATE SPATIAL INDEX SIX_RedDrenaje_Geom ON dbo.RedDrenaje(Geom)
     USING GEOMETRY_AUTO_GRID WITH (BOUNDING_BOX = (-70, -23, -57, -9));
 END;
+GO
+
+-- 9. Tramos de la instantánea vigente (la del único ArchivosGrafo con Vigente = 1)
+CREATE OR ALTER VIEW dbo.RedVialTramosVigentes
+AS
+SELECT t.IdTramo, t.OsmWayId, t.IdNodoOrigen, t.IdNodoDestino, t.Clase, t.SentidoUnico, t.Nombre,
+       t.LongitudM, t.VelocidadKmh, t.EsPuente, t.EsTunel, t.Capa, t.IdInstantanea, t.Geom
+FROM dbo.RedVialTramos t
+INNER JOIN dbo.ArchivosGrafo a ON a.IdInstantanea = t.IdInstantanea AND a.Vigente = 1;
 GO

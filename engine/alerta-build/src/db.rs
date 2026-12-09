@@ -5,11 +5,21 @@
 //!
 //! 1. `InstantaneasOsm`: reutiliza la fila `Grafo` con la misma suma SHA-256 o crea
 //!    una; si se informó la fecha de OSRM, registra también la fila `OSRM`.
-//! 2. Reemplaza `RedVialTramos`, `RedVialNodos`, `Servicios` y `RedDrenaje` con el
-//!    contenido del área (inserciones parametrizadas por lotes).
+//! 2. Carga **versionada** de la red (T11): los tramos se guardan con su
+//!    `IdInstantanea` (PK `IdInstantanea, IdTramo`) y las instantáneas anteriores no se
+//!    borran, porque `RestriccionesTramo` (`ScriptDatabase/12_Ruteo.sql`) las referencia.
+//!    `RedVialNodos` agrega los nodos nuevos y actualiza la geometría de los que ya
+//!    estaban. Al recargar la **misma** instantánea, sus tramos se actualizan, se agregan
+//!    los nuevos y se borran los que ya no están, salvo los que tienen restricciones.
+//!    `Servicios` y `RedDrenaje` se reemplazan (nada los referencia).
 //! 3. `ArchivosGrafo`: registra el archivo (o reutiliza el de la misma suma) y lo deja
-//!    como único `Vigente`.
-//! 4. `AreaCobertura`: guarda el rectángulo usado.
+//!    como único `Vigente`; su instantánea pasa a ser la vigente.
+//! 4. Re-mapeo de restricciones (si existe `RestriccionesTramo`): cada restricción
+//!    activa y no vencida de otra instantánea pasa a la nueva si su tramo sigue igual
+//!    (mismo `IdTramo`, mismos `IdNodoOrigen` e `IdNodoDestino`). Las demás quedan en
+//!    la instantánea vieja; la API solo aplica las de la vigente, así que hay que
+//!    volver a validarlas. [`LoadResult`] informa cuántas se re-mapearon y cuántas no.
+//! 5. `AreaCobertura`: guarda el rectángulo usado.
 //!
 //! La cadena de conexión (formato ADO.NET) se lee solo de la variable de entorno
 //! [`CONNECTION_ENV`]; nunca se escribe en el código ni en la línea de comandos.
@@ -217,14 +227,76 @@ pub struct LoadInput<'a> {
     pub graph: GraphFileRecord,
 }
 
-/// Identificadores registrados.
+/// Identificadores registrados y resultado del re-mapeo de restricciones.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoadResult {
     /// `InstantaneasOsm.IdInstantanea` del grafo.
     pub snapshot_id: i32,
     /// `ArchivosGrafo.IdArchivoGrafo` vigente.
     pub graph_file_id: i32,
+    /// Restricciones activas de otra instantánea que pasaron a esta (tramo igual).
+    pub restrictions_remapped: i32,
+    /// Restricciones activas que quedaron en otra instantánea (tramo distinto o
+    /// inexistente en esta): la API no las aplica.
+    pub restrictions_unmapped: i32,
 }
+
+/// Tablas temporales de la sesión para la carga versionada.
+const TEMP_TABLES: &str = "IF OBJECT_ID(N'tempdb..#CargaNodos') IS NOT NULL DROP TABLE #CargaNodos; \
+     IF OBJECT_ID(N'tempdb..#CargaTramos') IS NOT NULL DROP TABLE #CargaTramos; \
+     CREATE TABLE #CargaNodos (IdNodo BIGINT NOT NULL PRIMARY KEY, Geom GEOMETRY NOT NULL); \
+     CREATE TABLE #CargaTramos (IdTramo BIGINT NOT NULL PRIMARY KEY, OsmWayId BIGINT NOT NULL, \
+     IdNodoOrigen BIGINT NOT NULL, IdNodoDestino BIGINT NOT NULL, Clase VARCHAR(20) NOT NULL, \
+     SentidoUnico BIT NOT NULL, Nombre NVARCHAR(255) NULL, LongitudM DECIMAL(12, 2) NOT NULL, \
+     VelocidadKmh SMALLINT NOT NULL, EsPuente BIT NOT NULL, EsTunel BIT NOT NULL, \
+     Capa SMALLINT NOT NULL, Geom GEOMETRY NOT NULL);";
+
+/// Nodos: agrega los nuevos y actualiza la geometría de los existentes.
+const MERGE_NODES: &str = "UPDATE n SET Geom = c.Geom FROM dbo.RedVialNodos n \
+     INNER JOIN #CargaNodos c ON c.IdNodo = n.IdNodo; \
+     INSERT INTO dbo.RedVialNodos (IdNodo, Geom) SELECT c.IdNodo, c.Geom FROM #CargaNodos c \
+     WHERE NOT EXISTS (SELECT 1 FROM dbo.RedVialNodos n WHERE n.IdNodo = c.IdNodo);";
+
+/// Tramos de la instantánea `@P1`: borra los que ya no están (salvo los que tienen
+/// restricciones), actualiza los existentes y agrega los nuevos.
+const MERGE_SEGMENTS: &str = "IF OBJECT_ID(N'dbo.RestriccionesTramo', N'U') IS NULL \
+     DELETE t FROM dbo.RedVialTramos t WHERE t.IdInstantanea = @P1 \
+     AND NOT EXISTS (SELECT 1 FROM #CargaTramos c WHERE c.IdTramo = t.IdTramo); \
+     ELSE \
+     DELETE t FROM dbo.RedVialTramos t WHERE t.IdInstantanea = @P1 \
+     AND NOT EXISTS (SELECT 1 FROM #CargaTramos c WHERE c.IdTramo = t.IdTramo) \
+     AND NOT EXISTS (SELECT 1 FROM dbo.RestriccionesTramo r \
+     WHERE r.IdInstantanea = t.IdInstantanea AND r.IdTramo = t.IdTramo); \
+     UPDATE t SET OsmWayId = c.OsmWayId, IdNodoOrigen = c.IdNodoOrigen, \
+     IdNodoDestino = c.IdNodoDestino, Clase = c.Clase, SentidoUnico = c.SentidoUnico, \
+     Nombre = c.Nombre, LongitudM = c.LongitudM, VelocidadKmh = c.VelocidadKmh, \
+     EsPuente = c.EsPuente, EsTunel = c.EsTunel, Capa = c.Capa, Geom = c.Geom \
+     FROM dbo.RedVialTramos t INNER JOIN #CargaTramos c ON c.IdTramo = t.IdTramo \
+     WHERE t.IdInstantanea = @P1; \
+     INSERT INTO dbo.RedVialTramos (IdTramo, OsmWayId, IdNodoOrigen, IdNodoDestino, Clase, \
+     SentidoUnico, Nombre, LongitudM, VelocidadKmh, EsPuente, EsTunel, Capa, IdInstantanea, Geom) \
+     SELECT c.IdTramo, c.OsmWayId, c.IdNodoOrigen, c.IdNodoDestino, c.Clase, c.SentidoUnico, \
+     c.Nombre, c.LongitudM, c.VelocidadKmh, c.EsPuente, c.EsTunel, c.Capa, @P1, c.Geom \
+     FROM #CargaTramos c WHERE NOT EXISTS (SELECT 1 FROM dbo.RedVialTramos t \
+     WHERE t.IdInstantanea = @P1 AND t.IdTramo = c.IdTramo);";
+
+/// Re-mapea a la instantánea `@P1` las restricciones activas cuyo tramo sigue igual y
+/// devuelve (re-mapeadas, sin re-mapear).
+const REMAP_RESTRICTIONS: &str = "IF OBJECT_ID(N'dbo.RestriccionesTramo', N'U') IS NULL \
+     SELECT CAST(0 AS INT), CAST(0 AS INT); \
+     ELSE BEGIN \
+     DECLARE @remapeadas INT; \
+     UPDATE r SET IdInstantanea = @P1 FROM dbo.RestriccionesTramo r \
+     INNER JOIN dbo.RedVialTramos o ON o.IdInstantanea = r.IdInstantanea AND o.IdTramo = r.IdTramo \
+     INNER JOIN dbo.RedVialTramos n ON n.IdInstantanea = @P1 AND n.IdTramo = r.IdTramo \
+     AND n.IdNodoOrigen = o.IdNodoOrigen AND n.IdNodoDestino = o.IdNodoDestino \
+     WHERE r.IdInstantanea <> @P1 AND r.Activa = 1 \
+     AND (r.Hasta IS NULL OR r.Hasta > SYSUTCDATETIME()); \
+     SET @remapeadas = @@ROWCOUNT; \
+     SELECT @remapeadas, CAST((SELECT COUNT(*) FROM dbo.RestriccionesTramo \
+     WHERE IdInstantanea <> @P1 AND Activa = 1 \
+     AND (Hasta IS NULL OR Hasta > SYSUTCDATETIME())) AS INT); \
+     END";
 
 /// Carga bloqueante (abre su propio runtime de `tokio`).
 pub fn load(conn: &str, input: &LoadInput<'_>) -> Result<LoadResult, DbError> {
@@ -316,18 +388,18 @@ async fn load_tx(c: &mut DbClient, input: &LoadInput<'_>) -> Result<LoadResult, 
         q.execute(c).await?;
     }
 
-    c.simple_query(
-        "DELETE FROM dbo.RedVialTramos; DELETE FROM dbo.RedVialNodos; \
-         DELETE FROM dbo.Servicios; DELETE FROM dbo.RedDrenaje;",
-    )
-    .await?
-    .into_results()
-    .await?;
+    c.simple_query("DELETE FROM dbo.Servicios; DELETE FROM dbo.RedDrenaje;")
+        .await?
+        .into_results()
+        .await?;
+    // Las tablas temporales se crean en la sesión (no dentro de sp_executesql) para que
+    // las consultas parametrizadas las vean.
+    c.simple_query(TEMP_TABLES).await?.into_results().await?;
 
     let n = input.network;
     insert_rows(
         c,
-        "dbo.RedVialNodos (IdNodo, Geom)",
+        "#CargaNodos (IdNodo, Geom)",
         "(@{}, geometry::STGeomFromText(@{}, 4326))",
         2,
         n.nodes.iter(),
@@ -337,13 +409,14 @@ async fn load_tx(c: &mut DbClient, input: &LoadInput<'_>) -> Result<LoadResult, 
         },
     )
     .await?;
+    c.simple_query(MERGE_NODES).await?.into_results().await?;
     insert_rows(
         c,
-        "dbo.RedVialTramos (IdTramo, OsmWayId, IdNodoOrigen, IdNodoDestino, Clase, SentidoUnico, \
-         Nombre, LongitudM, VelocidadKmh, EsPuente, EsTunel, Capa, IdInstantanea, Geom)",
+        "#CargaTramos (IdTramo, OsmWayId, IdNodoOrigen, IdNodoDestino, Clase, SentidoUnico, \
+         Nombre, LongitudM, VelocidadKmh, EsPuente, EsTunel, Capa, Geom)",
         "(@{}, @{}, @{}, @{}, @{}, @{}, @{}, CAST(@{} / 100.0 AS DECIMAL(12, 2)), @{}, @{}, @{}, \
-         @{}, @{}, geometry::STGeomFromText(@{}, 4326))",
-        14,
+         @{}, geometry::STGeomFromText(@{}, 4326))",
+        13,
         n.segments.iter(),
         |q, s| {
             q.bind(s.id);
@@ -358,11 +431,17 @@ async fn load_tx(c: &mut DbClient, input: &LoadInput<'_>) -> Result<LoadResult, 
             q.bind(s.bridge);
             q.bind(s.tunnel);
             q.bind(s.layer);
-            q.bind(snapshot_id);
             q.bind(linestring_wkt(&s.geometry));
         },
     )
     .await?;
+    let mut q = Query::new(MERGE_SEGMENTS);
+    q.bind(snapshot_id);
+    q.execute(c).await?;
+    c.simple_query("DROP TABLE #CargaNodos; DROP TABLE #CargaTramos;")
+        .await?
+        .into_results()
+        .await?;
     insert_rows(
         c,
         "dbo.Servicios (OsmId, OsmTipo, Tipo, Nombre, Geom)",
@@ -449,9 +528,23 @@ async fn load_tx(c: &mut DbClient, input: &LoadInput<'_>) -> Result<LoadResult, 
     q.bind(COVERAGE_NAME);
     q.execute(c).await?;
 
+    let mut q = Query::new(REMAP_RESTRICTIONS);
+    q.bind(snapshot_id);
+    let row = q.query(c).await?.into_row().await?;
+    let (restrictions_remapped, restrictions_unmapped) = row
+        .map(|r| {
+            (
+                r.try_get::<i32, _>(0).ok().flatten().unwrap_or(0),
+                r.try_get::<i32, _>(1).ok().flatten().unwrap_or(0),
+            )
+        })
+        .unwrap_or((0, 0));
+
     Ok(LoadResult {
         snapshot_id,
         graph_file_id,
+        restrictions_remapped,
+        restrictions_unmapped,
     })
 }
 

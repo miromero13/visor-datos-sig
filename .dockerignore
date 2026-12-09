@@ -9,6 +9,9 @@
 !backend/scripts/prepare-container-secrets.sh
 !ScriptDatabase/
 !ScriptDatabase/*.sql
+# Rust engine (alerta-ffi native library) and the managed AlertaCore wrapper used by the API.
+!engine/
+!engine/**
 
 # Never send local configuration, private material or build output.
 **/.env
@@ -23,3 +26,11 @@
 **/bin/**
 **/obj/**
 **/.DS_Store
+
+# Engine build output; the uniffi-bindgen binary source must survive the **/bin/** rule (workspace manifest).
+engine/target/**
+engine/fuzz/target/**
+engine/alerta-wasm/pkg*/**
+engine/bindings/android/**/build/**
+!engine/alerta-uniffi/src/bin/
+!engine/alerta-uniffi/src/bin/**

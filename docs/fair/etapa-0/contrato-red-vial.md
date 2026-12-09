@@ -28,6 +28,7 @@ Etapa 0 del plan (`docs/fair/PLAN_IMPLEMENTACION_FERIA.md`, sección 7.1). Este 
 - **Puentes y túneles:** no se conectan con la vía que cruzan salvo que compartan un nodo OSM.
 - **Sentido:** `oneway=yes|true|1` → solo origen→destino; `oneway=-1` → solo destino→origen; `junction=roundabout` implica sentido único; el resto, doble sentido.
 - **Capa:** `layer` entero; por defecto 0.
+- **Estabilidad de `IdTramo`:** `IdTramo = OsmWayId × 10 000 + parte` solo es estable dentro de un mismo extracto. Por eso en SQL Server los tramos se guardan por instantánea (`RedVialTramos`, clave `IdInstantanea, IdTramo`) y las restricciones apuntan a `(IdInstantanea, IdTramo)`; al cargar un extracto nuevo se re-mapean las que caen en un tramo igual (mismo `IdTramo` y mismos nodos). Es una regla de almacenamiento: no cambia el archivo de grafo ni `VersionFormato`.
 
 ## 4. Pesos y unidades (enteros, para resultados idénticos en todos los destinos)
 

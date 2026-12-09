@@ -319,6 +319,18 @@ fn run_inner(args: &Args) -> Result<i32, Box<dyn std::error::Error>> {
             r.graph_file_id,
             t.elapsed().as_secs_f64()
         );
+        println!(
+            "alerta-build: restricciones re-mapeadas a la instantánea vigente: {}; \
+             sin re-mapear (tramo distinto, quedan sin aplicar): {}",
+            r.restrictions_remapped, r.restrictions_unmapped
+        );
+        if r.restrictions_unmapped > 0 {
+            eprintln!(
+                "alerta-build: aviso: {} restricciones activas apuntan a tramos que cambiaron; \
+                 hay que volver a validarlas",
+                r.restrictions_unmapped
+            );
+        }
     }
     Ok(EXIT_OK)
 }

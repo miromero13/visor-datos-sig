@@ -21,6 +21,8 @@ public sealed class DatabaseScriptRunner(IConfiguration configuration)
         "08_MenuOpciones_UsuarioMenu.sql",
         "09_PlantillasReporte.sql",
         "10_Asignaciones_Tracking.sql",
+        "11_Red_Vial.sql",
+        "12_Ruteo.sql",
         "13_cuentas.sql"
     ];
 

@@ -10,11 +10,12 @@ public sealed class CuentasScriptTests
     private static string Script => File.ReadAllText(Path.Combine(ScriptsDirectory, "13_cuentas.sql"));
 
     [Fact]
-    public void The_accounts_script_runs_last_and_scripts_11_and_12_are_not_registered()
+    public void The_accounts_script_runs_last_after_the_road_network_and_routing_scripts()
     {
         Assert.Equal("13_cuentas.sql", DatabaseScriptRunner.Scripts[^1]);
-        Assert.Equal("10_Asignaciones_Tracking.sql", DatabaseScriptRunner.Scripts[^2]);
-        Assert.DoesNotContain(DatabaseScriptRunner.Scripts, s => s.StartsWith("11_", StringComparison.Ordinal) || s.StartsWith("12_", StringComparison.Ordinal));
+        Assert.Equal("12_Ruteo.sql", DatabaseScriptRunner.Scripts[^2]);
+        Assert.Equal("11_Red_Vial.sql", DatabaseScriptRunner.Scripts[^3]);
+        Assert.Equal("10_Asignaciones_Tracking.sql", DatabaseScriptRunner.Scripts[^4]);
         Assert.All(DatabaseScriptRunner.Scripts, s => Assert.True(File.Exists(Path.Combine(ScriptsDirectory, s)), s));
     }
 

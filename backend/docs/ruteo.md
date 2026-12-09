@@ -1,0 +1,154 @@
+# Ruteo híbrido de Alerta Cruceña (Etapa 4: PT-15, PT-16, PT-17, PT-63)
+
+La API sirve el grafo vial de `alerta-core` (Rust, D43) por P/Invoke
+(`engine/bindings/dotnet/AlertaCore`) y decide qué motor atiende cada ruta
+(plan §5.2). Plan: secciones 5.2, Etapa 4, 7.1, 7.3, 7.5 y 8 de
+`docs/fair/PLAN_IMPLEMENTACION_FERIA.md`; contrato:
+`docs/fair/etapa-0/contrato-red-vial.md`.
+
+## Tablas
+
+`--migrate-database` ejecuta, en orden, `10_Asignaciones_Tracking.sql`,
+`11_Red_Vial.sql`, `12_Ruteo.sql` y `13_cuentas.sql` (todos idempotentes).
+
+| Tabla | Notas |
+|---|---|
+| `RedVialTramos` (script 11) | **Versionada por instantánea**: PK `(IdInstantanea, IdTramo)`. `alerta-build --load-db` ya no borra las instantáneas anteriores. La vigente es la del único `ArchivosGrafo` con `Vigente = 1` (vista `dbo.RedVialTramosVigentes`). Una base creada con la primera versión del script (PK solo en `IdTramo`) se migra sola al volver a ejecutarlo. |
+| `RestriccionesTramo` (script 12) | `Bloqueo` o `Penalizacion` de un tramo de una instantánea (FK `(IdInstantanea, IdTramo)`), vigente si `Activa = 1` y `Desde ≤ t < Hasta` (UTC, segundos enteros; `Hasta` NULL = hasta darla de baja). `Factor` en milésimas (≥ 1000, solo `Penalizacion`). `IdIncidente` es NULL por ahora: la Etapa 5 (T12) crea `dbo.Incidentes` y agrega `FK_RestriccionesTramo_Incidente`. |
+| `RutasSolicitadas` (script 12) | Una fila por `POST /api/rutas`: `Fecha`, `Canal` (App, Web), `Motor` (osrm, grafo), `Resultado` (Ruta, SinRuta, FueraDeRed) y `CeldaH3Origen` (H3 resolución 7). **Sin cuenta ni coordenadas exactas** (D37). |
+
+### Recarga de la red y restricciones
+
+`IdTramo = OsmWayId × 10 000 + parte` solo es estable dentro de un extracto. Al
+cargar una instantánea nueva, `alerta-build` (en la misma transacción):
+
+1. inserta los tramos de la nueva instantánea sin tocar los de las anteriores;
+2. la deja vigente (`ArchivosGrafo.Vigente`);
+3. **re-mapea** a la nueva instantánea cada restricción activa y no vencida cuyo tramo
+   sigue igual (mismo `IdTramo`, mismo `IdNodoOrigen` y mismo `IdNodoDestino`);
+4. informa cuántas re-mapeó y cuántas no (`restricciones re-mapeadas …; sin re-mapear …`).
+
+Las que no se re-mapean quedan en la instantánea vieja: la API solo aplica las de la
+instantánea del grafo cargado, así que hay que volver a validarlas (T12 deberá
+mostrarlas a quien valida). Recargar la **misma** instantánea actualiza sus tramos y
+borra los que ya no están, salvo los que tienen restricciones.
+
+## Grafo en memoria (`GrafoVigenteService`)
+
+- Al arrancar y cada `Ruteo__IntervaloRecargaSegundos` (60) lee `ArchivosGrafo`
+  (`Vigente = 1`). Si hay un archivo vigente nuevo, lo lee de
+  `Ruteo__DirectorioGrafo` + **nombre de archivo** de `ArchivosGrafo.Ruta`, verifica
+  tamaño y SHA-256 contra `TamanoBytes` y `Suma`, lo carga con `alerta-core` y lo
+  pone en servicio de forma atómica. Un archivo que no coincide nunca se carga y el
+  grafo anterior sigue en servicio (queda en el log `AlertaGrafo`).
+- Las solicitudes en curso siguen con el grafo que leyeron; el grafo reemplazado no se
+  libera a mano (lo libera el finalizador de su `SafeHandle` cuando nadie lo usa).
+- Las restricciones activas de la instantánea cargada viven en memoria y se
+  reconstruyen desde `RestriccionesTramo` en cada recarga y después de cada cambio
+  hecho con `RestriccionService`. Cuál aplica en cada momento lo decide el reloj
+  (`Desde ≤ t < Hasta`).
+- Sin grafo cargado, los cuatro endpoints responden **503** con «El ruteo no está
+  disponible: todavía no hay un grafo vial cargado. Volvé a intentar en unos
+  minutos.» Nunca se responde con líneas rectas.
+
+## Gestión de restricciones (`RestriccionService`, sin endpoint público)
+
+`AgregarAsync(NuevaRestriccion)`, `ExpirarAsync(id)` y `ListarActivasAsync()`. La
+Etapa 5 (T12) los llama al validar un incidente cuyo tipo afecta el ruteo (D29, D39).
+`AgregarAsync` rechaza (`ArgumentException`) un tramo que no está en el grafo
+cargado, una penalización con factor menor a 1000 o sin factor, un bloqueo con factor
+y `Hasta ≤ Desde`; sin grafo cargado lanza `GrafoNoDisponibleException`. La
+restricción se guarda contra la instantánea del grafo cargado. `ExpirarAsync` pone
+`Activa = 0` y `FechaBaja`.
+
+## Endpoints
+
+| Método y ruta | Acceso | Respuestas |
+|---|---|---|
+| `POST /api/rutas` | Cuenta (`AlertaCuenta`; app o web con Google, D40), límite `por-cuenta` | 200 con el resultado; 400 cuerpo inválido; 401 sin sesión de Alerta (también con una sesión del módulo de agua); 429 límite; 503 sin grafo. |
+| `GET /api/grafo/vigente` | Validador, Cuadrilla (o Administrador; `AlertaEquipo`) | `{ idArchivoGrafo, idInstantanea, versionFormato, versionMotor, sha256, tamanoBytes, fechaInstantaneaOsm, fechaGeneracion }`; 503 sin grafo. |
+| `GET /api/grafo/vigente/archivo` | Validador, Cuadrilla (o Administrador) | Los bytes del archivo cargado (`application/octet-stream`), `ETag: "<sha256>"`, `Cache-Control: private, no-cache`; `If-None-Match` con la misma suma → 304. |
+| `GET /api/restricciones/vigentes?desde=` | Validador, Cuadrilla (o Administrador) | `{ idArchivoGrafo, idInstantanea, sha256, desde, generadoEn, restricciones: [{ idTramo, tipo, factor, desde, hasta }] }`: las activas de la instantánea cargada que no terminaron en `desde` (ISO 8601; por defecto ahora), incluidas las que empiezan después. `factor` en milésimas (null en un bloqueo); `hasta` null = sin fin. 400 si `desde` no es una fecha. |
+
+### `POST /api/rutas`
+
+```json
+{
+  "origen": { "lat": -17.7834, "lon": -63.1821 },
+  "destino": { "lat": -17.8320, "lon": -63.1260 },
+  "osrm": "<polilínea codificada> | { \"type\": \"LineString\", \"coordinates\": [[lon, lat], …] }",
+  "osrmPrecision": 5,
+  "canal": "App"
+}
+```
+
+- `osrm` es opcional (5 = `polyline`, 6 = `polyline6`; también se acepta un
+  `Feature` con geometría LineString). Sin `osrm` (OSRM no respondió, §5.2 paso 4)
+  calcula el grafo.
+- Con `osrm`: si la geometría **no recorre** ningún tramo con una restricción vigente
+  responde `motor: "osrm"`. Se mide en UTM 20S: un tramo cuenta como recorrido si un
+  punto de su interior (muestreado cada `máx(1 m, tolerancia / 2)`, dejando
+  `tolerancia` en cada extremo) queda a `Ruteo__ToleranciaMetros` (15) o menos de un
+  tramo de la ruta que va en la misma dirección (±30°). Cruzar un tramo o doblar en uno
+  de sus nodos no cuenta; en la duda se calcula con el grafo.
+- Si la recorre, calcula con `alerta-core` (A*, mismo costo que Dijkstra) con todas
+  las restricciones vigentes; ajusta origen y destino a la red a
+  `Ruteo__MaxAjusteMetros` (250) o menos.
+
+Respuesta (`data`; siempre con la fecha de la instantánea OSM del grafo cargado):
+
+```json
+{ "motor": "osrm", "resultado": "Ruta", "fechaInstantaneaOsm": "2026-12-07T21:21:35+00:00", "ruta": null }
+{ "motor": "grafo", "resultado": "Ruta", "fechaInstantaneaOsm": "…",
+  "ruta": { "geometria": { "type": "LineString", "coordinates": [[lon, lat], …] },
+            "distanciaM": <metros>, "duracionS": <segundos>,
+            "tramos": [{ "idTramo": <IdTramo>, "desdeNodo": <IdNodo>, "hastaNodo": <IdNodo> }] } }
+{ "motor": "grafo", "resultado": "SinRuta", "fechaInstantaneaOsm": "…", "ruta": null }
+{ "motor": "grafo", "resultado": "FueraDeRed", "fechaInstantaneaOsm": "…", "ruta": null,
+  "punto": "origen", "nearest_cm": <cm> }
+```
+
+`distanciaM` incluye los tramos de acceso; `tramos` lista cada tramo recorrido con el
+sentido de la arista (comparar con `IdNodoOrigen`/`IdNodoDestino`). `nearest_cm` es
+null si no hay ningún tramo cerca.
+
+Errores 400 (`detail`): «Indicá el origen y el destino con lat y lon.», «Indicá el
+canal: App o Web.», «osrmPrecision debe ser 5 o 6.», «La geometría de OSRM no es
+válida: mandá una polilínea codificada o un LineString GeoJSON.»
+
+### Celda H3 del origen
+
+`CeldaH3Origen` sale de `IH3Indexer.Cell(lat, lon, 7)`. Hasta que `alerta-ffi`
+exponga la función H3 de `h3o`, la implementación por defecto (`SinH3Indexer`)
+devuelve null y la columna queda NULL; las pruebas verifican que la columna recibe lo
+que devuelve el indexador.
+
+## Configuración en producción (solo nombres)
+
+- `Ruteo__DirectorioGrafo`: carpeta del volumen `alerta-grafo-data` (imagen: `/app/grafo`, solo lectura).
+- Opcionales: `Ruteo__ToleranciaMetros` (15), `Ruteo__MaxAjusteMetros` (250),
+  `Ruteo__IntervaloRecargaSegundos` (60), `RateLimits__PorCuenta__PermitLimit`,
+  `RateLimits__PorCuenta__WindowSeconds`.
+- Publicar un grafo: `alerta-build --load-db --published-path <archivo>.graph` y copiar
+  el archivo al volumen con ese nombre; la API lo toma en la próxima recarga.
+
+## Biblioteca nativa
+
+- Imagen: la etapa `native` de `backend/Dockerfile` compila `alerta-ffi` para
+  linux-x64 y `dotnet publish -p:AlertaNativeDir=/native/` deja `libalerta_ffi.so`
+  junto a `VisorDatosSig.Api.dll`. La API sigue corriendo como uid 10001.
+- Local y pruebas: `cd engine && cargo build --release --locked -p alerta-ffi`
+  (macOS: `libalerta_ffi.dylib`); el proyecto la copia desde `engine/target/release/`.
+
+## Pruebas
+
+- Sin SQL Server, con la biblioteca nativa real y los grafos sintéticos de
+  `engine/fixtures/equivalence`: `RuteoEndpointTests` (V3, V11, V18, V33, ETag,
+  503, permisos, RutasSolicitadas), `GrafoVigenteServiceTests` (SHA-256, recarga
+  en caliente, gestión de restricciones, geometría, UTM 20S, polilíneas) y
+  `RuteoScriptTests`.
+- Con SQL Server en contenedor (solo CI): `SqlRuteoRepositoryTests` y, en Rust,
+  `engine/alerta-build/tests/sqlserver.rs` (carga versionada y re-mapeo).
+- Datos reales (V20, local, sin base): con `ALERTA_SMOKE_GRAPH=<santa-cruz.graph>`,
+  `Real_santa_cruz_graph_routes_plaza_to_plan_3000_through_pinvoke_V20` carga el grafo
+  con `GrafoVigenteService` y mide la ruta Plaza → Plan 3000 por P/Invoke.

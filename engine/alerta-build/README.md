@@ -12,6 +12,23 @@ lo recorta al área metropolitana, aplica el contrato de la red vial
   `Servicios`, `RedDrenaje`, `InstantaneasOsm`, `ArchivosGrafo` (el nuevo queda como único
   `Vigente`) y `AreaCobertura`. Las tablas las crea `ScriptDatabase/11_Red_Vial.sql`.
 
+### Carga versionada y restricciones (T11)
+
+`RedVialTramos` guarda los tramos de **cada** instantánea (PK `IdInstantanea, IdTramo`): una
+carga nueva no borra las anteriores, porque `RestriccionesTramo` (`ScriptDatabase/12_Ruteo.sql`)
+apunta a `(IdInstantanea, IdTramo)` e `IdTramo` solo es estable dentro de un extracto. La vigente
+es la del `ArchivosGrafo` con `Vigente = 1` (vista `dbo.RedVialTramosVigentes`). `RedVialNodos`
+acumula nodos (agrega los nuevos y actualiza la geometría de los existentes); `Servicios` y
+`RedDrenaje` se reemplazan.
+
+En la misma transacción, si existe `RestriccionesTramo`, cada restricción activa y no vencida de
+otra instantánea pasa a la nueva cuando su tramo sigue igual (mismo `IdTramo`, `IdNodoOrigen` e
+`IdNodoDestino`). Las demás quedan en la instantánea anterior (la API no las aplica) y la salida
+lo informa: `restricciones re-mapeadas a la instantánea vigente: N; sin re-mapear (tramo distinto,
+quedan sin aplicar): M` (con `M > 0`, además, un aviso por stderr). Recargar la misma instantánea
+actualiza sus tramos y borra los que ya no están, salvo los que tienen restricciones. El archivo
+de grafo y el manifiesto no cambian.
+
 ## Uso
 
 ```sh

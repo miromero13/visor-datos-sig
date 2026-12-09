@@ -6,7 +6,7 @@ de agua (`dbo.Usuarios`). Plan: secciones 5.3, 7.2, 8 y 14 de
 
 ## Tablas (`ScriptDatabase/13_cuentas.sql`)
 
-Idempotente; `--migrate-database` lo ejecuta después de `10_Asignaciones_Tracking.sql`.
+Idempotente; `--migrate-database` lo ejecuta al final, después de `11_Red_Vial.sql` y `12_Ruteo.sql` (ver `ruteo.md`).
 
 | Tabla | Notas |
 |---|---|

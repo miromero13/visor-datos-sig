@@ -1,6 +1,8 @@
-//! Integración con SQL Server: ejecuta `ScriptDatabase/11_Red_Vial.sql` (dos veces,
-//! idempotente) y carga un `.osm.pbf` sintético con `alerta-build --load-db` (dos
-//! veces, con un archivo distinto la segunda).
+//! Integración con SQL Server: ejecuta `ScriptDatabase/11_Red_Vial.sql` y
+//! `12_Ruteo.sql` (dos veces, idempotentes) y carga `.osm.pbf` sintéticos con
+//! `alerta-build --load-db`: dos veces el mismo, otro extracto (carga versionada: la
+//! instantánea anterior se conserva) y un tercero con tramos cambiados para probar el
+//! re-mapeo de restricciones.
 //!
 //! Necesita `ALERTA_TEST_SQLSERVER` con una cadena ADO.NET hacia un servidor de
 //! prueba (CI usa el contenedor `mcr.microsoft.com/mssql/server`). Sin la variable la
@@ -29,7 +31,10 @@ fn conn_master() -> Option<String> {
     }
 }
 
-fn fixture(osm_extra_way: bool) -> Osm {
+/// `variant`: 0 = base; 1 = agrega la vía 500; 2 = además la vía 200 termina en el
+/// nodo 3, así que el nodo 2 deja de ser nodo y cambian los tramos 1000000 y 2000000.
+fn fixture(variant: u8) -> Osm {
+    let osm_extra_way = variant >= 1;
     let mut o = Osm::new(TS);
     o.node(1, deg(-17.79, -63.18), &[])
         .node(2, deg(-17.79, -63.179), &[])
@@ -50,7 +55,7 @@ fn fixture(osm_extra_way: bool) -> Osm {
     )
     .way(
         200,
-        &[4, 2],
+        if variant == 2 { &[4, 3] } else { &[4, 2] },
         &[("highway", "primary"), ("oneway", "yes"), ("bridge", "yes")],
     )
     .way(300, &[1, 3], &[("waterway", "ditch")])
@@ -90,7 +95,7 @@ fn scripts_and_load_are_idempotent() {
     assert_eq!(count(&db, "SELECT COUNT(*) FROM dbo.AreaCobertura"), 1);
 
     let dir = TempDir::new("sql");
-    let run = |osm: &Osm, name: &str| {
+    let run = |osm: &Osm, name: &str| -> String {
         let input = osm.write(dir.path(), name);
         let out = dir.path().join(format!("{name}.graph"));
         let o = Command::new(env!("CARGO_BIN_EXE_alerta-build"))
@@ -110,9 +115,10 @@ fn scripts_and_load_are_idempotent() {
             "{}",
             String::from_utf8_lossy(&o.stderr)
         );
+        String::from_utf8_lossy(&o.stdout).into_owned()
     };
-    run(&fixture(false), "a.osm.pbf");
-    run(&fixture(false), "a.osm.pbf");
+    run(&fixture(0), "a.osm.pbf");
+    run(&fixture(0), "a.osm.pbf");
     assert_eq!(count(&db, "SELECT COUNT(*) FROM dbo.RedVialNodos"), 6);
     assert_eq!(count(&db, "SELECT COUNT(*) FROM dbo.RedVialTramos"), 4);
     assert_eq!(count(&db, "SELECT COUNT(*) FROM dbo.Servicios"), 1);
@@ -173,8 +179,14 @@ fn scripts_and_load_are_idempotent() {
     );
 
     // Otro extracto: nueva instantánea y nuevo archivo; solo el nuevo queda vigente.
-    run(&fixture(true), "b.osm.pbf");
-    assert_eq!(count(&db, "SELECT COUNT(*) FROM dbo.RedVialTramos"), 5);
+    // Carga versionada: los 4 tramos de la instantánea anterior se conservan.
+    run(&fixture(1), "b.osm.pbf");
+    assert_eq!(
+        count(&db, "SELECT COUNT(*) FROM dbo.RedVialTramosVigentes"),
+        5
+    );
+    assert_eq!(count(&db, "SELECT COUNT(*) FROM dbo.RedVialTramos"), 9);
+    assert_eq!(count(&db, "SELECT COUNT(*) FROM dbo.RedVialNodos"), 6);
     assert_eq!(count(&db, "SELECT COUNT(*) FROM dbo.ArchivosGrafo"), 2);
     assert_eq!(
         count(
@@ -196,5 +208,78 @@ fn scripts_and_load_are_idempotent() {
             "SELECT COUNT(*) FROM dbo.InstantaneasOsm WHERE UsadoPor = 'Grafo'"
         ),
         2
+    );
+
+    // Restricciones (12_Ruteo.sql) sobre la instantánea vigente (b) y un extracto con
+    // tramos cambiados (c): solo se re-mapea la activa cuyo tramo sigue igual.
+    let script12 = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../ScriptDatabase/12_Ruteo.sql"
+    ))
+    .unwrap();
+    run_script(&master, &script12).expect("primera ejecución del script 12");
+    run_script(&master, &script12).expect("segunda ejecución del script 12 (idempotente)");
+    let snapshot_b = count(
+        &db,
+        "SELECT CAST(IdInstantanea AS BIGINT) FROM dbo.ArchivosGrafo WHERE Vigente = 1",
+    );
+    run_script(
+        &db,
+        &format!(
+            "INSERT INTO dbo.RestriccionesTramo (IdInstantanea, IdTramo, Tipo, Factor, Desde, Hasta, Activa) VALUES \
+             ({snapshot_b}, 4000000, 'Bloqueo', NULL, '2025-01-01', NULL, 1), \
+             ({snapshot_b}, 1000000, 'Penalizacion', 3000, '2025-01-01', '2999-01-01', 1), \
+             ({snapshot_b}, 4000000, 'Bloqueo', NULL, '2025-01-01', '2025-01-02', 1), \
+             ({snapshot_b}, 5000000, 'Bloqueo', NULL, '2025-01-01', NULL, 0);"
+        ),
+    )
+    .unwrap();
+    let out = run(&fixture(2), "c.osm.pbf");
+    assert!(
+        out.contains(
+            "restricciones re-mapeadas a la instantánea vigente: 1; sin re-mapear (tramo distinto, quedan sin aplicar): 1"
+        ),
+        "{out}"
+    );
+    let snapshot_c = count(
+        &db,
+        "SELECT CAST(IdInstantanea AS BIGINT) FROM dbo.ArchivosGrafo WHERE Vigente = 1",
+    );
+    assert_ne!(snapshot_b, snapshot_c);
+    assert_eq!(
+        count(
+            &db,
+            &format!(
+                "SELECT COUNT(*) FROM dbo.RestriccionesTramo WHERE IdInstantanea = {snapshot_c} \
+                 AND IdTramo = 4000000 AND Hasta IS NULL AND Activa = 1"
+            )
+        ),
+        1,
+        "la restricción activa sobre un tramo igual pasa a la nueva instantánea"
+    );
+    assert_eq!(
+        count(
+            &db,
+            &format!(
+                "SELECT COUNT(*) FROM dbo.RestriccionesTramo WHERE IdInstantanea = {snapshot_b}"
+            )
+        ),
+        3,
+        "el tramo cambiado, la vencida y la dada de baja quedan en la instantánea anterior"
+    );
+    assert_eq!(
+        count(
+            &db,
+            &format!("SELECT COUNT(*) FROM dbo.RedVialTramos WHERE IdInstantanea = {snapshot_b}")
+        ),
+        5,
+        "la instantánea anterior se conserva"
+    );
+    assert_eq!(
+        count(
+            &db,
+            "SELECT COUNT(*) FROM dbo.RedVialTramosVigentes WHERE IdTramo = 1000000 AND IdNodoDestino = 3"
+        ),
+        1
     );
 }

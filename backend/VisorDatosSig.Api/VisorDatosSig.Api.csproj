@@ -15,6 +15,11 @@
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup>
+    <!-- alerta-core (Rust) through P/Invoke (D43, PT-16). The native libalerta_ffi comes from AlertaNativeDir
+         (default engine/target/release/; the Docker image passes the linux-x64 build). -->
+    <ProjectReference Include="../../engine/bindings/dotnet/AlertaCore/AlertaCore.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="VisorDatosSig.Api.Tests" />
   </ItemGroup>
 </Project>
