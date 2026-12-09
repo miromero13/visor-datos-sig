@@ -163,7 +163,33 @@ class RouteRepositoryTest {
         val detail = "El ruteo no está disponible: todavía no hay un grafo vial cargado. Volvé a intentar en unos minutos."
         api.enqueue(MockResponse().setResponseCode(503).setBody(problemJson(503, detail)))
 
-        assertEquals(RouteOutcome.Error(detail, osrmUnavailable = false), repository.route(origin, destination))
+        // 503: la API no puede rutear ahora; el equipo calcula en el teléfono con la copia sin conexión (D43).
+        assertEquals(RouteOutcome.Error(detail, osrmUnavailable = false, unreachable = true), repository.route(origin, destination))
+    }
+
+    @Test
+    fun withoutConnectionToTheApiTheErrorIsMarkedUnreachable() = runTest {
+        maps.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        api.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        assertEquals(
+            RouteOutcome.Error(com.visordatossig.alerta.network.ApiMessages.NETWORK, osrmUnavailable = true, unreachable = true),
+            repository.route(origin, destination),
+        )
+
+        for (code in listOf(502, 504)) {
+            maps.enqueue(osrmOk())
+            api.enqueue(MockResponse().setResponseCode(code))
+            assertTrue("$code", (repository.route(origin, destination) as RouteOutcome.Error).unreachable)
+        }
+    }
+
+    @Test
+    fun answersOfTheApiAreNotUnreachable() = runTest {
+        for (code in listOf(400, 401, 403, 429, 500)) {
+            maps.enqueue(osrmOk())
+            api.enqueue(MockResponse().setResponseCode(code).setBody(problemJson(code, "detalle $code")))
+            assertEquals(RouteOutcome.Error("detalle $code", osrmUnavailable = false), repository.route(origin, destination))
+        }
     }
 
     @Test

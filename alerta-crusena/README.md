@@ -24,6 +24,9 @@ cd engine
 cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -P 26 \
   -o bindings/android/alerta-core-android/src/main/jniLibs build --release --locked -p alerta-uniffi
 
+# 1b. Motor para el host: las pruebas V39 en la JVM lo cargan con JNA (sin él se saltan con un aviso)
+cargo build --release --locked -p alerta-uniffi
+
 # 2. App
 cd ../alerta-crusena
 ./gradlew :app:testDebugUnitTest      # pruebas en la JVM
@@ -43,9 +46,9 @@ ni publicar un AAR.
 
 ### Pruebas en el dispositivo
 
-`./gradlew :app:connectedDebugAndroidTest` (emulador x86_64/arm64 o teléfono) corre la equivalencia de abajo, la cola
-de reportes contra Room en memoria (`PendingReportDaoTest`) y el aviso de seguridad de Riesgo en Compose
-(`SafetyNoticeCardTest`).
+`./gradlew :app:connectedDebugAndroidTest` (emulador x86_64/arm64 o teléfono) corre la equivalencia de abajo, la ruta sin
+conexión V39 (`OfflineRouteOnDeviceTest`, ver «Ruteo sin conexión del equipo»), la cola de reportes contra Room en memoria
+(`PendingReportDaoTest`) y el aviso de seguridad de Riesgo en Compose (`SafetyNoticeCardTest`).
 
 ### Prueba de equivalencia en el dispositivo (V38)
 
@@ -91,6 +94,12 @@ export ALERTA_API_BASE_URL_DEBUG=http://10.0.2.2:5000/
 # BuildConfig.PUSH_FCM no es una variable: vale true solo si existe app/google-services.json (no se versiona).
 # La compilación no tiene configuración de firma: assembleRelease deja un APK sin firmar.
 
+# --- Pruebas en la JVM (V39) ---
+# Carpeta con libalerta_uniffi del host que carga JNA en :app:testDebugUnitTest (propiedad de Gradle alertaNativeDir;
+# también -PalertaNativeDir=…). Opcional; por defecto engine/target/release. Sin la biblioteca, las pruebas V39 en la JVM
+# se saltan. No es secreto.
+export ORG_GRADLE_PROJECT_alertaNativeDir=<ruta-a-engine/target/release>
+
 # --- Herramientas ---
 # JDK 17 para Gradle. Obligatoria si el java por defecto no es 17; sin valor por defecto. No es secreto.
 export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
@@ -122,11 +131,11 @@ export ANDROID_NDK_HOME=<ruta-al-ndk>
 |---|---|---|
 | `Ciudadano` | Mapa con incidentes validados, «¿A dónde vas?» (03 Ruta segura), botón «Reportar» siempre visible (01 Radar de calle), «Mis reportes» y «Mis lugares» | Listo (PT-23, PT-24) |
 | `Validador` | Bandeja de pendientes y validados, detalle con foto, acciones | Listo (PT-25) |
-| `Cuadrilla` | 01 Modo misión, con botones grandes de 03 Manos libres | Marcador (PT-27) |
+| `Cuadrilla` | 01 Modo misión, con botones grandes de 03 Manos libres | Marcador (PT-27); el ruteo sin conexión ya está (PT-62) |
 | `Administrador` | Administración | Marcador |
 
-Con más de un rol aparece la barra inferior para cambiar de modo. El menú de la cuenta tiene «Avisos en este teléfono» y
-«Cerrar sesión». Las pantallas completas del modo Ciudadano (reporte, «Mis reportes», «Mis lugares») traen su propia barra
+Con más de un rol aparece la barra inferior para cambiar de modo. El menú de la cuenta tiene «Avisos en este teléfono»,
+«Copia sin conexión» (solo Validador, Cuadrilla o Administrador) y «Cerrar sesión». Las pantallas completas del modo Ciudadano (reporte, «Mis reportes», «Mis lugares») traen su propia barra
 superior y la de la carcasa se oculta mientras se muestran (antes el reporte mostraba dos barras). Sin sesión solo se ve la pantalla
 de ingreso: no se puede reportar sin iniciar sesión.
 
@@ -182,6 +191,50 @@ la sesión; después `POST /api/rutas` con origen (GPS), destino, `osrm` (polil�
   que la calculó Alerta Cruceña con su red vial.
 - Al abrir «Elegí tu destino» aparecen primero «Tus lugares» (`GET /api/lugares`), filtrados por el texto (sin
   distinguir mayúsculas ni tildes); después, los resultados de Photon.
+- Si la API no responde (sin red, 502, 503 o 504), una cuenta del equipo ve la ruta calculada en el teléfono con la copia
+  sin conexión (ver abajo); la ciudadanía ve el error de siempre.
+
+## Ruteo sin conexión del equipo (PT-62, D43, V39)
+
+Solo para cuentas con rol **Validador, Cuadrilla o Administrador** (los endpoints usan la política `AlertaEquipo`). Una
+cuenta ciudadana nunca descarga nada ni calcula sin conexión. El código vive en el paquete `offline/` para que el modo
+Cuadrilla (PT-27) lo reutilice: `OfflineRouter.route(origen, destino)` (ruta con la copia) y `OfflineCopySync` (descarga).
+
+**Descarga** (`OfflineCopySync`, WorkManager `alerta-copia-sin-conexion` cada 30 minutos con red, más
+`alerta-copia-sin-conexion-ahora` al entrar y con «Actualizar ahora»):
+
+1. `GET /api/grafo/vigente` (metadatos: `idArchivoGrafo`, `idInstantanea`, `versionFormato`, `versionMotor`, `sha256`,
+   `tamanoBytes`, `fechaInstantaneaOsm`).
+2. `GET /api/grafo/vigente/archivo` **solo si cambió la suma** (o no hay copia). Se baja como flujo a un temporal calculando
+   SHA-256; tienen que coincidir el tamaño, la suma, el `ETag` (`"<sha256>"`) y la versión de formato que lee
+   `alerta-core` al cargarlo (`Graph.fromBytes`). Si no, se descarta.
+3. `GET /api/restricciones/vigentes`, siempre completa: `desde` de la API filtra por vigencia, no por cambios, así que no
+   hay consulta incremental. Tienen que ser del mismo grafo (`sha256`) y poder leerse (tipo, fechas, factor ≥ 1000).
+4. Recién con todo verificado se reemplaza la copia de forma atómica. Si algo falla, **queda la copia anterior** y el error
+   se muestra en «Copia sin conexión»; sin red, 429 o 5xx se reintenta solo (hasta 5 veces por pedido).
+
+La copia vive en almacenamiento privado (`files/ruteo-sin-conexion/`: `grafo-<sha256>.graph` y `copia.json` con los
+metadatos, las restricciones, `generadoEn` y las horas de descarga), fuera de las copias de seguridad
+(`data_extraction_rules.xml`). Al cerrar sesión o perder el rol del equipo se cancela la descarga y se borra la copia.
+
+**Cálculo** (`AlertaCoreOfflineRouter`): `alerta-core` por UniFFI con las mismas opciones que `POST /api/rutas`: A*, ajuste
+de origen y destino a la red a 250 m o menos (`Ruteo__MaxAjusteMetros` por defecto), todas las restricciones de la copia
+aplicadas según la hora del teléfono (`desde ≤ t < hasta`; un bloqueo evita el tramo, una penalización multiplica su costo
+por `factor / 1000`) y la misma respuesta (geometría, `distanciaM`, `duracionS`, `tramos`). La tarjeta dice «Sin conexión:
+la calculó este teléfono con la copia guardada.» y «Restricciones al <fecha y hora>» (`generadoEn`, hora de Santa Cruz).
+Sin copia: «Sin conexión y sin copia de la red vial en este teléfono: no podemos calcular la ruta. …».
+
+**«Copia sin conexión»** (menú de la cuenta): versión del grafo (archivo, instantánea, formato, motor), fecha de la red
+vial de OpenStreetMap, «Restricciones al …» con su cantidad, tamaño, horas de descarga, último error y «Actualizar ahora»
+(si no hay señal, queda programada para cuando vuelva).
+
+**V39** (misma ruta que la API con el mismo grafo y las mismas restricciones), con las consultas `route_points` A* de
+`engine/fixtures/equivalence` (la API usa el mismo `alerta-core` por alerta-ffi; equivalencia .NET 61/61):
+
+- En la JVM, `OfflineRouteEquivalenceTest`: cada caso pasa por la descarga real (servidor simulado), se corta la red y se
+  compara la ruta con la que arma la API. Necesita `libalerta_uniffi` del host (`cargo build --release -p alerta-uniffi`,
+  paso 1b); sin ella se salta con el aviso.
+- En el dispositivo, `OfflineRouteOnDeviceTest` (`./gradlew :app:connectedDebugAndroidTest`), con la `.so` del APK.
 
 ## Lugares guardados (PT-24)
 

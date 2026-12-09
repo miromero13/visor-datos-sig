@@ -52,6 +52,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.visordatossig.alerta.network.Cuenta
+import com.visordatossig.alerta.offline.OfflineCopyTexts
 import com.visordatossig.alerta.push.AlertaNotifications
 import com.visordatossig.alerta.push.NotificationRouter
 import com.visordatossig.alerta.push.NotificationTarget
@@ -98,6 +99,7 @@ fun RoleShell(
         val current = modes.firstOrNull { it.route == backStack?.destination?.route } ?: start
         var childOwnsTopBar by remember { mutableStateOf(false) }
         var pushSettings by remember { mutableStateOf(false) }
+        var offlineCopy by remember { mutableStateOf(false) }
 
         // Aviso tocado: se va al modo que lo muestra; ese modo lo consume. Si la cuenta no tiene el modo, se descarta.
         val target by notifications.target.collectAsStateWithLifecycle()
@@ -122,7 +124,14 @@ fun RoleShell(
                             titleContentColor = RutaSegura.OnSign,
                             actionIconContentColor = RutaSegura.OnSign,
                         ),
-                        actions = { AccountMenu(cuenta, onPushSettings = { pushSettings = true }, onSignOut = onSignOut) },
+                        actions = {
+                            AccountMenu(
+                                cuenta,
+                                onPushSettings = { pushSettings = true },
+                                onOfflineCopy = if (modes.any { it != Mode.Ciudadano }) ({ offlineCopy = true }) else null,
+                                onSignOut = onSignOut,
+                            )
+                        },
                     )
                 }
             },
@@ -169,6 +178,7 @@ fun RoleShell(
             }
         }
         if (pushSettings) PushSettingsDialog(isValidador = Mode.Validador in modes, onDismiss = { pushSettings = false })
+        if (offlineCopy) OfflineCopyDialog(onDismiss = { offlineCopy = false })
     }
 }
 
@@ -198,7 +208,7 @@ private fun Mode.icon(): ImageVector = when (this) {
 }
 
 @Composable
-private fun AccountMenu(cuenta: Cuenta, onPushSettings: () -> Unit, onSignOut: () -> Unit) {
+private fun AccountMenu(cuenta: Cuenta, onPushSettings: () -> Unit, onOfflineCopy: (() -> Unit)?, onSignOut: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }) { Icon(Icons.Filled.AccountCircle, contentDescription = "Tu cuenta") }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -206,6 +216,8 @@ private fun AccountMenu(cuenta: Cuenta, onPushSettings: () -> Unit, onSignOut: (
         who.forEach { line -> DropdownMenuItem(text = { Text(line) }, onClick = {}, enabled = false) }
         if (who.isNotEmpty()) HorizontalDivider()
         DropdownMenuItem(text = { Text("Avisos en este teléfono") }, onClick = { open = false; onPushSettings() })
+        // Solo cuentas del equipo (Validador, Cuadrilla, Administrador): la ciudadanía no descarga la copia.
+        if (onOfflineCopy != null) DropdownMenuItem(text = { Text(OfflineCopyTexts.MENU) }, onClick = { open = false; onOfflineCopy() })
         DropdownMenuItem(text = { Text("Cerrar sesión") }, onClick = { open = false; onSignOut() })
     }
 }

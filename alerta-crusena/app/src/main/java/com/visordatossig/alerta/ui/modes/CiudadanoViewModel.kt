@@ -11,6 +11,7 @@ import com.visordatossig.alerta.map.PublicIncident
 import com.visordatossig.alerta.map.PublicIncidentsRepository
 import com.visordatossig.alerta.network.ApiResult
 import com.visordatossig.alerta.network.LugarGuardado
+import com.visordatossig.alerta.offline.OfflineRouteFallback
 import com.visordatossig.alerta.places.PlacesRepository
 import com.visordatossig.alerta.push.NotificationRouter
 import com.visordatossig.alerta.push.NotificationTarget
@@ -73,6 +74,8 @@ class CiudadanoViewModel @Inject constructor(
     private val places: PlacesRepository,
     private val locator: IncidentLocator,
     router: NotificationRouter,
+    /** Equipo sin conexión (D43): ruta calculada en el teléfono con la copia guardada. Null para la ciudadanía. */
+    private val offline: OfflineRouteFallback,
 ) : ViewModel() {
 
     private val _map = MutableStateFlow(MapUi())
@@ -178,8 +181,12 @@ class CiudadanoViewModel @Inject constructor(
         _route.update { it.copy(computing = true, outcome = null) }
         routeJob = viewModelScope.launch {
             val origin = location.current()
+            val target = LatLon(destination.lat, destination.lon)
             val outcome = if (origin == null) RouteOutcome.Error(CiudadanoCopy.NEEDS_LOCATION)
-            else routes.route(origin, LatLon(destination.lat, destination.lon))
+            else routes.route(origin, target).let { online ->
+                // Sin conexión con la API, el equipo calcula en el teléfono (D43); la ciudadanía ve el error de siempre.
+                if (online is RouteOutcome.Error && online.unreachable) offline.route(origin, target) ?: online else online
+            }
             _route.update { it.copy(computing = false, outcome = outcome) }
         }
     }

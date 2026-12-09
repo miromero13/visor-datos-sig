@@ -198,7 +198,16 @@ data class RutaData(
 )
 
 @Serializable
-data class RutaGrafo(val geometria: LineaGeoJson, val distanciaM: Double? = null, val duracionS: Double? = null)
+data class RutaGrafo(
+    val geometria: LineaGeoJson,
+    val distanciaM: Double? = null,
+    val duracionS: Double? = null,
+    val tramos: List<TramoRuta> = emptyList(),
+)
+
+/** Tramo recorrido de una ruta del grafo, con el sentido de la arista. */
+@Serializable
+data class TramoRuta(val idTramo: Long, val desdeNodo: Long, val hastaNodo: Long)
 
 @Serializable
 data class LineaGeoJson(val type: String = "LineString", val coordinates: List<List<Double>> = emptyList())

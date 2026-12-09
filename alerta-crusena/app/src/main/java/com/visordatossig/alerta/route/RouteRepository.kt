@@ -22,11 +22,22 @@ sealed interface SearchResult {
     data class Error(val message: String) : SearchResult
 }
 
+/** Un tramo recorrido, con el sentido de la arista (`tramos` de `POST /api/rutas`). */
+data class RouteSegment(val idTramo: Long, val desdeNodo: Long, val hastaNodo: Long)
+
+/**
+ * Ruta calculada en el teléfono con la copia sin conexión (D43, PT-62), no por la API. [restrictionsAt]: hora de la copia
+ * de restricciones (`generadoEn` de la API, ISO 8601), que la tarjeta muestra como «Restricciones al …».
+ */
+data class OfflineCalculation(val restrictionsAt: String)
+
 /** Resultado de una ruta segura (plan §5.2). [osmSnapshot]: fecha de la instantánea OSM del grafo de la API. */
 sealed interface RouteOutcome {
     val osmSnapshot: String?
     /** True cuando OSRM no respondió y la ruta salió solo de la API (paso 4). */
     val osrmUnavailable: Boolean
+    /** No null cuando la calculó el teléfono sin conexión (solo cuentas del equipo). */
+    val offline: OfflineCalculation? get() = null
 
     data class Found(
         val geometry: List<LatLon>,
@@ -35,15 +46,37 @@ sealed interface RouteOutcome {
         val durationS: Double?,
         override val osmSnapshot: String?,
         override val osrmUnavailable: Boolean,
+        /** Tramos recorridos (solo rutas del grafo; vacío con OSRM). */
+        val tramos: List<RouteSegment> = emptyList(),
+        override val offline: OfflineCalculation? = null,
     ) : RouteOutcome
 
     /** `SinRuta`: todos los caminos pasan por un bloqueo. Nunca se dibujan líneas rectas. */
-    data class NoRoute(override val osmSnapshot: String?, override val osrmUnavailable: Boolean) : RouteOutcome
+    data class NoRoute(
+        override val osmSnapshot: String?,
+        override val osrmUnavailable: Boolean,
+        override val offline: OfflineCalculation? = null,
+    ) : RouteOutcome
 
     /** `FueraDeRed`: el origen o el destino quedan lejos de la red vial. */
-    data class OutsideNetwork(val point: String?, val nearestCm: Long?, override val osmSnapshot: String?, override val osrmUnavailable: Boolean) : RouteOutcome
+    data class OutsideNetwork(
+        val point: String?,
+        val nearestCm: Long?,
+        override val osmSnapshot: String?,
+        override val osrmUnavailable: Boolean,
+        override val offline: OfflineCalculation? = null,
+    ) : RouteOutcome
 
-    data class Error(val message: String, override val osmSnapshot: String? = null, override val osrmUnavailable: Boolean = false) : RouteOutcome
+    /**
+     * [unreachable]: la API no respondió (sin red, 502, 503 o 504). Solo entonces una cuenta del equipo calcula la ruta
+     * en el teléfono con la copia sin conexión.
+     */
+    data class Error(
+        val message: String,
+        override val osmSnapshot: String? = null,
+        override val osrmUnavailable: Boolean = false,
+        val unreachable: Boolean = false,
+    ) : RouteOutcome
 }
 
 object RouteMessages {
@@ -51,6 +84,9 @@ object RouteMessages {
     const val SEARCH_TOO_MANY = "Demasiadas búsquedas seguidas. Esperá un momento y probá de nuevo."
     const val NO_ROUTE = "No hay ruta segura ahora. Probá más tarde."
     const val OSRM_DOWN = "El servidor de rutas no respondió: la calculó Alerta Cruceña con su propia red vial."
+    /** Ruta del equipo calculada en el teléfono (D43, PT-62). */
+    const val OFFLINE = "Sin conexión: la calculó este teléfono con la copia guardada."
+    const val OFFLINE_DETAIL = "Puede haber cambios después de esa hora. Con señal se actualiza sola."
 
     fun outsideNetwork(point: String?): String = when (point) {
         "origen" -> "Tu ubicación queda lejos de las calles de la red vial. Acercate a una calle y volvé a intentar."
@@ -94,8 +130,9 @@ class RouteRepository(
         )
         val unavailable = osrm == null
         return when (val result = apiCall { api.ruta(request) }) {
-            is ApiResult.Problem -> RouteOutcome.Error(result.message, osrmUnavailable = unavailable)
-            is ApiResult.Network -> RouteOutcome.Error(result.message, osrmUnavailable = unavailable)
+            is ApiResult.Problem ->
+                RouteOutcome.Error(result.message, osrmUnavailable = unavailable, unreachable = result.status in UNREACHABLE_STATUS)
+            is ApiResult.Network -> RouteOutcome.Error(result.message, osrmUnavailable = unavailable, unreachable = true)
             is ApiResult.Ok -> {
                 val data = result.data
                 when (data.resultado) {
@@ -109,6 +146,7 @@ class RouteRepository(
                             data.ruta.duracionS,
                             data.fechaInstantaneaOsm,
                             unavailable,
+                            data.ruta.tramos.map { RouteSegment(it.idTramo, it.desdeNodo, it.hastaNodo) },
                         )
                         else -> RouteOutcome.Error(RouteMessages.NO_ROUTE, data.fechaInstantaneaOsm, unavailable)
                     }
@@ -118,6 +156,11 @@ class RouteRepository(
                 }
             }
         }
+    }
+
+    private companion object {
+        /** La API no está (proxy sin servicio, caída o sin grafo cargado): el equipo puede calcular sin conexión. */
+        val UNREACHABLE_STATUS = setOf(502, 503, 504)
     }
 
     private data class OsrmGeometry(val geometry: String, val points: List<LatLon>, val distance: Double?, val duration: Double?)

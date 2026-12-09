@@ -322,6 +322,11 @@ private fun RouteCard(computing: Boolean, outcome: RouteOutcome?, destination: P
                     Button(onClick = onRetry) { Text("Reintentar") }
                 }
             }
+            outcome?.offline?.let { offline ->
+                Text(RouteMessages.OFFLINE, fontWeight = FontWeight.SemiBold)
+                RouteFormat.restrictionsAt(offline.restrictionsAt)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                Text(RouteMessages.OFFLINE_DETAIL, style = MaterialTheme.typography.bodySmall, color = RutaSegura.Muted)
+            }
             if (outcome?.osrmUnavailable == true && outcome !is RouteOutcome.Error) Text(RouteMessages.OSRM_DOWN, style = MaterialTheme.typography.bodySmall, color = RutaSegura.Muted)
             RouteFormat.snapshot(outcome?.osmSnapshot)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = RutaSegura.Muted) }
         }

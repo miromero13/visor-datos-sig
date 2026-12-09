@@ -42,6 +42,12 @@ val debugApiBaseUrl = (configValue("alerta.apiBaseUrl.debug", "ALERTA_API_BASE_U
 // ID de cliente OAuth *web* del proyecto de Google Cloud (audiencia del ID token). Vacío = "Inicio con Google no configurado".
 val googleWebClientId = configValue("alerta.googleWebClientId", "ALERTA_GOOGLE_WEB_CLIENT_ID") ?: ""
 
+// Pruebas en la JVM con el motor real (V39): carpeta de libalerta_uniffi del host (propiedad alertaNativeDir, como en
+// engine/bindings/android; por defecto engine/target/release) y casos de equivalencia del motor.
+val alertaHostNativeDir: File = (findProperty("alertaNativeDir") as String?)?.trim()?.takeIf { it.isNotEmpty() }?.let { file(it) }
+    ?: rootProject.file("../engine/target/release")
+val alertaFixturesDir: File = rootProject.file("../engine/fixtures/equivalence")
+
 android {
     namespace = "com.visordatossig.alerta"
     compileSdk = 35
@@ -98,6 +104,11 @@ android {
             // V38 en el dispositivo: los mismos casos que .NET, WASM y la JVM, sin copiarlos.
             assets.srcDir(rootProject.file("../engine/fixtures/equivalence"))
             java.srcDir(rootProject.file("../engine/bindings/android/equivalence-shared/kotlin"))
+            // V39: casos de la ruta sin conexión compartidos con la prueba en la JVM.
+            java.srcDir("src/sharedTest/java")
+        }
+        getByName("test") {
+            java.srcDir("src/sharedTest/java")
         }
     }
 
@@ -123,6 +134,13 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // V39 en la JVM: JNA carga libalerta_uniffi del host (cd engine && cargo build --release -p alerta-uniffi) y lee los
+        // casos de engine/fixtures/equivalence. Sin la biblioteca del host esas pruebas se saltan (Assume) con el aviso.
+        unitTests.all { test ->
+            test.systemProperty("jna.library.path", alertaHostNativeDir.absolutePath)
+            test.systemProperty("alerta.fixtures.dir", alertaFixturesDir.absolutePath)
+            test.inputs.dir(alertaFixturesDir).withPropertyName("alertaFixtures")
+        }
     }
 }
 
@@ -239,6 +257,8 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    // JNA de escritorio (con libjnidispatch del host) para usar los bindings de UniFFI en la JVM (V39).
+    testImplementation(libs.jna)
 
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.ext.junit)

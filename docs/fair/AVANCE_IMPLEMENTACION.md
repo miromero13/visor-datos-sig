@@ -1,6 +1,6 @@
 # Avance de la implementación de Alerta Cruceña
 
-Estado al 2026-12-09 de la implementación del plan `docs/fair/PLAN_IMPLEMENTACION_FERIA.md` (D1–D43).
+Estado al 2026-12-09 (segunda tanda) de la implementación del plan `docs/fair/PLAN_IMPLEMENTACION_FERIA.md` (D1–D43).
 Todo el trabajo está en la rama `main`. Este documento resume qué está hecho, qué falta y qué depende de una persona.
 
 ## 1. Resumen
@@ -15,9 +15,9 @@ Todo el trabajo está en la rama `main`. Este documento resume qué está hecho,
 | E4 Red vial y ruteo | Hecha | API de rutas híbrida OSRM + motor propio, grafo real de Santa Cruz. |
 | E5 Incidentes | Hecha y verificada | Reporte, validación, derivación, restricciones, vencimiento, tiempo real, mapa público y Sala de situación. |
 | E6 App Android | Hecha en lo principal | Proyecto `alerta-crusena/`: inicio con Google, reporte con cola sin conexión, ruta segura, lugares guardados, push opcional (solo con `google-services.json`), modo validador. |
-| E7 Cuadrillas | Pendiente | Ni backend ni pantallas todavía. |
+| E7 Cuadrillas | Parcial | API de órdenes y ejecuciones (una sola vez aunque se reintente), órdenes en la Sala web y ruteo sin conexión en la app (V39 probado en el emulador). Falta el modo Cuadrilla en la app (lista de órdenes y ejecución). |
 | E8 Notificaciones y retención | Hecha en el backend | Lugares guardados, push FCM por zona y a validadores, borrado de fotos a los 90 días. Falta el proyecto de Firebase para enviar de verdad. |
-| E9 Análisis espacial | Parcial | Población por hexágono, susceptibilidad AHP y Mesa de escenarios en el navegador. Faltan la API de análisis (accesibilidad, Gi*, escenarios) y la alerta de lluvia. |
+| E9 Análisis espacial | Parcial | Población, susceptibilidad AHP, Mesa de escenarios en el navegador y API de análisis (servicios de emergencia de OSM, accesibilidad, escenarios, Gi*, susceptibilidad). Faltan la alerta de lluvia y conectar la web a la accesibilidad y al guardado de escenarios. |
 | E10 Teledetección | Hecha, sin publicar | Capas Sentinel-2 y Sentinel-1 reales de Santa Cruz. Falta subirlas a `maps.devhooh.com`. |
 | E11 Publicación y operación | Pendiente | Despliegue, Play Store, respaldos y monitoreo. |
 | E12–E13 Evidencia y feria | Pendiente | |
@@ -57,12 +57,12 @@ Estado: **Hecho** · **Parcial** (lo que falta está en la nota) · **Pendiente*
 | PT-18 a PT-21 | Incidentes, fotos, SignalR, Sala de situación | Hecho | |
 | PT-22 a PT-25 | App: base, reporte, ruta segura, validador | Hecho | Ver la nota de PT-24 abajo |
 | PT-24 | Lugares guardados en la app | Hecho | Cambiar "Recibir avisos" recrea el lugar porque la API no permite editarlo (falta `PATCH /api/lugares/{id}`) |
-| PT-26, PT-27 | Órdenes de cuadrilla y modo Cuadrilla | Pendiente | |
+| PT-26, PT-27 | Órdenes de cuadrilla y modo Cuadrilla | Parcial | API y Sala web listas; falta el modo Cuadrilla en la app |
 | PT-28, PT-47 | Push por zona y a validadores | Parcial | Backend listo; el envío real necesita Firebase (PT-40) |
 | PT-29 | Retención de fotos | Hecho | |
 | PT-30 | Población por hexágono | Parcial | Datos generados (WorldPop, P3 resuelto); falta cargarlos y la accesibilidad en la API |
-| PT-31, PT-64 | Mesa de escenarios | Parcial | Recálculo en el navegador listo; falta guardar escenarios y la accesibilidad (sin endpoint de servicios) |
-| PT-32 | Concentración Gi* | Pendiente | El motor ya calcula Gi*; falta exponerlo en la API |
+| PT-31, PT-64 | Mesa de escenarios | Parcial | Recálculo en el navegador listo; la API ya guarda escenarios y publica servicios; falta conectarlos en la web |
+| PT-32 | Concentración Gi* | Parcial | `GET /api/analisis/concentracion` listo; falta mostrarlo en la web |
 | PT-33 | Susceptibilidad AHP | Parcial | Índice por tramo generado; falta cargarlo y publicarlo |
 | PT-34 | Alerta de lluvia | Pendiente | |
 | PT-35 | Capas Sentinel | Parcial | Generadas; falta subirlas (decisión humana) |
@@ -73,7 +73,7 @@ Estado: **Hecho** · **Parcial** (lo que falta está en la nota) · **Pendiente*
 | PT-43, PT-50 | Mapa público y rutas con Google | Hecho | |
 | PT-51 | Penalización de drenaje | Hecho | Falta que un administrador cargue factor y radio (no se inventaron) |
 | PT-52 a PT-61 | Motor Rust y enlaces | Hecho | Equivalencia 61/61 en .NET, WASM, JVM y Android |
-| PT-62 | Ruteo sin conexión de cuadrilla | Pendiente | El motor ya corre en Android; falta el modo Cuadrilla |
+| PT-62 | Ruteo sin conexión de cuadrilla | Hecho | Copia del grafo y restricciones en el teléfono; V39 igual a la API (JVM y emulador) |
 
 ## 4. Cifras medidas con datos reales
 
@@ -84,7 +84,9 @@ Estado: **Hecho** · **Parcial** (lo que falta está en la nota) · **Pendiente*
 | Ruta por la API (.NET + Rust) | 2,7 ms de mediana |
 | Recálculo en el navegador con un tramo bloqueado | 1,95 ms de mediana |
 | Población (WorldPop 2026, 100 m) | 2257 hexágonos H3 res 9, unas 1,50 millones de personas |
-| Pruebas | Backend 504 (+23 solo en CI), web 218, motor Rust 90+, app Alerta 162 (+67 en emulador), GeoIT 8, análisis 97 |
+| Pruebas | Backend 606 (+33 solo en CI), web 257, motor Rust 108, app Alerta 225 (+87 en emulador), GeoIT 8, análisis 103 |
+| Servicios de emergencia (OSM, 2026-12-07) | 57 hospitales y 6 estaciones de bomberos en el área de cobertura |
+| Accesibilidad en la API (grafo real) | 3 ms sin restricciones; 5,7 ms con un tramo bloqueado |
 
 ## 5. Lo que depende de una persona
 
@@ -115,7 +117,6 @@ Docker se usa solo en CI (SQL Server real) y en producción (S7).
 ## 7. Próximos pasos sugeridos
 
 1. Crear las cuentas externas (PT-40): destraban el inicio con Google, el push y Play Store.
-2. Etapa 7, cuadrillas: backend de órdenes, pantallas web y modo Cuadrilla con ruteo sin conexión (PT-26, PT-27, PT-62).
-3. Etapa 9 en la API: accesibilidad, Gi*, guardar escenarios, alerta de lluvia y carga de población y susceptibilidad.
-4. Conectar la Sala web a los endpoints nuevos (entidades activas, geometría de tramos, revalidar) y agregar `PATCH /api/lugares/{id}`.
-5. Etapa 11: despliegue en Coolify, CORS, proxy, respaldos y monitoreo; publicar el código y ver la CI correr en GitHub.
+2. Cargar en SQL Server de producción los servicios de OSM, la población y la susceptibilidad (comandos en `analysis/README.md` y `engine/alerta-build/README.md`).
+3. Modo Cuadrilla en la app (T24), aviso push de cambio de estado del reporte (T29), alerta de lluvia (T26) y accesibilidad y escenarios en la web (T27).
+4. Etapa 11: despliegue en Coolify, CORS, proxy, respaldos y monitoreo; publicar el código y ver la CI correr en GitHub.

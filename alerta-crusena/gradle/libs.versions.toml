@@ -28,6 +28,8 @@ exifinterface = "1.3.7"
 googleServices = "4.4.4"
 firebaseBom = "33.7.0"
 junit = "4.13.2"
+# Solo pruebas en la JVM: JNA de escritorio para cargar libalerta_uniffi del host (V39). Misma versión que engine/bindings/android.
+jna = "5.17.0"
 androidxTestExt = "1.2.1"
 androidxTestRunner = "1.6.2"
 
@@ -93,6 +95,7 @@ firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging
 alerta-core-android = { group = "com.visordatossig.alerta", name = "alerta-core-android", version = "local" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExt" }
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
 

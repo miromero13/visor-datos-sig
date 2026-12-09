@@ -34,6 +34,17 @@ import com.visordatossig.alerta.push.PushRegistrar
 import com.visordatossig.alerta.push.WorkManagerPushScheduler
 import androidx.room.Room
 import com.visordatossig.alerta.network.CuentasApi
+import com.visordatossig.alerta.offline.AlertaCoreGraphValidator
+import com.visordatossig.alerta.offline.AlertaCoreOfflineRouter
+import com.visordatossig.alerta.offline.OfflineCopyApi
+import com.visordatossig.alerta.offline.OfflineCopyCoordinator
+import com.visordatossig.alerta.offline.OfflineCopyScheduler
+import com.visordatossig.alerta.offline.OfflineCopyStore
+import com.visordatossig.alerta.offline.OfflineCopySync
+import com.visordatossig.alerta.offline.OfflineRouteFallback
+import com.visordatossig.alerta.offline.OfflineRouter
+import com.visordatossig.alerta.offline.TeamOfflineRouteFallback
+import com.visordatossig.alerta.offline.WorkManagerOfflineCopyScheduler
 import com.visordatossig.alerta.network.TokenRefresher
 import com.visordatossig.alerta.network.apiRetrofit
 import com.visordatossig.alerta.session.EncryptedSessionStore
@@ -49,6 +60,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
+import java.io.File
 import java.time.Clock
 import java.util.concurrent.TimeUnit
 import javax.inject.Named
@@ -207,6 +219,40 @@ object AppModule {
     @Provides
     @Singleton
     fun provideGoogleIdTokenProvider(config: AppConfig): GoogleIdTokenProvider = CredentialManagerGoogleIdTokenProvider(config)
+
+    // --- Ruteo sin conexión del equipo (D43, PT-62): copia en filesDir, descarga con WorkManager, cálculo con alerta-core ---
+
+    @Provides
+    @Singleton
+    fun provideOfflineCopyApi(@Named(AUTHED) client: OkHttpClient, config: AppConfig, json: Json): OfflineCopyApi =
+        retrofit(client, config, json).create(OfflineCopyApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideOfflineCopyStore(@ApplicationContext context: Context, json: Json): OfflineCopyStore =
+        OfflineCopyStore(File(context.filesDir, OfflineCopyStore.DIRECTORY), json)
+
+    @Provides
+    @Singleton
+    fun provideOfflineCopySync(api: OfflineCopyApi, store: OfflineCopyStore, clock: Clock): OfflineCopySync =
+        OfflineCopySync(api, store, AlertaCoreGraphValidator, clock)
+
+    @Provides
+    @Singleton
+    fun provideOfflineCopyScheduler(@ApplicationContext context: Context): OfflineCopyScheduler = WorkManagerOfflineCopyScheduler(context)
+
+    @Provides
+    @Singleton
+    fun provideOfflineCopyCoordinator(store: SessionStore, scheduler: OfflineCopyScheduler, sync: OfflineCopySync): OfflineCopyCoordinator =
+        OfflineCopyCoordinator(store, scheduler, sync)
+
+    @Provides
+    @Singleton
+    fun provideOfflineRouter(store: OfflineCopyStore, clock: Clock): OfflineRouter = AlertaCoreOfflineRouter(store, clock)
+
+    @Provides
+    @Singleton
+    fun provideOfflineRouteFallback(store: SessionStore, router: OfflineRouter): OfflineRouteFallback = TeamOfflineRouteFallback(store, router)
 
     private fun retrofit(client: OkHttpClient, config: AppConfig, json: Json): Retrofit =
         apiRetrofit(config.apiBaseUrl, client, json)

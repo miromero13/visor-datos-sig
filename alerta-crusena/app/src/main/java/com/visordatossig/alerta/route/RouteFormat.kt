@@ -18,6 +18,9 @@ object RouteFormat {
     /** Fecha y hora de Santa Cruz para listas («09/12/2026 11:00»). */
     fun dateTime(iso: String?): String? = parse(iso)?.let { DATE_TIME.format(it.atZoneSameInstant(SANTA_CRUZ)) }
 
+    /** «Restricciones al 09/12/2026 11:00»: hora de la copia sin conexión de restricciones, en hora de Santa Cruz. */
+    fun restrictionsAt(iso: String?): String? = dateTime(iso)?.let { "Restricciones al $it" }
+
     /** «9,9 km · 14 min» (o «850 m · 2 min»). */
     fun summary(distanceM: Double?, durationS: Double?): String? {
         val parts = buildList {

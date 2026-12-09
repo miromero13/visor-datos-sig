@@ -104,6 +104,9 @@ jobs:
           build --release --locked -p alerta-uniffi
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+      - name: libalerta_uniffi del host (pruebas JVM de ruteo sin conexión, V39)
+        working-directory: engine
+        run: cargo build --release --locked -p alerta-uniffi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
