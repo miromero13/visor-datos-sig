@@ -35,6 +35,10 @@ namespace AlertaCore.Native
         ///  Resolución H3 de accesibilidad del contrato (sección 7).
         /// </summary>
         public const byte ALERTA_ACCESS_H3_RESOLUTION = 9;
+        /// <summary>
+        ///  `k` máximo de [`alerta_h3_grid_disk`] (331 celdas como mucho).
+        /// </summary>
+        public const uint ALERTA_H3_GRID_DISK_MAX_K = 10;
 
 
 
@@ -234,6 +238,29 @@ namespace AlertaCore.Native
         /// </summary>
         [DllImport(__DllName, EntryPoint = "alerta_h3_cell", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern AlertaStatus alerta_h3_cell(int lat_e7, int lon_e7, byte resolution, ulong* out_cell);
+
+        /// <summary>
+        ///  Disco H3 de radio `k` (0..=[`ALERTA_H3_GRID_DISK_MAX_K`]) alrededor de `cell`: la
+        ///  celda y todas las que están a `k` pasos o menos, en orden ascendente de índice
+        ///  (determinista en toda plataforma). Usa el mismo `h3o` que el motor y no necesita
+        ///  un grafo cargado.
+        ///
+        ///  Para dimensionar el búfer se llama primero con `cap = 0` (y `out_buf` nulo): si
+        ///  `cap` es menor que la cantidad de celdas devuelve `BufferTooSmall`, escribe en
+        ///  `*out_len` la cantidad necesaria y no toca `out_buf`. Con `cap` suficiente
+        ///  devuelve `Ok`, escribe las celdas en `out_buf[..*out_len]` y no toca el resto.
+        ///  Devuelve `InvalidCell` (índice H3 inválido), `InvalidArgument` (`k` mayor que el
+        ///  máximo) o `NullArgument` (`out_len` nulo, o `out_buf` nulo con `cap &gt; 0`); ante
+        ///  un error no escribe ni `*out_len` ni `out_buf`.
+        ///
+        ///  # Safety
+        ///
+        ///  `out_len` debe ser nulo o válido para escribir un `usize` alineado; `out_buf`
+        ///  debe ser nulo o apuntar a `cap` `u64` escribibles y alineados que no se solapen
+        ///  con `out_len`.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "alerta_h3_grid_disk", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern AlertaStatus alerta_h3_grid_disk(ulong cell, uint k, ulong* out_buf, nuint cap, nuint* out_len);
 
 
     }
@@ -584,6 +611,14 @@ namespace AlertaCore.Native
         ///  Las restricciones se resolvieron para otro grafo.
         /// </summary>
         GraphMismatch = 16,
+        /// <summary>
+        ///  El búfer de salida es chico; `*out_len` lleva la cantidad necesaria.
+        /// </summary>
+        BufferTooSmall = 17,
+        /// <summary>
+        ///  El valor no es un índice de celda H3 válido.
+        /// </summary>
+        InvalidCell = 18,
         /// <summary>
         ///  Pánico interno atrapado en el límite (error del motor).
         /// </summary>

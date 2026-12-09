@@ -177,6 +177,12 @@ public enum AlertaErrorCode
     /// <summary>Las restricciones se resolvieron para otro grafo.</summary>
     GraphMismatch = 16,
 
+    /// <summary>El búfer de salida es chico (lo maneja el envoltorio; no debería verse).</summary>
+    BufferTooSmall = 17,
+
+    /// <summary>El valor no es un índice de celda H3 válido.</summary>
+    InvalidCell = 18,
+
     /// <summary>Pánico interno del motor atrapado en el límite.</summary>
     Panic = 99,
 }

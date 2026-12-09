@@ -50,6 +50,18 @@ fuera de 0..15) o `NullArgument` sin escribir `out_cell`. Referencia: Plaza 24 d
 Septiembre (−17.7834, −63.1821) → `0x878b221a4ffffff` (res. 7) y `0x898b221a42fffff`
 (res. 9). En C#: `AlertaH3.Cell(lat, lon, resolution)`.
 
+También `alerta_h3_grid_disk(cell, k, out_buf, cap, out_len)`: el disco H3 de radio `k`
+(0..`ALERTA_H3_GRID_DISK_MAX_K` = 10; 7 celdas para `k = 1` en un hexágono, 331 como
+mucho) con el mismo `h3o::CellIndex::grid_disk`, en orden ascendente de índice para que
+la salida sea igual en toda plataforma. El búfer lo reserva quien llama: con `cap = 0`
+(y `out_buf` nulo) devuelve `BufferTooSmall` (17) con la cantidad necesaria en
+`*out_len` y sin tocar `out_buf`; con `cap` suficiente devuelve `Ok` y escribe
+`out_buf[..*out_len]`. Errores sin escribir nada: `InvalidCell` (18, índice H3
+inválido), `InvalidArgument` (`k` > 10) y `NullArgument` (`out_len` nulo u `out_buf`
+nulo con `cap > 0`). Referencia: `0x898b221a42fffff` tiene 7 celdas con `k = 1`
+(`0x898b221a093ffff` … `0x898b221a55bffff`) y 19 con `k = 2`
+(`0x898b221a083ffff` … `0x898b221a5cbffff`). En C#: `AlertaH3.GridDisk(cell, k)`.
+
 ```sh
 # .NET (P/Invoke)
 cargo build --release --locked -p alerta-ffi
