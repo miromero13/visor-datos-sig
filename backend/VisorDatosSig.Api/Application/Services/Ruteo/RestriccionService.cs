@@ -5,9 +5,22 @@ namespace VisorDatosSig.Api;
 /// <summary>Raised when a restriction cannot be managed because no road graph is loaded.</summary>
 public sealed class GrafoNoDisponibleException() : InvalidOperationException(RuteoEndpoints.SinGrafo);
 
+public enum EstadoRevalidacion
+{
+    Ok,
+    /// <summary>The restriction does not exist, is inactive, has ended or already belongs to the loaded snapshot.</summary>
+    NoPendiente,
+    /// <summary>A requested segment is not in the loaded graph (<see cref="ResultadoRevalidacion.TramoDesconocido"/>).</summary>
+    TramoDesconocido
+}
+
+/// <summary>Outcome of <see cref="RestriccionService.RevalidarAsync"/>: the old restriction (now inactive) and the new ones.</summary>
+public sealed record ResultadoRevalidacion(EstadoRevalidacion Estado, RestriccionTramo? Anterior, IReadOnlyList<RestriccionTramo> Nuevas, long? TramoDesconocido = null);
+
 /// <summary>
-/// Internal management of <c>dbo.RestriccionesTramo</c> (PT-17). No public endpoint: Etapa 5 (<see cref="IncidenteService"/>)
-/// calls it when a validator confirms an incident whose type affects routing (D29, D39). Every change rebuilds the in-memory
+/// Internal management of <c>dbo.RestriccionesTramo</c> (PT-17). No generic endpoint: Etapa 5 (<see cref="IncidenteService"/>)
+/// calls it when a validator confirms an incident whose type affects routing (D29, D39), and
+/// <c>POST /api/restricciones/{id}/revalidar</c> re-validates un-remapped ones (<see cref="RevalidarAsync"/>). Every change rebuilds the in-memory
 /// restrictions used by <c>POST /api/rutas</c>. Restrictions are stored against the snapshot of the loaded graph.
 /// </summary>
 public sealed class RestriccionService(GrafoVigenteService grafos, IRestriccionRepository repositorio, TimeProvider time)
@@ -68,6 +81,35 @@ public sealed class RestriccionService(GrafoVigenteService grafos, IRestriccionR
     {
         var estado = grafos.Estado ?? throw new GrafoNoDisponibleException();
         return repositorio.ListarSinRemapearAsync(estado.Grafo.Archivo.IdInstantanea, time.GetUtcNow(), cancellationToken);
+    }
+
+    /// <summary>
+    /// Re-validation of a restriction a reload could not re-map (L22): with <paramref name="tramos"/> it moves to those
+    /// segments of the loaded snapshot (same type, factor, end and incident; it starts now, or later if it had not started);
+    /// without them it is expired. The new restrictions are stored first and the old one is expired last: if another
+    /// re-validation expired it meanwhile, the new ones are expired again and the result is <see cref="EstadoRevalidacion.NoPendiente"/>.
+    /// </summary>
+    /// <exception cref="GrafoNoDisponibleException">No graph is loaded.</exception>
+    public async Task<ResultadoRevalidacion> RevalidarAsync(long idRestriccion, IReadOnlyList<long>? tramos, CancellationToken cancellationToken = default)
+    {
+        var estado = grafos.Estado ?? throw new GrafoNoDisponibleException();
+        var ahora = time.GetUtcNow();
+        var pendiente = (await repositorio.ListarSinRemapearAsync(estado.Grafo.Archivo.IdInstantanea, ahora, cancellationToken))
+            .FirstOrDefault(r => r.IdRestriccion == idRestriccion);
+        if (pendiente is null) return new ResultadoRevalidacion(EstadoRevalidacion.NoPendiente, null, []);
+        foreach (var tramo in tramos ?? [])
+            if (!estado.Grafo.Geometria.ContainsKey(tramo)) return new ResultadoRevalidacion(EstadoRevalidacion.TramoDesconocido, pendiente, [], tramo);
+
+        var nuevas = new List<RestriccionTramo>();
+        var desde = pendiente.Desde > ahora ? pendiente.Desde : ahora;
+        foreach (var tramo in tramos ?? [])
+            nuevas.Add(await AgregarAsync(new NuevaRestriccion(tramo, pendiente.Tipo, pendiente.Factor, desde, pendiente.Hasta, pendiente.IdIncidente), cancellationToken));
+        if (!await ExpirarAsync(idRestriccion, cancellationToken))
+        {
+            foreach (var nueva in nuevas) await ExpirarAsync(nueva.IdRestriccion, cancellationToken);
+            return new ResultadoRevalidacion(EstadoRevalidacion.NoPendiente, null, []);
+        }
+        return new ResultadoRevalidacion(EstadoRevalidacion.Ok, pendiente with { Activa = false }, nuevas);
     }
 
     /// <summary>Active restrictions of the loaded snapshot that have not ended (including ones that start later).</summary>

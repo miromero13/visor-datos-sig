@@ -30,8 +30,8 @@ public static class NotificacionEndpoints
         services.TryAddSingleton(RetencionOptions.From(configuration));
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IH3Indexer, NativeH3Indexer>();
-        // TEMPORARY: distance approximation of the H3 k-ring until NativeH3Vecindad (alerta_h3_grid_disk) is wired.
-        services.TryAddSingleton<IH3Vecindad, VecindadH3AproximadaTemporal>();
+        // Exact H3 k-ring of alerta-ffi (alerta_h3_grid_disk), the same h3o as the cells of incidents and places.
+        services.TryAddSingleton<IH3Vecindad, NativeH3Vecindad>();
         // SQL Server storage (scripts 13, 14 and 15). Tests register in-memory implementations before calling this method.
         services.TryAddSingleton<ILugarRepository, SqlLugarRepository>();
         services.TryAddSingleton<IDispositivoPushRepository, SqlDispositivoPushRepository>();

@@ -224,7 +224,13 @@ public sealed record FiltroIncidentes(IReadOnlyCollection<string> Estados, IRead
 
 public sealed record PaginaIncidentes(IReadOnlyList<Incidente> Items, int Total, int Page, int PageSize);
 
-/// <summary>Storage of incidents, types and responsible entities (<c>14_Incidentes.sql</c>).</summary>
+/// <summary>The <c>Idempotency-Key</c> of a report and the SHA-256 (hex) of its payload.</summary>
+public sealed record ClaveIdempotencia(string Clave, string Hash);
+
+/// <summary>A row of <c>dbo.IncidentesIdempotencia</c> (script 16): the incident a key of an account created.</summary>
+public sealed record RegistroIdempotencia(Guid IdCuenta, string Clave, string Hash, Guid IdIncidente, DateTimeOffset FechaRegistro);
+
+/// <summary>Storage of incidents, types and responsible entities (<c>14_Incidentes.sql</c>) and report keys (<c>16_Idempotencia_Incidentes.sql</c>).</summary>
 public interface IIncidenteRepository
 {
     Task<IReadOnlyList<TipoIncidente>> ListarTiposAsync(CancellationToken cancellationToken);
@@ -262,8 +268,24 @@ public interface IIncidenteRepository
     /// </summary>
     Task<bool> ActualizarAsync(Incidente incidente, string estadoEsperado, CancellationToken cancellationToken);
 
-    /// <summary>Account deletion (D19, V21): <c>IdCuentaReportante = NULL</c>, <c>CuentaDesvinculadaEn</c> set; the incidents stay.</summary>
+    /// <summary>
+    /// Account deletion (D19, V21): <c>IdCuentaReportante = NULL</c>, <c>CuentaDesvinculadaEn</c> set; the incidents stay.
+    /// The account's idempotency keys are deleted.
+    /// </summary>
     Task DesvincularCuentaAsync(Guid idCuenta, DateTimeOffset ahora, CancellationToken cancellationToken);
+
+    /// <summary>The key of the account registered at or after <paramref name="desde"/>; null when there is none (or it is older).</summary>
+    Task<RegistroIdempotencia?> BuscarIdempotenciaAsync(Guid idCuenta, string clave, DateTimeOffset desde, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Atomically inserts the incident and its key, unless the account already has that key registered at or after
+    /// <paramref name="desde"/>: then nothing is inserted and the existing key is returned. An older row of the same key
+    /// is replaced. Two simultaneous calls with the same key insert one incident.
+    /// </summary>
+    Task<RegistroIdempotencia?> InsertarConIdempotenciaAsync(Incidente incidente, RegistroIdempotencia registro, DateTimeOffset desde, CancellationToken cancellationToken);
+
+    /// <summary>Deletes the keys registered before <paramref name="desde"/>; returns how many.</summary>
+    Task<int> BorrarIdempotenciaVencidaAsync(DateTimeOffset desde, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -271,7 +293,8 @@ public interface IIncidenteRepository
 /// default <c>{ContentRoot}/uploads/incidentes</c>), <c>Incidentes__IntervaloExpiracionSegundos</c> (60),
 /// <c>Incidentes__FusionDistanciaMetros</c> (100), <c>Incidentes__FusionVentanaMinutos</c> (180),
 /// <c>Incidentes__MaxPublicos</c> (1000), <c>Incidentes__MaxAjusteMetros</c> (50; snap of a Bloqueo to its segment),
-/// <c>RateLimits__Incidentes__PermitLimit</c> (5) and <c>RateLimits__Incidentes__WindowSeconds</c> (300).
+/// <c>RateLimits__Incidentes__PermitLimit</c> (5), <c>RateLimits__Incidentes__WindowSeconds</c> (300) and
+/// <c>Incidentes__IdempotenciaDias</c> (7; 7 to 365: how long an <c>Idempotency-Key</c> of a report is remembered).
 /// </summary>
 public sealed class IncidenteOptions
 {
@@ -287,6 +310,8 @@ public sealed class IncidenteOptions
     public double MaxAjusteMetros { get; init; } = 50;
     public int ReportesPermitidos { get; init; } = 5;
     public TimeSpan VentanaReportes { get; init; } = TimeSpan.FromSeconds(300);
+    /// <summary>Days an <c>Idempotency-Key</c> is remembered; never fewer than 7.</summary>
+    public int IdempotenciaDias { get; init; } = 7;
 
     public static IncidenteOptions From(IConfiguration configuration) => new()
     {
@@ -297,7 +322,8 @@ public sealed class IncidenteOptions
         MaxPublicos = (int)Read(configuration, "Incidentes:MaxPublicos", 1000),
         MaxAjusteMetros = Read(configuration, "Incidentes:MaxAjusteMetros", 50),
         ReportesPermitidos = (int)Read(configuration, "RateLimits:Incidentes:PermitLimit", 5),
-        VentanaReportes = TimeSpan.FromSeconds(Read(configuration, "RateLimits:Incidentes:WindowSeconds", 300))
+        VentanaReportes = TimeSpan.FromSeconds(Read(configuration, "RateLimits:Incidentes:WindowSeconds", 300)),
+        IdempotenciaDias = (int)Math.Clamp(Math.Floor(Read(configuration, "Incidentes:IdempotenciaDias", 7)), 7, 365)
     };
 
     private static double Read(IConfiguration configuration, string key, double fallback) =>

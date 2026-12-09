@@ -1,42 +1,53 @@
+using AlertaCore;
 using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace VisorDatosSig.Api.Tests;
 
 /// <summary>
-/// The TEMPORARY distance approximation of the H3 k-ring disk (until the native gridDisk is wired), over the real h3o
-/// cells of <see cref="NativeH3Indexer"/>, and the notification options.
+/// The native H3 k-ring disk (<see cref="NativeH3Vecindad"/>, <c>alerta_h3_grid_disk</c> of alerta-ffi) over the
+/// reference cells of <c>engine/README.md</c>, and the notification options.
 /// </summary>
 public sealed class VecindadH3Tests
 {
-    private static readonly (double Lat, double Lon) Plaza = (-17.78365, -63.18215);
-    private static readonly NativeH3Indexer H3 = new();
-
-    private static ulong Celda((double Lat, double Lon) p) => H3.Cell(p.Lat, p.Lon, 9)!.Value;
-    private static (double, double) AlEste((double Lat, double Lon) p, double metros) => (p.Lat, p.Lon + metros / (111_320 * Math.Cos(p.Lat * Math.PI / 180)));
+    // engine/README.md: Plaza 24 de Septiembre (−17.7834, −63.1821) at resolution 9.
+    private const ulong Plaza = 0x898b221a42fffffUL;
 
     [Fact]
-    public void With_zero_rings_the_zone_is_only_the_own_cell()
+    public void One_ring_is_the_exact_grid_disk_of_seven_cells_around_the_plaza()
     {
-        var vecindad = new VecindadH3AproximadaTemporal(H3);
+        var zona = new NativeH3Vecindad().Disk(Plaza, 1);
 
-        Assert.Equal([Celda(Plaza)], vecindad.Disk(Plaza.Lat, Plaza.Lon, 0));
-        Assert.Equal([Celda(Plaza)], vecindad.Disk(Celda(Plaza), 0));
-        Assert.Throws<NotSupportedException>(() => vecindad.Disk(Celda(Plaza), 1));
+        Assert.Equal(7, zona.Count);
+        Assert.Contains(Plaza, zona);
+        Assert.Equal(0x898b221a093ffffUL, zona.Min());
+        Assert.Equal(0x898b221a55bffffUL, zona.Max());
+        Assert.Equal(AlertaH3.GridDisk(Plaza, 1), zona.Order().ToArray());
+        Assert.Equal(Plaza, AlertaH3.Cell(-17.7834, -63.1821, 9));
     }
 
     [Fact]
-    public void One_ring_reaches_the_neighbouring_cells_and_not_a_kilometre_away()
+    public void Two_rings_are_nineteen_cells_and_contain_the_first_ring()
     {
-        var vecindad = new VecindadH3AproximadaTemporal(H3);
+        var vecindad = new NativeH3Vecindad();
 
-        var zona = vecindad.Disk(Plaza.Lat, Plaza.Lon, 1);
+        var zona = vecindad.Disk(Plaza, 2);
 
-        Assert.Contains(Celda(Plaza), zona);
-        Assert.Contains(Celda(AlEste(Plaza, 300)), zona);
-        Assert.DoesNotContain(Celda(AlEste(Plaza, 1000)), zona);
-        Assert.InRange(zona.Count, 4, 13); // about the 7 cells of an exact 1-ring disk
-        Assert.Contains(Celda(AlEste(Plaza, 1000)), vecindad.Disk(Plaza.Lat, Plaza.Lon, 3));
+        Assert.Equal(19, zona.Count);
+        Assert.Equal(0x898b221a083ffffUL, zona.Min());
+        Assert.Equal(0x898b221a5cbffffUL, zona.Max());
+        Assert.True(vecindad.Disk(Plaza, 1).IsSubsetOf(zona));
+    }
+
+    [Fact]
+    public void Zero_rings_is_only_the_own_cell_and_invalid_input_gives_an_empty_zone()
+    {
+        var vecindad = new NativeH3Vecindad();
+
+        Assert.Equal([Plaza], vecindad.Disk(Plaza, 0));
+        Assert.Empty(vecindad.Disk(0, 1));
+        Assert.Empty(vecindad.Disk(Plaza, -1));
+        Assert.Empty(vecindad.Disk(Plaza, AlertaH3.GridDiskMaxK + 1));
     }
 
     [Fact]

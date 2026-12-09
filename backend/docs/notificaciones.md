@@ -8,8 +8,8 @@ Plan: Etapa 8, secciones 7.2, 8 y 14 de `docs/fair/PLAN_IMPLEMENTACION_FERIA.md`
 ## Tablas
 
 Las tablas son de `ScriptDatabase/13_cuentas.sql` (ver `cuentas.md`).
-`ScriptDatabase/15_Notificaciones.sql` (idempotente; `--migrate-database` lo ejecuta al
-final, después de `14_Incidentes.sql`) solo agrega:
+`ScriptDatabase/15_Notificaciones.sql` (idempotente; `--migrate-database` lo ejecuta
+después de `14_Incidentes.sql` y antes de `16_Idempotencia_Incidentes.sql`) solo agrega:
 
 | Objeto | Para qué |
 |---|---|
@@ -36,9 +36,12 @@ también se borran sus suscripciones.
   cuenta actual: queda activo, conserva su `id` y responde `200` (el alta nueva responde
   `201`). Así un teléfono que cambia de persona deja de recibir los avisos de la anterior.
 - La API nunca devuelve el token.
-- **Al cerrar sesión la app llama `DELETE /api/push/dispositivos/{id}` antes de
-  `POST /api/auth/alerta/logout`.** La fila se borra y el dispositivo deja de recibir
-  avisos (aceptación de la Etapa 8).
+- **Al cerrar sesión** el dispositivo deja de recibir avisos (aceptación de la Etapa 8),
+  de una de dos formas:
+  - `POST /api/auth/alerta/logout` con `{ "idDispositivo": "<id>" }` (ver `cuentas.md`):
+    el dispositivo queda `Activo = 0` si es de la cuenta de la sesión que se cierra. Un id
+    de otra cuenta se ignora sin decir nada (siempre 204);
+  - o `DELETE /api/push/dispositivos/{id}` antes del logout: la fila se borra.
 - Cuando FCM responde `UNREGISTERED` (o 404) a un envío, el dispositivo queda con
   `Activo = 0` (§14.2). Si la app lo registra otra vez, vuelve a quedar activo.
 - **Decisión: el aviso de reportes pendientes es por dispositivo**
@@ -71,20 +74,14 @@ también se borran sus suscripciones.
   guardado. Tampoco lleva descripción, cuenta ni código de seguimiento. La app ubica el
   incidente en el mapa público por su `id`.
 
-### Vecindad H3: implementación TEMPORAL
+### Vecindad H3 (`NativeH3Vecindad`)
 
-`IH3Vecindad.Disk(cell, k)` es la interfaz del disco de k anillos (`gridDisk`). Mientras
-no exista la función nativa `alerta_h3_grid_disk` (se agrega en `engine/` en paralelo y
-después se conecta un `NativeH3Vecindad`), la API registra `VecindadH3AproximadaTemporal`:
-
-- mide distancia, no anillos exactos. Muestrea puntos en un círculo de radio
-  `k × 349 m` alrededor del incidente (349 m ≈ separación entre centros de res 9,
-  calculada con el área media de 0,105 km²) y toma sus celdas de res 9 con h3o;
-- en el borde puede incluir o dejar afuera alguna celda que un `gridDisk` exacto trataría
-  distinto.
-
-Cuando se conecte `NativeH3Vecindad`, hay que borrar `VecindadH3AproximadaTemporal` e
-`IH3VecindadPorPunto`.
+`IH3Vecindad.Disk(cell, k)` es el disco de k anillos (`gridDisk`). La implementación
+registrada es `NativeH3Vecindad`, que llama a `AlertaH3.GridDisk` (`alerta_h3_grid_disk` de
+`alerta-ffi`, h3o): el mismo H3 que calcula las celdas de incidentes y lugares, así que
+`k = 1` es exactamente la celda del incidente y sus 6 vecinas (7 celdas; 6 en un
+pentágono). Un incidente guardado sin `CeldaH3` la toma de su punto (`NativeH3Indexer`). Una
+celda inválida o un `k` fuera de 0..10 dan una zona vacía: no se avisa a nadie y no falla.
 
 ## Push a validadores (PT-47, V27)
 
@@ -201,7 +198,9 @@ disponibles. Volvé a intentar en unos minutos.»
   - `FcmSenderTests` (OAuth con una clave generada en la prueba, lotes, tiempo agotado,
     reintentos, `UNREGISTERED`, con un `HttpMessageHandler` falso);
   - `RetencionFotosTests` (V16);
-  - `VecindadH3Tests` (aproximación temporal con h3o real);
+  - `VecindadH3Tests` y `NotificacionZonaH3Tests` (`NativeH3Vecindad`: `k = 1` avisa a la
+    celda del incidente y sus 6 vecinas y no a un lugar a 2 anillos);
+  - `LogoutDispositivoTests` (logout con `idDispositivo`);
   - `NotificacionesScriptTests`.
 - **Con SQL Server en contenedor (solo CI):** `SqlNotificacionRepositoryTests`
   (repositorios, deduplicación, fotos vencidas y `SqlDatosDeCuenta`, V21).

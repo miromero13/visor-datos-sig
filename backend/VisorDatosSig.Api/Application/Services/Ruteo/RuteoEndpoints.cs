@@ -16,8 +16,46 @@ public sealed record PuntoRuta(double? Lat, double? Lon);
 public sealed record RutaRequest(PuntoRuta? Origen, PuntoRuta? Destino, JsonElement? Osrm, int? OsrmPrecision, string? Canal);
 
 /// <summary>
+/// GeoJSON of the segments of the loaded graph. The geometry comes from the loaded graph file itself
+/// (<see cref="GrafoCargado.Geometria"/>, read by <see cref="GrafoGeometria"/>: nodes plus intermediate vertices of the
+/// segment's first edge), not from <c>RedVialTramosVigentes</c>: it is always the snapshot routing uses, needs no
+/// database round trip and works with the fixture graphs. <see cref="AlertaGraph"/> does not expose edge geometry.
+/// </summary>
+public static class TramosGeoJson
+{
+    public static object Linea(IReadOnlyList<Coord> coords) => new
+    {
+        type = "LineString",
+        coordinates = (coords.Count == 1 ? new[] { coords[0], coords[0] } : coords).Select(c => new[] { c.LonE7 / 1e7, c.LatE7 / 1e7 })
+    };
+
+    public static object Feature(long idTramo, IReadOnlyList<Coord> coords) =>
+        new { type = "Feature", id = idTramo, geometry = Linea(coords), properties = new { idTramo } };
+
+    /// <summary>A FeatureCollection with the given segments that exist in the graph, in the given order.</summary>
+    public static object Coleccion(GrafoCargado? grafo, IEnumerable<long> ids) => new
+    {
+        type = "FeatureCollection",
+        features = grafo is null ? new List<object>() : ids.Where(grafo.Geometria.ContainsKey).Select(id => Feature(id, grafo.Geometria[id])).ToList()
+    };
+
+    /// <summary><c>1,2,3</c> → distinct ids in order; null when empty or any entry is not an integer.</summary>
+    public static IReadOnlyList<long>? LeerIds(string? texto)
+    {
+        if (string.IsNullOrWhiteSpace(texto)) return null;
+        var ids = new List<long>();
+        foreach (var parte in texto.Split(','))
+        {
+            if (!long.TryParse(parte.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var id)) return null;
+            if (!ids.Contains(id)) ids.Add(id);
+        }
+        return ids;
+    }
+}
+
+/// <summary>
 /// Hybrid routing API (plan §5.2, §8; PT-16, PT-17, PT-63): <c>POST /api/rutas</c>, <c>GET /api/grafo/vigente</c>,
-/// <c>GET /api/grafo/vigente/archivo</c> and <c>GET /api/restricciones/vigentes</c>.
+/// <c>GET /api/grafo/vigente/archivo</c>, <c>GET /api/restricciones/vigentes</c> and <c>GET /api/tramos</c>.
 /// </summary>
 public static class RuteoEndpoints
 {
@@ -29,6 +67,8 @@ public static class RuteoEndpoints
     private const string DesdeInvalido = "desde debe ser una fecha ISO 8601, por ejemplo 2026-12-09T12:00:00Z.";
     private const string RestriccionesNoDisponibles = "No se pudieron consultar las restricciones vigentes. Volvé a intentar en unos minutos.";
     private const string MotorFallo = "No se pudo calcular la ruta. Volvé a intentar en unos minutos.";
+    private const string IdsInvalidos = "Indicá los tramos con ids=<IdTramo>,<IdTramo>,… (números enteros).";
+    private const string GeometriaInvalida = "geometria debe ser 1 (con la geometría de cada tramo) o 0.";
 
     public static IServiceCollection AddAlertaRuteo(this IServiceCollection services, IConfiguration configuration)
     {
@@ -189,13 +229,40 @@ public static class RuteoEndpoints
                 entityTag: new EntityTagHeaderValue("\"" + g.Archivo.Suma.ToLowerInvariant() + "\""));
         }).RequireAuthorization(ApiAuthentication.AlertaEquipoPolicy);
 
-        app.MapGet("/api/restricciones/vigentes", async (string? desde, GrafoVigenteService grafos, IRestriccionRepository repositorio, TimeProvider time, ILogger<GrafoVigenteService> logger, CancellationToken cancellationToken) =>
+        app.MapGet("/api/tramos", (string? ids, GrafoVigenteService grafos, RuteoOptions options) =>
+        {
+            var lista = TramosGeoJson.LeerIds(ids);
+            if (lista is null) return Problem(400, IdsInvalidos);
+            if (lista.Count > options.MaxTramosPorConsulta) return Problem(400, $"Pedí hasta {options.MaxTramosPorConsulta} tramos por consulta.");
+            if (grafos.Estado is not { } estado) return Problem(503, SinGrafo);
+            var grafo = estado.Grafo;
+            return Results.Ok(new
+            {
+                data = new
+                {
+                    type = "FeatureCollection",
+                    idInstantanea = grafo.Archivo.IdInstantanea,
+                    features = lista.Where(grafo.Geometria.ContainsKey).Select(id => TramosGeoJson.Feature(id, grafo.Geometria[id])),
+                    desconocidos = lista.Where(id => !grafo.Geometria.ContainsKey(id))
+                },
+                meta = new { }
+            });
+        }).RequireAuthorization(ApiAuthentication.AlertaEquipoPolicy);
+
+        app.MapGet("/api/restricciones/vigentes", async (string? desde, string? geometria, GrafoVigenteService grafos, IRestriccionRepository repositorio, TimeProvider time, ILogger<GrafoVigenteService> logger, CancellationToken cancellationToken) =>
         {
             var ahora = time.GetUtcNow();
             var instante = ahora;
             if (!string.IsNullOrWhiteSpace(desde) &&
                 !DateTimeOffset.TryParse(desde, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out instante))
                 return Problem(400, DesdeInvalido);
+            bool conGeometria;
+            switch (geometria?.Trim().ToLowerInvariant())
+            {
+                case null or "" or "0" or "false": conGeometria = false; break;
+                case "1" or "true": conGeometria = true; break;
+                default: return Problem(400, GeometriaInvalida);
+            }
             if (grafos.Estado is not { } estado) return Problem(503, SinGrafo);
             IReadOnlyList<RestriccionTramo> lista;
             try
@@ -217,14 +284,24 @@ public static class RuteoEndpoints
                     sha256 = estado.Grafo.Archivo.Suma.ToLowerInvariant(),
                     desde = instante,
                     generadoEn = ahora,
-                    restricciones = lista.Select(r => new
-                    {
-                        idTramo = r.IdTramo,
-                        tipo = r.Tipo.ToString(),
-                        factor = r.Tipo == RestrictionKind.Penalizacion ? (int?)r.Factor : null,
-                        desde = r.Desde,
-                        hasta = r.Hasta
-                    })
+                    restricciones = lista.Select(r => conGeometria
+                        ? (object)new
+                        {
+                            idTramo = r.IdTramo,
+                            tipo = r.Tipo.ToString(),
+                            factor = r.Tipo == RestrictionKind.Penalizacion ? (int?)r.Factor : null,
+                            desde = r.Desde,
+                            hasta = r.Hasta,
+                            geometria = estado.Grafo.Geometria.TryGetValue(r.IdTramo, out var coords) ? TramosGeoJson.Linea(coords) : null
+                        }
+                        : new
+                        {
+                            idTramo = r.IdTramo,
+                            tipo = r.Tipo.ToString(),
+                            factor = r.Tipo == RestrictionKind.Penalizacion ? (int?)r.Factor : null,
+                            desde = r.Desde,
+                            hasta = r.Hasta
+                        })
                 },
                 meta = new { }
             });

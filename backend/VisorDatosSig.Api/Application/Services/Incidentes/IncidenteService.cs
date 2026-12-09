@@ -24,6 +24,18 @@ public sealed record ResultadoIncidente(ResultadoAccion Estado, string? Mensaje,
 /// <summary>What a validator confirms (D31, D39): type, one duration (or none = the type default) and optionally the segments.</summary>
 public sealed record SolicitudValidacion(int? IdTipo, double? VigenciaHoras, DateTimeOffset? VigenteHasta, bool HastaResolver, IReadOnlyList<long>? Tramos);
 
+public enum ResultadoReporte
+{
+    Creado,
+    /// <summary>A retry with the same <c>Idempotency-Key</c> and payload: the original incident, nothing created.</summary>
+    Repetido,
+    /// <summary>The key was already used by the account with another payload (422).</summary>
+    ClaveConOtroReporte
+}
+
+/// <summary>Outcome of <see cref="IncidenteService.ReportarAsync"/>. <see cref="Incidente"/> is null only for <see cref="ResultadoReporte.ClaveConOtroReporte"/>.</summary>
+public sealed record Reporte(ResultadoReporte Resultado, Incidente? Incidente, SugerenciaFusion? Sugerencia);
+
 /// <summary>A pending incident that looks like the same report (same type, close in space and time). Never merged automatically.</summary>
 public sealed record SugerenciaFusion(Guid Id, string CodigoSeguimiento, double DistanciaM, DateTimeOffset FechaReporte);
 
@@ -66,9 +78,17 @@ public sealed class IncidenteService(
 
     // ---- Reporte ----
 
-    public async Task<(Incidente Incidente, SugerenciaFusion? Sugerencia)> ReportarAsync(Guid idCuenta, TipoIncidente tipo, double lat, double lon, string? descripcion, SanitizedEvidenceImage? foto, CancellationToken cancellationToken)
+    /// <summary>
+    /// Stores a new pending report. With <paramref name="idempotencia"/>, a retry of the same account, key and payload within
+    /// <c>Incidentes:IdempotenciaDias</c> returns the original incident (<see cref="ResultadoReporte.Repetido"/>) without
+    /// storing, auditing or announcing anything; the same key with another payload gives <see cref="ResultadoReporte.ClaveConOtroReporte"/>.
+    /// </summary>
+    public async Task<Reporte> ReportarAsync(Guid idCuenta, TipoIncidente tipo, double lat, double lon, string? descripcion, SanitizedEvidenceImage? foto, CancellationToken cancellationToken, ClaveIdempotencia? idempotencia = null)
     {
         var ahora = time.GetUtcNow();
+        var desde = ahora.AddDays(-options.IdempotenciaDias);
+        if (idempotencia is not null && await repositorio.BuscarIdempotenciaAsync(idCuenta, idempotencia.Clave, desde, cancellationToken) is { } previo)
+            return await RepetidoAsync(previo, idempotencia, cancellationToken);
         var id = Guid.NewGuid();
         var celda = h3.Cell(lat, lon, IncidenteOptions.CeldaH3Resolucion);
         string? clave = null;
@@ -77,7 +97,13 @@ public sealed class IncidenteService(
             descripcion, clave, null, OrigenesIncidente.Ciudadano, idCuenta, null, ahora);
         try
         {
-            await repositorio.InsertarAsync(incidente, cancellationToken);
+            if (idempotencia is null) await repositorio.InsertarAsync(incidente, cancellationToken);
+            else if (await repositorio.InsertarConIdempotenciaAsync(incidente, new RegistroIdempotencia(idCuenta, idempotencia.Clave, idempotencia.Hash, id, ahora), desde, cancellationToken) is { } ganador)
+            {
+                // A simultaneous request with the same key stored its incident first.
+                if (clave is not null) fotos.Borrar(clave);
+                return await RepetidoAsync(ganador, idempotencia, cancellationToken);
+            }
         }
         catch
         {
@@ -93,8 +119,20 @@ public sealed class IncidenteService(
             sugerenciaFusion = sugerencia
         }, EventosOperacion.Revisores, cancellationToken);
         await ObservarAsync(o => o.ReportadoAsync(incidente, tipo, cancellationToken));
-        return (incidente, sugerencia);
+        return new Reporte(ResultadoReporte.Creado, incidente, sugerencia);
     }
+
+    private async Task<Reporte> RepetidoAsync(RegistroIdempotencia previo, ClaveIdempotencia idempotencia, CancellationToken cancellationToken)
+    {
+        if (!string.Equals(previo.Hash, idempotencia.Hash, StringComparison.OrdinalIgnoreCase)) return new Reporte(ResultadoReporte.ClaveConOtroReporte, null, null);
+        var original = await repositorio.ObtenerAsync(previo.IdIncidente, cancellationToken)
+            ?? throw new InvalidOperationException($"La clave de idempotencia apunta a un incidente que no existe ({previo.IdIncidente}).");
+        return new Reporte(ResultadoReporte.Repetido, original, null);
+    }
+
+    /// <summary>Deletes the idempotency keys older than <c>Incidentes:IdempotenciaDias</c> (run by the expiry job).</summary>
+    public Task<int> BorrarIdempotenciaVencidaAsync(CancellationToken cancellationToken = default) =>
+        repositorio.BorrarIdempotenciaVencidaAsync(time.GetUtcNow().AddDays(-options.IdempotenciaDias), cancellationToken);
 
     /// <summary>Runs the <see cref="IIncidenteObservador"/> hook; a failing observer is logged and never fails the caller.</summary>
     private async Task ObservarAsync(Func<IIncidenteObservador, Task> llamada)

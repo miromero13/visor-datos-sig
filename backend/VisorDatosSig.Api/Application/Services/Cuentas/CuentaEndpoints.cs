@@ -193,24 +193,45 @@ public static class CuentaEndpoints
             catch (SqlException) { return Problem(503, Unavailable); }
         }).AllowAnonymous();
 
-        app.MapPost("/api/auth/alerta/logout", async (HttpContext context, JwtTokenService tokens, SessionRegistry sessions, AuthAuditService audit, CancellationToken cancellationToken) =>
+        // Optional { "idDispositivo": "<id>" } (with the Android { "refreshToken" }): the push device is deactivated only when
+        // it belongs to an account whose session this call ended. Any other id is ignored and the answer is always 204.
+        app.MapPost("/api/auth/alerta/logout", async (HttpContext context, JwtTokenService tokens, SessionRegistry sessions, AuthAuditService audit, ILoggerFactory loggers, CancellationToken cancellationToken) =>
         {
             var header = context.Request.Headers.Authorization.ToString();
+            var body = await JsonBody(context.Request, cancellationToken);
             var candidates = new[]
             {
                 context.Request.Cookies[JwtTokenService.AlertaAccessCookie],
                 context.Request.Cookies[JwtTokenService.AlertaRefreshCookie],
                 header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header["Bearer ".Length..].Trim() : null,
-                await RefreshTokenFromBody(context.Request, cancellationToken)
+                Texto(body, "refreshToken")
             };
+            var cuentas = new List<Guid>();
             foreach (var raw in candidates.Where(t => !string.IsNullOrWhiteSpace(t)))
             {
                 try
                 {
                     var principal = new JwtSecurityTokenHandler { MapInboundClaims = false }.ValidateToken(raw, tokens.AlertaValidationParameters, out _);
-                    if (sessions.Revoke(principal.FindFirstValue("sid"))) audit.Record("AlertaLogout", login: "cuenta:" + principal.FindFirstValue(JwtRegisteredClaimNames.Sub));
+                    if (!sessions.Revoke(principal.FindFirstValue("sid"))) continue;
+                    var sub = principal.FindFirstValue(JwtRegisteredClaimNames.Sub);
+                    audit.Record("AlertaLogout", login: "cuenta:" + sub);
+                    if (Guid.TryParse(sub, out var idCuenta) && !cuentas.Contains(idCuenta)) cuentas.Add(idCuenta);
                 }
                 catch (Exception exception) when (exception is SecurityTokenException or ArgumentException) { }
+            }
+            if (cuentas.Count > 0 && Guid.TryParse(Texto(body, "idDispositivo"), out var idDispositivo) &&
+                context.RequestServices.GetService<IDispositivoPushRepository>() is { } dispositivos)
+            {
+                try
+                {
+                    foreach (var idCuenta in cuentas)
+                        if (await dispositivos.DesactivarDeCuentaAsync(idCuenta, idDispositivo, cancellationToken)) break;
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    // The session is already revoked; the device stays as it was (the app can still DELETE it).
+                    loggers.CreateLogger("AlertaLogout").LogWarning("AlertaLogout: no se pudo desactivar el dispositivo push ({Error}).", exception.GetType().Name);
+                }
             }
             AuthCookies.DeleteAlerta(context);
             return Results.NoContent();
@@ -366,7 +387,15 @@ public static class CuentaEndpoints
     }
 
     /// <summary><c>{ "refreshToken": "..." }</c> from the Android app; null for an empty or non-JSON body.</summary>
-    private static async Task<string?> RefreshTokenFromBody(HttpRequest request, CancellationToken cancellationToken)
+    private static async Task<string?> RefreshTokenFromBody(HttpRequest request, CancellationToken cancellationToken) =>
+        Texto(await JsonBody(request, cancellationToken), "refreshToken");
+
+    /// <summary>A string property of a JSON object; null when absent or not a string.</summary>
+    private static string? Texto(JsonElement? body, string name) =>
+        body is { ValueKind: JsonValueKind.Object } o && o.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    /// <summary>A small JSON body (up to 16 KB); null for an empty, oversized or non-JSON body.</summary>
+    private static async Task<JsonElement?> JsonBody(HttpRequest request, CancellationToken cancellationToken)
     {
         const int limit = 16_384;
         if (request.ContentLength is 0 or > limit || request.ContentType?.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) != true) return null;
@@ -382,10 +411,7 @@ public static class CuentaEndpoints
         try
         {
             using var document = JsonDocument.Parse(buffer.ToArray());
-            return document.RootElement.ValueKind == JsonValueKind.Object &&
-                   document.RootElement.TryGetProperty("refreshToken", out var token) && token.ValueKind == JsonValueKind.String
-                ? token.GetString()
-                : null;
+            return document.RootElement.Clone();
         }
         catch (JsonException) { return null; }
     }

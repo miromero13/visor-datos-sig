@@ -12,6 +12,7 @@ public sealed record RechazarIncidenteRequest(string? Motivo);
 public sealed record FusionarIncidenteRequest(Guid? IdIncidenteDestino);
 public sealed record EntidadRequest(string? Nombre, string? CanalOficialUrl, string? CanalOficialTexto, bool? Verificado, string? FuenteVerificacion, bool? Activa);
 public sealed record TipoIncidenteRequest(int? FactorPenalizacion, int? RadioPenalizacionM, int? VigenciaPorDefectoHoras);
+public sealed record RevalidarRestriccionRequest(string? Accion, long[]? Tramos);
 
 /// <summary>
 /// Incidents API (plan Etapa 5, §8; PT-18..PT-20, PT-41, PT-42, PT-51): citizen report and own reports, public map and
@@ -30,6 +31,15 @@ public static class IncidenteEndpoints
     private const string BboxInvalido = "bbox debe ser minLon,minLat,maxLon,maxLat en grados (WGS 84).";
     private const string CuerpoInvalido = "Mandá el reporte como multipart/form-data (con foto opcional) o como JSON.";
     private const string CategoriaInvalida = "Categoría no válida. Usá AguaDrenaje, TransitoVias, ServiciosLimpieza o Riesgo.";
+    public const string CabeceraIdempotencia = "Idempotency-Key";
+    public const string CabeceraRepetida = "Idempotent-Replayed";
+    public const int MaxClaveIdempotencia = 100;
+    private const string ClaveInvalida = "Idempotency-Key debe tener de 1 a 100 caracteres visibles, sin espacios.";
+    private const string ClaveConOtroReporte = "Esta clave de idempotencia ya se usó con otro reporte. Generá una clave nueva para un reporte nuevo.";
+    private const string AccionRevalidarInvalida = "Indicá la acción: remapear (con los tramos nuevos) o expirar.";
+    private const string RevalidarSinTramos = "Indicá los tramos de la red vigente a los que pasa la restricción.";
+    private const string ExpirarConTramos = "Para expirar no indiques tramos.";
+    private const string NoPendienteDeRevalidar = "La restricción no existe o ya no está pendiente de re-validar.";
 
     public static IServiceCollection AddAlertaIncidentes(this IServiceCollection services, IConfiguration configuration)
     {
@@ -54,7 +64,7 @@ public static class IncidenteEndpoints
     private static IResult Problem(int status, string detail) =>
         Results.Problem(statusCode: status, title: status switch
         {
-            400 => "Bad Request", 404 => "Not Found", 409 => "Conflict", 503 => "Service Unavailable",
+            400 => "Bad Request", 404 => "Not Found", 409 => "Conflict", 422 => "Unprocessable Entity", 503 => "Service Unavailable",
             _ => ((HttpStatusCode)status).ToString()
         }, detail: detail);
 
@@ -65,6 +75,38 @@ public static class IncidenteEndpoints
         ResultadoAccion.Conflicto => Problem(409, r.Mensaje!),
         ResultadoAccion.SinGrafo => Problem(503, r.Mensaje!),
         _ => Problem(400, r.Mensaje!)
+    };
+
+    /// <summary>
+    /// The <c>Idempotency-Key</c> header: absent → (false, null); present and valid (one value, 1 to 100 visible ASCII
+    /// characters, no spaces) → (false, key); present and invalid → (true, null).
+    /// </summary>
+    private static (bool Invalida, string? Clave) LeerClave(HttpRequest request)
+    {
+        if (!request.Headers.TryGetValue(CabeceraIdempotencia, out var valores)) return (false, null);
+        var clave = valores.Count == 1 ? valores[0] : null;
+        if (clave is null || clave.Length is 0 or > MaxClaveIdempotencia || clave.Any(c => c is < '!' or > '~')) return (true, null);
+        return (false, clave);
+    }
+
+    /// <summary>SHA-256 (hex) of the parsed report, so a retry is recognized whatever the body encoding; the photo counts by the hash of its uploaded bytes.</summary>
+    private static string HashReporte(int idTipo, double lat, double lon, string? descripcion, byte[]? foto)
+    {
+        var fotoHash = foto is null ? null : Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(foto));
+        var canonico = JsonSerializer.SerializeToUtf8Bytes(new object?[] { idTipo, lat, lon, descripcion, fotoHash });
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(canonico));
+    }
+
+    private static object ReporteDto(Incidente incidente, TipoIncidente? tipo) => new
+    {
+        id = incidente.IdIncidente,
+        codigoSeguimiento = incidente.CodigoSeguimiento,
+        estado = incidente.Estado,
+        idTipo = incidente.IdTipo,
+        tipo = tipo?.Nombre,
+        categoria = tipo?.Categoria,
+        fechaReporte = incidente.FechaReporte,
+        tieneFoto = incidente.TieneFoto
     };
 
     private static bool Coordenada(string? texto, double min, double max, out double valor) =>
@@ -88,10 +130,12 @@ public static class IncidenteEndpoints
     {
         // ---- Ciudadano ----
 
-        app.MapPost("/api/incidentes", (HttpRequest request, System.Security.Claims.ClaimsPrincipal principal, IncidenteService servicio, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
+        app.MapPost("/api/incidentes", (HttpRequest request, HttpResponse response, System.Security.Claims.ClaimsPrincipal principal, IncidenteService servicio, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
             Seguro(logger, "el reporte", async () =>
             {
                 var idCuenta = JwtTokenService.CuentaIdFromPrincipal(principal);
+                var (claveInvalida, claveIdempotencia) = LeerClave(request);
+                if (claveInvalida) return Problem(400, ClaveInvalida);
                 string? idTipoTexto, latTexto, lonTexto, descripcion;
                 IFormFile? archivo = null;
                 if (request.HasFormContentType)
@@ -119,32 +163,31 @@ public static class IncidenteEndpoints
                 if (descripcion is { Length: > IncidenteOptions.MaxDescripcion }) return Problem(400, DescripcionLarga);
 
                 SanitizedEvidenceImage? foto = null;
+                byte[]? subida = null;
                 if (archivo is { Length: > 0 })
                 {
                     if (archivo.Length > IncidenteOptions.MaxFotoBytes) return Problem(400, FotoGrande);
                     using var buffer = new MemoryStream((int)archivo.Length);
                     await archivo.CopyToAsync(buffer, cancellationToken);
+                    subida = buffer.ToArray();
                     // S2: structure-based detection and metadata stripping (EXIF/GPS, XMP, comments).
-                    foto = EvidenceImage.Sanitize(buffer.ToArray());
+                    foto = EvidenceImage.Sanitize(subida);
                     if (foto is null) return Problem(400, FotoInvalida);
                 }
 
-                var (incidente, _) = await servicio.ReportarAsync(idCuenta, tipo, lat, lon, descripcion, foto, cancellationToken);
-                return Results.Created("/api/incidentes/mios", new
+                var idempotencia = claveIdempotencia is null ? null : new ClaveIdempotencia(claveIdempotencia, HashReporte(tipo.IdTipo, lat, lon, descripcion, subida));
+                var reporte = await servicio.ReportarAsync(idCuenta, tipo, lat, lon, descripcion, foto, cancellationToken, idempotencia);
+                switch (reporte.Resultado)
                 {
-                    data = new
-                    {
-                        id = incidente.IdIncidente,
-                        codigoSeguimiento = incidente.CodigoSeguimiento,
-                        estado = incidente.Estado,
-                        idTipo = tipo.IdTipo,
-                        tipo = tipo.Nombre,
-                        categoria = tipo.Categoria,
-                        fechaReporte = incidente.FechaReporte,
-                        tieneFoto = incidente.TieneFoto
-                    },
-                    meta = new { }
-                });
+                    case ResultadoReporte.ClaveConOtroReporte:
+                        return Problem(422, ClaveConOtroReporte);
+                    case ResultadoReporte.Repetido:
+                        // A retry of the same report: the original incident (its current state), nothing new is created.
+                        response.Headers[CabeceraRepetida] = "true";
+                        return Results.Ok(new { data = ReporteDto(reporte.Incidente!, tipos.GetValueOrDefault(reporte.Incidente!.IdTipo)), meta = new { } });
+                    default:
+                        return Results.Created("/api/incidentes/mios", new { data = ReporteDto(reporte.Incidente!, tipo), meta = new { } });
+                }
             }))
             .RequireAuthorization(ApiAuthentication.AlertaCuentaPolicy)
             .RequireRateLimiting(LimiteReportes)
@@ -257,7 +300,7 @@ public static class IncidenteEndpoints
             }))
             .RequireAuthorization(ApiAuthentication.AlertaEquipoPolicy);
 
-        app.MapGet("/api/incidentes/{id:guid}", (Guid id, IIncidenteRepository repositorio, IncidenteService servicio, RestriccionService restricciones, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
+        app.MapGet("/api/incidentes/{id:guid}", (Guid id, IIncidenteRepository repositorio, IncidenteService servicio, RestriccionService restricciones, GrafoVigenteService grafos, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
             Seguro(logger, "el detalle", async () =>
             {
                 var incidente = await repositorio.ObtenerAsync(id, cancellationToken);
@@ -266,12 +309,15 @@ public static class IncidenteEndpoints
                 var tipo = tipos.GetValueOrDefault(incidente.IdTipo);
                 var entidades = await servicio.EntidadesAsync(cancellationToken);
                 var pendiente = incidente.Estado == EstadosIncidente.Pendiente;
+                var grafo = grafos.Estado?.Grafo;
+                IReadOnlyList<long> sugeridos = pendiente && tipo is not null ? servicio.TramosSugeridos(incidente, tipo) : [];
                 return Results.Ok(new
                 {
                     data = new
                     {
                         incidente = IncidenteDtos.Equipo(incidente, tipo, Entidad(incidente, entidades)),
-                        tramosSugeridos = pendiente && tipo is not null ? servicio.TramosSugeridos(incidente, tipo) : [],
+                        tramosSugeridos = sugeridos,
+                        tramosSugeridosGeometria = TramosGeoJson.Coleccion(grafo, sugeridos),
                         sugerenciaFusion = pendiente ? await servicio.SugerirFusionAsync(incidente, cancellationToken) : null,
                         restricciones = (await restricciones.ListarDeIncidenteAsync(id, cancellationToken)).Select(IncidenteDtos.Restriccion)
                     },
@@ -354,6 +400,63 @@ public static class IncidenteEndpoints
                 return Results.Ok(new { data = new { idInstantanea = estado.Grafo.Archivo.IdInstantanea, restricciones = items }, meta = new { } });
             }))
             .RequireAuthorization(ApiAuthentication.AlertaEquipoPolicy);
+
+        app.MapPost("/api/restricciones/{id:long}/revalidar", (long id, RevalidarRestriccionRequest? body, System.Security.Claims.ClaimsPrincipal principal, RestriccionService restricciones, GrafoVigenteService grafos, RuteoOptions ruteo, IOperacionEventos eventos, AuthAuditService audit, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
+            Seguro(logger, "la re-validación de la restricción", async () =>
+            {
+                if (grafos.Estado is null) return Problem(503, RuteoEndpoints.SinGrafo);
+                var accion = body?.Accion?.Trim().ToLowerInvariant();
+                IReadOnlyList<long>? tramos;
+                switch (accion)
+                {
+                    case "remapear":
+                        tramos = body!.Tramos?.Distinct().ToList();
+                        if (tramos is not { Count: > 0 }) return Problem(400, RevalidarSinTramos);
+                        if (tramos.Count > ruteo.MaxTramosPorConsulta) return Problem(400, $"Indicá hasta {ruteo.MaxTramosPorConsulta} tramos.");
+                        break;
+                    case "expirar":
+                        if (body!.Tramos is { Length: > 0 }) return Problem(400, ExpirarConTramos);
+                        tramos = null;
+                        break;
+                    default:
+                        return Problem(400, AccionRevalidarInvalida);
+                }
+
+                ResultadoRevalidacion resultado;
+                try { resultado = await restricciones.RevalidarAsync(id, tramos, cancellationToken); }
+                catch (GrafoNoDisponibleException) { return Problem(503, RuteoEndpoints.SinGrafo); }
+                if (resultado.Estado == EstadoRevalidacion.NoPendiente) return Problem(404, NoPendienteDeRevalidar);
+                if (resultado.Estado == EstadoRevalidacion.TramoDesconocido) return Problem(400, $"El tramo {resultado.TramoDesconocido} no existe en el grafo vigente.");
+
+                var anterior = resultado.Anterior!;
+                audit.Record("AlertaRestriccionRevalidada", login: "cuenta:" + JwtTokenService.CuentaIdFromPrincipal(principal),
+                    reason: $"restriccion:{anterior.IdRestriccion};accion:{accion};incidente:{anterior.IdIncidente};tramos:{string.Join(",", resultado.Nuevas.Select(n => n.IdTramo))}");
+                if (resultado.Nuevas.Count > 0)
+                    await eventos.PublicarAsync(EventosOperacion.RestriccionActivada, new { idIncidente = anterior.IdIncidente, restricciones = resultado.Nuevas.Select(IncidenteDtos.Restriccion) }, EventosOperacion.Equipo, cancellationToken);
+                await eventos.PublicarAsync(EventosOperacion.RestriccionLevantada, new { idIncidente = anterior.IdIncidente, idsRestriccion = new[] { anterior.IdRestriccion } }, EventosOperacion.Equipo, cancellationToken);
+                return Results.Ok(new { data = new { restriccion = IncidenteDtos.Restriccion(anterior), nuevas = resultado.Nuevas.Select(IncidenteDtos.Restriccion) }, meta = new { } });
+            }))
+            .RequireAuthorization(ApiAuthentication.AlertaValidadorPolicy);
+
+        app.MapGet("/api/entidades/activas", (IIncidenteRepository repositorio, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
+            Seguro(logger, "las entidades activas", async () =>
+                Results.Ok(new
+                {
+                    // For deriving (Validador, Administrador): only active entities and only what the public label shows.
+                    data = new
+                    {
+                        items = (await repositorio.ListarEntidadesAsync(cancellationToken)).Where(e => e.Activa).Select(e => new
+                        {
+                            idEntidad = e.IdEntidad,
+                            nombre = e.Nombre,
+                            canalOficialUrl = e.CanalOficialUrl,
+                            canalOficialTexto = e.CanalOficialTexto,
+                            verificado = e.Verificado
+                        })
+                    },
+                    meta = new { }
+                })))
+            .RequireAuthorization(ApiAuthentication.AlertaValidadorPolicy);
 
         // ---- Administración ----
 

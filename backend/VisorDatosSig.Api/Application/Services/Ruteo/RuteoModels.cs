@@ -5,8 +5,9 @@ namespace VisorDatosSig.Api;
 /// <summary>
 /// Configuration of the hybrid routing (plan §5.2, Etapa 4). Environment names:
 /// <c>Ruteo__DirectorioGrafo</c> (folder with the graph files; <c>ArchivosGrafo.Ruta</c> is resolved by file name
-/// inside it), <c>Ruteo__ToleranciaMetros</c> (default 15), <c>Ruteo__MaxAjusteMetros</c> (default 250) and
-/// <c>Ruteo__IntervaloRecargaSegundos</c> (default 60).
+/// inside it), <c>Ruteo__ToleranciaMetros</c> (default 15), <c>Ruteo__MaxAjusteMetros</c> (default 250),
+/// <c>Ruteo__IntervaloRecargaSegundos</c> (default 60) and <c>Ruteo__MaxTramosPorConsulta</c> (default 200; 1 to 5000:
+/// segments per <c>GET /api/tramos</c> and per re-validation of a restriction).
 /// </summary>
 public sealed class RuteoOptions
 {
@@ -24,6 +25,9 @@ public sealed class RuteoOptions
     /// <summary>How often the API looks for a new current graph file and reloads the restrictions.</summary>
     public TimeSpan IntervaloRecarga { get; init; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>Most segment ids accepted by <c>GET /api/tramos</c> and by <c>POST /api/restricciones/{id}/revalidar</c>.</summary>
+    public int MaxTramosPorConsulta { get; init; } = 200;
+
     public uint MaxAjusteCm => (uint)Math.Clamp(Math.Round(MaxAjusteMetros * 100), 0, uint.MaxValue);
 
     public static RuteoOptions From(IConfiguration configuration) => new()
@@ -31,7 +35,8 @@ public sealed class RuteoOptions
         DirectorioGrafo = string.IsNullOrWhiteSpace(configuration["Ruteo:DirectorioGrafo"]) ? null : configuration["Ruteo:DirectorioGrafo"]!.Trim(),
         ToleranciaMetros = ReadPositive(configuration, "Ruteo:ToleranciaMetros", 15),
         MaxAjusteMetros = ReadPositive(configuration, "Ruteo:MaxAjusteMetros", 250),
-        IntervaloRecarga = TimeSpan.FromSeconds(ReadPositive(configuration, "Ruteo:IntervaloRecargaSegundos", 60))
+        IntervaloRecarga = TimeSpan.FromSeconds(ReadPositive(configuration, "Ruteo:IntervaloRecargaSegundos", 60)),
+        MaxTramosPorConsulta = int.TryParse(configuration["Ruteo:MaxTramosPorConsulta"], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var max) && max is >= 1 and <= 5000 ? max : 200
     };
 
     private static double ReadPositive(IConfiguration configuration, string key, double fallback) =>

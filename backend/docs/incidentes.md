@@ -6,7 +6,7 @@ y mapa público. Plan: secciones 3.1, 5.1 (principios 7 y 8), Etapa 5, 7.3, 8 y 
 
 ## Tablas (`ScriptDatabase/14_Incidentes.sql`)
 
-Idempotente; `--migrate-database` lo ejecuta después de `13_cuentas.sql` y antes de `15_Notificaciones.sql` (ver `notificaciones.md`).
+Idempotente; `--migrate-database` lo ejecuta después de `13_cuentas.sql` y antes de `15_Notificaciones.sql` (ver `notificaciones.md`) y `16_Idempotencia_Incidentes.sql`.
 
 | Tabla | Notas |
 |---|---|
@@ -14,6 +14,7 @@ Idempotente; `--migrate-database` lo ejecuta después de `13_cuentas.sql` y ante
 | `EntidadesResponsables` | **Vacía**. `Verificado = 0` hasta confirmar con una fuente oficial (P12); `CK_EntidadesResponsables_Verificado` exige `FuenteVerificacion` para marcarla verificada. |
 | `Incidentes` | Sin datos de demostración. `Geom` POINT SRID 4326; `CeldaH3` resolución 9 (`BIGINT`); `FotoClave` = nombre del archivo privado; `CodigoSeguimiento` único (`AC-XXXXX-XXXXX`, base 32 de Crockford). Restricciones: un `Fusionado` siempre tiene `IdIncidenteFusion`, un `Derivado` siempre tiene `IdEntidadDerivada`. Además de las columnas de §7.3 guarda `FechaCierre` (resuelto, expirado, rechazado o fusionado). |
 | `AnegamientosHistoricos` | Vacía; la llenan fuentes verificadas (E9.3). |
+| `IncidentesIdempotencia` (`ScriptDatabase/16_Idempotencia_Incidentes.sql`, último script) | La `Idempotency-Key` de cada reporte: PK `(IdCuenta, Clave)` (única por cuenta, comparación exacta `Latin1_General_BIN2`), `HashSolicitud` (SHA-256 del reporte), `IdIncidente`, `FechaRegistro`. Se borra al eliminar la cuenta y al vencer (ver abajo). |
 
 También agrega `FK_RestriccionesTramo_Incidente` (pendiente desde `12_Ruteo.sql`) y
 `FK_NotificacionesEnviadas_Incidente` (pendiente desde `13_cuentas.sql`).
@@ -73,6 +74,13 @@ incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intent
 - **Eliminación de cuenta** (D19, V21): el paso `IncidentesDeCuenta`
   (`ICuentaDatosEliminables`) pone `IdCuentaReportante = NULL` y `CuentaDesvinculadaEn`;
   los incidentes se conservan, anónimos.
+- **Re-validar restricciones sin re-mapear** (L22, L25-7): una persona validadora pasa la
+  restricción a tramos de la instantánea cargada (`remapear`) o la da de baja (`expirar`).
+  La nueva conserva tipo, factor, `Hasta` e incidente y empieza ahora (o en su `Desde`, si
+  todavía no empezó); la vieja queda `Activa = 0`. Desde ahí ya no aparece en
+  `GET /api/restricciones/sin-remapear` ni en `restriccionesSinRemapear`. Si dos personas la
+  re-validan a la vez, solo vale la primera: la otra recibe 404 y sus tramos nuevos se dan de
+  baja.
 - **Privacidad** (§14.1): ninguna respuesta del equipo ni del mapa público incluye la
   cuenta que reportó. El mapa público tampoco muestra foto, descripción ni código de
   seguimiento.
@@ -81,21 +89,51 @@ incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intent
 
 | Método y ruta | Acceso | Respuestas |
 |---|---|---|
-| `POST /api/incidentes` | Cuenta (`AlertaCuenta`), límite `incidentes` por cuenta | `multipart/form-data` con `idTipo`, `lat`, `lon`, `descripcion?` (hasta 500), `foto?`; o JSON sin foto. 201 `{ id, codigoSeguimiento, estado: "Pendiente", idTipo, tipo, categoria, fechaReporte, tieneFoto }`; 400 «Elegí un tipo de incidente del catálogo.», «Indicá la ubicación del incidente con lat y lon.», «La descripción puede tener hasta 500 caracteres.», «La foto debe ser una imagen JPEG, PNG o WebP.», «La foto supera el tamaño máximo de 20 MB.»; 401 sin sesión de Alerta; 429 límite. |
+| `POST /api/incidentes` | Cuenta (`AlertaCuenta`), límite `incidentes` por cuenta | `multipart/form-data` con `idTipo`, `lat`, `lon`, `descripcion?` (hasta 500), `foto?`; o JSON sin foto. Cabecera opcional `Idempotency-Key` (ver abajo). 201 `{ id, codigoSeguimiento, estado: "Pendiente", idTipo, tipo, categoria, fechaReporte, tieneFoto }`; 200 con el mismo cuerpo y `Idempotent-Replayed: true` si es un reintento; 400 «Idempotency-Key debe tener de 1 a 100 caracteres visibles, sin espacios.»; 422 «Esta clave de idempotencia ya se usó con otro reporte. Generá una clave nueva para un reporte nuevo.»; 400 «Elegí un tipo de incidente del catálogo.», «Indicá la ubicación del incidente con lat y lon.», «La descripción puede tener hasta 500 caracteres.», «La foto debe ser una imagen JPEG, PNG o WebP.», «La foto supera el tamaño máximo de 20 MB.»; 401 sin sesión de Alerta; 429 límite. |
 | `GET /api/incidentes/mios` | Cuenta | `{ items: [...] }` solo los propios, más nuevos primero. |
 | `GET /api/public/incidentes?bbox=&categoria=` | Anónimo | GeoJSON `FeatureCollection` con los **Validado o Derivado** vigentes (máximo `Incidentes__MaxPublicos`). `properties`: `idTipo, tipo, categoria, estado, fechaValidacion, vigenteHasta, derivadoA` (`{ nombre, etiqueta: "Derivado a <entidad>", canalOficialUrl, canalOficialTexto, verificado }` o null). `bbox` = `minLon,minLat,maxLon,maxLat`. 400 si `bbox` o `categoria` no son válidos. |
 | `GET /api/public/tipos-incidente` | Anónimo | `{ categorias: [{ categoria, nombre, tipos: [{ idTipo, codigo, nombre, restriccionRuteo, vigenciaPorDefectoHoras, vigenciaHastaResolver, muestraAvisoSeguridad }] }], avisoSeguridad: { texto, numerosEmergencia: [], numerosVerificados: false } }`. Los números de emergencia se publican solo verificados (P13). |
 | `GET /api/incidentes?estado=&categoria=&idTipo=&bbox=&page=&pageSize=` | Validador, Cuadrilla o Administrador (`AlertaEquipo`) | Bandeja; `estado` separado por comas (por defecto `Pendiente`), más nuevos primero, `pageSize` hasta 200. `{ items, total, page, pageSize, restriccionesSinRemapear }`. |
-| `GET /api/incidentes/{id}` | Equipo | `{ incidente, tramosSugeridos, sugerenciaFusion, restricciones }`. |
+| `GET /api/incidentes/{id}` | Equipo | `{ incidente, tramosSugeridos, tramosSugeridosGeometria, sugerenciaFusion, restricciones }`. `tramosSugeridos` = ids (como antes); `tramosSugeridosGeometria` = GeoJSON `FeatureCollection` de esos tramos en el grafo cargado (mismo formato que `GET /api/tramos`, ver `ruteo.md`; vacía sin grafo o si no hay sugerencia). |
 | `GET /api/incidentes/{id}/foto` | Equipo (nunca un ciudadano: 403; sin sesión: 401) | La foto sin metadatos, `nosniff`, `private, no-store`; 404 «El incidente no tiene foto.» |
 | `POST /api/incidentes/{id}/validar` | Validador o Administrador (`AlertaValidador`) | `{ idTipo?, vigenciaHoras? \| vigenteHasta? \| hastaResolver?, tramos? }` → 200 `{ incidente, restricciones }`; 400; 404; 409; 503. |
 | `POST /api/incidentes/{id}/derivar` | Validador o Administrador | `{ idEntidad }`; 400 «La entidad no existe o no está activa.» |
 | `POST /api/incidentes/{id}/rechazar` | Validador o Administrador | `{ motivo? }` (queda en el log de auditoría). |
 | `POST /api/incidentes/{id}/fusionar` | Validador o Administrador | `{ idIncidenteDestino }`. |
 | `POST /api/incidentes/{id}/resolver` | Equipo (cuadrilla o validador, plan Etapa 5) | Levanta las restricciones. |
+| `POST /api/restricciones/{id}/revalidar` | Validador o Administrador (`AlertaValidador`) | `{ "accion": "remapear", "tramos": [IdTramo, …] }` o `{ "accion": "expirar" }` → 200 `{ restriccion, nuevas: [...] }` (`restriccion` = la vieja, ya inactiva; `nuevas` vacía al expirar). 400 «Indicá la acción: remapear (con los tramos nuevos) o expirar.», «Indicá los tramos de la red vigente a los que pasa la restricción.», «Para expirar no indiques tramos.», «Indicá hasta N tramos.» (`Ruteo__MaxTramosPorConsulta`), «El tramo <id> no existe en el grafo vigente.»; 404 «La restricción no existe o ya no está pendiente de re-validar.» (también si es de la instantánea cargada o ya terminó); 503 sin grafo. Log `AlertaRestriccionRevalidada` (`restriccion`, `accion`, `incidente`, `tramos`, cuenta que actuó); eventos `RestriccionActivada` (si hay nuevas) y `RestriccionLevantada`. |
 | `GET /api/restricciones/sin-remapear` | Equipo | Restricciones activas y no vencidas de otra instantánea que la recarga no pudo re-mapear (L22; el ruteo no las aplica), con su incidente: `{ idInstantanea, restricciones: [{ idRestriccion, idTramo, idInstantanea, tipo, factor, desde, hasta, incidente }] }`. 503 sin grafo. |
+| `GET /api/entidades/activas` | Validador o Administrador (`AlertaValidador`) | `{ items: [{ idEntidad, nombre, canalOficialUrl, canalOficialTexto, verificado }] }`: solo las activas, para elegir a quién derivar. Sin `fuenteVerificacion` ni `activa`. 403 para cuadrilla y ciudadanos. |
 | `GET /api/admin/entidades` · `POST /api/admin/entidades` · `PUT /api/admin/entidades/{id}` | Administrador | `{ nombre, canalOficialUrl?, canalOficialTexto?, verificado?, fuenteVerificacion?, activa? }`. URL solo `https://` o `http://`; verificada solo con fuente. Log `AlertaEntidadCreada` / `AlertaEntidadActualizada`. |
 | `PUT /api/admin/tipos-incidente/{id}` | Administrador | `{ factorPenalizacion?, radioPenalizacionM?, vigenciaPorDefectoHoras? }` (null = sin cambio). Factor y radio solo en tipos `Penalizacion`. Log `AlertaTipoIncidenteActualizado` con los valores nuevos (D41). |
+
+### `Idempotency-Key` en `POST /api/incidentes`
+
+La app Android guarda los reportes sin conexión y los reintenta con la misma clave.
+
+- **Clave:** de 1 a 100 caracteres ASCII visibles, sin espacios (la app manda un UUID). Una
+  clave inválida: 400 y no se crea nada. Sin cabecera, todo sigue como antes: cada `POST`
+  crea un incidente.
+- **Alcance:** única por cuenta. La misma clave de otra cuenta es independiente.
+- **Contenido del reporte:** SHA-256 de `idTipo`, `lat`, `lon`, `descripcion` y el SHA-256
+  de los bytes de la foto subida (o ninguna). Da igual si llega como multipart o JSON.
+- **Reintento** (misma cuenta, clave y contenido, dentro de `Incidentes__IdempotenciaDias`):
+  - responde **200** con `Idempotent-Replayed: true`;
+  - el cuerpo tiene la misma forma que el 201: `{ data: { id, codigoSeguimiento, estado,
+    idTipo, tipo, categoria, fechaReporte, tieneFoto }, meta: {} }`, del incidente
+    **original** y con su estado **actual** (por ejemplo `Validado` si ya lo validaron);
+  - no crea incidente, no guarda la foto, no escribe en el log de auditoría, no avisa al
+    hub ni a los validadores.
+- **Misma clave con otro contenido:** 422 y no se crea nada.
+- **Validación y límites:** el reintento se valida igual que un reporte nuevo (400) y cuenta
+  para el límite `incidentes` (429).
+- **Concurrencia:** el incidente y su clave se insertan en una sola transacción que lee la
+  clave con `UPDLOCK, HOLDLOCK`. Si llegan dos solicitudes con la misma clave a la vez, se
+  crea un solo incidente y la otra responde como reintento (su foto se borra).
+- **Retención:** la clave se recuerda `Incidentes__IdempotenciaDias` días (7 por defecto;
+  de 7 a 365). Después, la misma clave crea un incidente nuevo. El trabajo de expiración
+  (`IncidenteExpiracionHostedService`) borra las vencidas en cada pasada. Al eliminar la
+  cuenta se borran sus claves.
 
 Transiciones, reportes y cambios de catálogo quedan en el log de auditoría
 (`AlertaIncidenteReportado`, `AlertaIncidenteValidado`, `AlertaIncidenteDerivado`,
@@ -137,7 +175,8 @@ fallar el reporte ni la transición.
 - Opcionales: `Incidentes__IntervaloExpiracionSegundos` (60),
   `Incidentes__FusionDistanciaMetros` (100), `Incidentes__FusionVentanaMinutos` (180),
   `Incidentes__MaxPublicos` (1000), `Incidentes__MaxAjusteMetros` (50),
-  `RateLimits__Incidentes__PermitLimit` (5), `RateLimits__Incidentes__WindowSeconds` (300).
+  `RateLimits__Incidentes__PermitLimit` (5), `RateLimits__Incidentes__WindowSeconds` (300),
+  `Incidentes__IdempotenciaDias` (7; de 7 a 365), `Ruteo__MaxTramosPorConsulta` (200; ver `ruteo.md`).
   Son valores de partida configurables, no cifras medidas.
 - Antes de validar un canal desbordado o un sumidero tapado, una administradora debe
   fijar su factor y radio con `PUT /api/admin/tipos-incidente/{id}`.
@@ -148,5 +187,8 @@ fallar el reporte ni la transición.
   `IncidenteEndpointTests` (V14, V15, V23, V24, V25, V27, 409, límites, fotos sin EXIF,
   administración, eliminación de cuenta), `IncidenteRuteoTests` (V2, V3/V4, V22, V32,
   renovación, L22), `OperacionHubTests` (V1, grupos, fusión sugerida),
-  `IncidentesScriptTests`, `AlertaQueryTokenTests`.
-- Con SQL Server en contenedor (solo CI): `SqlIncidenteRepositoryTests`.
+  `IncidentesScriptTests`, `AlertaQueryTokenTests`, `IncidenteIdempotenciaTests`,
+  `EntidadesActivasTests`, `RevalidarRestriccionTests`, `TramosGeometriaTests` (detalle),
+  `IdempotenciaScriptTests`.
+- Con SQL Server en contenedor (solo CI): `SqlIncidenteRepositoryTests` (incluye la clave de
+  idempotencia: unicidad por cuenta, ocho inserciones simultáneas, vencimiento y borrado).

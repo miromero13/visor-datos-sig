@@ -174,6 +174,16 @@ public sealed class SqlDispositivoPushRepository(IConfiguration configuration) :
         return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
     }
 
+    public async Task<bool> DesactivarDeCuentaAsync(Guid idCuenta, Guid idDispositivo, CancellationToken cancellationToken)
+    {
+        await using var connection = await SqlNotificaciones.AbrirAsync(configuration, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE dbo.DispositivosPush SET Activo = 0 WHERE IdDispositivo = @id AND IdCuenta = @cuenta;";
+        command.Parameters.Add("@id", SqlDbType.UniqueIdentifier).Value = idDispositivo;
+        command.Parameters.Add("@cuenta", SqlDbType.UniqueIdentifier).Value = idCuenta;
+        return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
+    }
+
     public async Task<IReadOnlyList<DispositivoPush>> ListarActivosDeCuentasAsync(IReadOnlyCollection<Guid> cuentas, CancellationToken cancellationToken)
     {
         if (cuentas.Count == 0) return [];

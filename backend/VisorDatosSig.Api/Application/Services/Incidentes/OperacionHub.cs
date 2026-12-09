@@ -80,6 +80,15 @@ internal sealed class IncidenteExpiracionHostedService(IncidenteService servicio
                 {
                     logger.LogError(exception, "AlertaIncidentes: falló la expiración de incidentes; se reintenta en la próxima pasada.");
                 }
+                try
+                {
+                    var claves = await servicio.BorrarIdempotenciaVencidaAsync(stoppingToken);
+                    if (claves > 0) logger.LogInformation("AlertaIncidentes: {Cantidad} claves de idempotencia vencidas borradas.", claves);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    logger.LogError(exception, "AlertaIncidentes: falló el borrado de claves de idempotencia vencidas; se reintenta en la próxima pasada.");
+                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

@@ -6,7 +6,7 @@ de agua (`dbo.Usuarios`). Plan: secciones 5.3, 7.2, 8 y 14 de
 
 ## Tablas (`ScriptDatabase/13_cuentas.sql`)
 
-Idempotente; `--migrate-database` lo ejecuta después de `11_Red_Vial.sql` y `12_Ruteo.sql` (ver `ruteo.md`) y antes de `14_Incidentes.sql` (ver `incidentes.md`) y `15_Notificaciones.sql` (ver `notificaciones.md`).
+Idempotente; `--migrate-database` lo ejecuta después de `11_Red_Vial.sql` y `12_Ruteo.sql` (ver `ruteo.md`) y antes de `14_Incidentes.sql` (ver `incidentes.md`), `15_Notificaciones.sql` (ver `notificaciones.md`) y `16_Idempotencia_Incidentes.sql`.
 
 | Tabla | Notas |
 |---|---|
@@ -77,7 +77,12 @@ aplicar la misma regla.
 - `POST /api/auth/alerta/refresh` (cookie o `{ "refreshToken": "..." }`) vuelve a
   leer la cuenta: los roles nuevos se aplican al renovar (como máximo 15 minutos
   después del cambio). Una cuenta suspendida o eliminada no renueva.
-- `POST /api/auth/alerta/logout` revoca la sesión y borra las cookies.
+- `POST /api/auth/alerta/logout` revoca la sesión y borra las cookies. Acepta un cuerpo JSON
+  opcional `{ "refreshToken"?: "...", "idDispositivo"?: "<id>" }`: el dispositivo push
+  queda `Activo = 0` solo si pertenece a la cuenta de una sesión activa que esta llamada
+  cerró. Un id de otra cuenta, un id mal formado o una sesión ya cerrada no cambian nada y la
+  respuesta es siempre 204 sin cuerpo (ver `notificaciones.md`). Si falla el almacenamiento
+  de dispositivos, la sesión igual se cierra (queda en el log `AlertaLogout`).
 
 ## Equipo: Google o cuenta local (D30, V31)
 
@@ -186,6 +191,7 @@ después de `UseAuthorization()`. No limita solicitudes sin cuenta.
 
 - Sin SQL Server: `GoogleAuthEndpointTests`, `CuentaEndpointTests`,
   `AdministradoresInicialesTests`, `AdminCuentaLocalTests`, `UltimoAdministradorTests`,
+  `LogoutDispositivoTests`,
   `LoginThrottleTests`, `LocalLoginRegressionTests`, `GoogleSigningKeysTests`,
   `CuentasScriptTests` (JWKS falso y repositorio en memoria).
 - Con SQL Server en contenedor: `SqlCuentaRepositoryTests` (Testcontainers). Solo

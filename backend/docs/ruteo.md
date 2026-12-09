@@ -9,7 +9,8 @@ La API sirve el grafo vial de `alerta-core` (Rust, D43) por P/Invoke
 ## Tablas
 
 `--migrate-database` ejecuta, en orden, `10_Asignaciones_Tracking.sql`,
-`11_Red_Vial.sql`, `12_Ruteo.sql`, `13_cuentas.sql` y `14_Incidentes.sql` (todos idempotentes).
+`11_Red_Vial.sql`, `12_Ruteo.sql`, `13_cuentas.sql`, `14_Incidentes.sql`, `15_Notificaciones.sql`
+y `16_Idempotencia_Incidentes.sql` (todos idempotentes).
 
 | Tabla | Notas |
 |---|---|
@@ -30,7 +31,9 @@ cargar una instantánea nueva, `alerta-build` (en la misma transacción):
 
 Las que no se re-mapean quedan en la instantánea vieja: la API solo aplica las de la
 instantánea del grafo cargado, así que hay que volver a validarlas: el equipo las ve en
-`GET /api/restricciones/sin-remapear` y en `restriccionesSinRemapear` de la bandeja (ver `incidentes.md`). Recargar la **misma** instantánea actualiza sus tramos y
+`GET /api/restricciones/sin-remapear` y en `restriccionesSinRemapear` de la bandeja, y una
+persona validadora las pasa a tramos vigentes o las da de baja con
+`POST /api/restricciones/{id}/revalidar` (ver `incidentes.md`). Recargar la **misma** instantánea actualiza sus tramos y
 borra los que ya no están, salvo los que tienen restricciones.
 
 ## Grafo en memoria (`GrafoVigenteService`)
@@ -51,10 +54,12 @@ borra los que ya no están, salvo los que tienen restricciones.
   disponible: todavía no hay un grafo vial cargado. Volvé a intentar en unos
   minutos.» Nunca se responde con líneas rectas.
 
-## Gestión de restricciones (`RestriccionService`, sin endpoint público)
+## Gestión de restricciones (`RestriccionService`, sin endpoint genérico)
 
 `AgregarAsync(NuevaRestriccion)`, `ExpirarAsync(id)`, `ListarActivasAsync()`,
-`ListarDeIncidenteAsync(id)`, `ExpirarDeIncidenteAsync(id)` y `ListarSinRemapearAsync()`.
+`ListarDeIncidenteAsync(id)`, `ExpirarDeIncidenteAsync(id)`, `ListarSinRemapearAsync()` y
+`RevalidarAsync(id, tramos)` (re-validación de una sin re-mapear: agrega las nuevas con
+`AgregarAsync` y después expira la vieja).
 `IncidenteService` (Etapa 5) los usa al validar, resolver, expirar o renovar un incidente cuyo
 tipo afecta el ruteo (D29, D39; ver `incidentes.md`).
 `AgregarAsync` rechaza (`ArgumentException`) un tramo que no está en el grafo
@@ -70,7 +75,8 @@ restricción se guarda contra la instantánea del grafo cargado. `ExpirarAsync` 
 | `POST /api/rutas` | Cuenta (`AlertaCuenta`; app o web con Google, D40), límite `por-cuenta` | 200 con el resultado; 400 cuerpo inválido; 401 sin sesión de Alerta (también con una sesión del módulo de agua); 429 límite; 503 sin grafo. |
 | `GET /api/grafo/vigente` | Validador, Cuadrilla (o Administrador; `AlertaEquipo`) | `{ idArchivoGrafo, idInstantanea, versionFormato, versionMotor, sha256, tamanoBytes, fechaInstantaneaOsm, fechaGeneracion }`; 503 sin grafo. |
 | `GET /api/grafo/vigente/archivo` | Validador, Cuadrilla (o Administrador) | Los bytes del archivo cargado (`application/octet-stream`), `ETag: "<sha256>"`, `Cache-Control: private, no-cache`; `If-None-Match` con la misma suma → 304. |
-| `GET /api/restricciones/vigentes?desde=` | Validador, Cuadrilla (o Administrador) | `{ idArchivoGrafo, idInstantanea, sha256, desde, generadoEn, restricciones: [{ idTramo, tipo, factor, desde, hasta }] }`: las activas de la instantánea cargada que no terminaron en `desde` (ISO 8601; por defecto ahora), incluidas las que empiezan después. `factor` en milésimas (null en un bloqueo); `hasta` null = sin fin. 400 si `desde` no es una fecha. |
+| `GET /api/restricciones/vigentes?desde=&geometria=` | Validador, Cuadrilla (o Administrador) | `{ idArchivoGrafo, idInstantanea, sha256, desde, generadoEn, restricciones: [{ idTramo, tipo, factor, desde, hasta }] }`: las activas de la instantánea cargada que no terminaron en `desde` (ISO 8601; por defecto ahora), incluidas las que empiezan después. `factor` en milésimas (null en un bloqueo); `hasta` null = sin fin. Con `geometria=1` (o `true`) cada restricción trae además `geometria`: el LineString GeoJSON de su tramo (como en `GET /api/tramos`). 400 si `desde` no es una fecha o «geometria debe ser 1 (con la geometría de cada tramo) o 0.». |
+| `GET /api/tramos?ids=<IdTramo>,<IdTramo>,…` | Validador, Cuadrilla (o Administrador) | `{ type: "FeatureCollection", idInstantanea, features: [{ type: "Feature", id: IdTramo, geometry: { type: "LineString", coordinates: [[lon, lat], …] }, properties: { idTramo } }], desconocidos: [IdTramo, …] }`: los tramos pedidos del grafo cargado (sin repetir, en el orden pedido); `desconocidos` = los que no están en esa instantánea. Hasta `Ruteo__MaxTramosPorConsulta` (200) ids. 400 «Indicá los tramos con ids=<IdTramo>,<IdTramo>,… (números enteros).», «Pedí hasta N tramos por consulta.»; 503 sin grafo. |
 
 ### `POST /api/rutas`
 
@@ -114,6 +120,15 @@ Respuesta (`data`; siempre con la fecha de la instantánea OSM del grafo cargado
 sentido de la arista (comparar con `IdNodoOrigen`/`IdNodoDestino`). `nearest_cm` es
 null si no hay ningún tramo cerca.
 
+### Geometría de los tramos
+
+`GET /api/tramos`, `?geometria=1` y `tramosSugeridosGeometria` del detalle de un incidente
+leen la geometría del **archivo de grafo cargado** (`GrafoGeometria`): nodo de origen,
+vértices intermedios y nodo de destino de la primera arista del tramo en el archivo. Así es
+siempre la instantánea con la que rutea la API, sin consultar `RedVialTramosVigentes`. En
+un tramo de doble sentido la línea va en el sentido de esa arista, no necesariamente de
+`IdNodoOrigen` a `IdNodoDestino`.
+
 Errores 400 (`detail`): «Indicá el origen y el destino con lat y lon.», «Indicá el
 canal: App o Web.», «osrmPrecision debe ser 5 o 6.», «La geometría de OSRM no es
 válida: mandá una polilínea codificada o un LineString GeoJSON.»
@@ -129,7 +144,8 @@ columna queda NULL, sin hacer fallar la ruta.
 
 - `Ruteo__DirectorioGrafo`: carpeta del volumen `alerta-grafo-data` (imagen: `/app/grafo`, solo lectura).
 - Opcionales: `Ruteo__ToleranciaMetros` (15), `Ruteo__MaxAjusteMetros` (250),
-  `Ruteo__IntervaloRecargaSegundos` (60), `RateLimits__PorCuenta__PermitLimit`,
+  `Ruteo__IntervaloRecargaSegundos` (60), `Ruteo__MaxTramosPorConsulta` (200; de 1 a 5000:
+  tramos por `GET /api/tramos` y por re-validación), `RateLimits__PorCuenta__PermitLimit`,
   `RateLimits__PorCuenta__WindowSeconds`.
 - Publicar un grafo: `alerta-build --load-db --published-path <archivo>.graph` y copiar
   el archivo al volumen con ese nombre; la API lo toma en la próxima recarga.
@@ -147,8 +163,8 @@ columna queda NULL, sin hacer fallar la ruta.
 - Sin SQL Server, con la biblioteca nativa real y los grafos sintéticos de
   `engine/fixtures/equivalence`: `RuteoEndpointTests` (V3, V11, V18, V33, ETag,
   503, permisos, RutasSolicitadas), `GrafoVigenteServiceTests` (SHA-256, recarga
-  en caliente, gestión de restricciones, geometría, UTM 20S, polilíneas) y
-  `RuteoScriptTests`.
+  en caliente, gestión de restricciones, geometría, UTM 20S, polilíneas),
+  `TramosGeometriaTests` y `RuteoScriptTests`.
 - Con SQL Server en contenedor (solo CI): `SqlRuteoRepositoryTests` y, en Rust,
   `engine/alerta-build/tests/sqlserver.rs` (carga versionada y re-mapeo).
 - Datos reales (V20, local, sin base): con `ALERTA_SMOKE_GRAPH=<santa-cruz.graph>`,

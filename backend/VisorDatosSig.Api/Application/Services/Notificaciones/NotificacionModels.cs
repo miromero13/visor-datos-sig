@@ -71,6 +71,9 @@ public interface IDispositivoPushRepository
     /// <summary>Deletes a device of the account; false when it is not the account's or does not exist.</summary>
     Task<bool> EliminarAsync(Guid idCuenta, Guid idDispositivo, CancellationToken cancellationToken);
 
+    /// <summary>Sets <c>Activo = 0</c> on a device of the account (logout); false when it is not the account's or does not exist.</summary>
+    Task<bool> DesactivarDeCuentaAsync(Guid idCuenta, Guid idDispositivo, CancellationToken cancellationToken);
+
     /// <summary>Active devices of the given accounts.</summary>
     Task<IReadOnlyList<DispositivoPush>> ListarActivosDeCuentasAsync(IReadOnlyCollection<Guid> cuentas, CancellationToken cancellationToken);
 
@@ -103,46 +106,22 @@ public interface IH3Vecindad
 }
 
 /// <summary>
-/// TEMPORARY companion of <see cref="VecindadH3AproximadaTemporal"/>: the neighbourhood around a point, because the
-/// approximation cannot work from a cell id alone. Remove together with it once a native <c>gridDisk</c> is wired.
+/// Default <see cref="IH3Vecindad"/>: the exact H3 <c>gridDisk</c> of alerta-core (<c>alerta_h3_grid_disk</c>, h3o), the same
+/// H3 that computes the cells of incidents and saved places (<see cref="NativeH3Indexer"/>). An invalid cell or a
+/// <c>k</c> outside 0..<see cref="AlertaCore.AlertaH3.GridDiskMaxK"/> gives an empty zone (nobody is notified) instead of failing.
 /// </summary>
-public interface IH3VecindadPorPunto
+public sealed class NativeH3Vecindad : IH3Vecindad
 {
-    IReadOnlySet<ulong> Disk(double lat, double lon, int k);
-}
-
-/// <summary>
-/// TEMPORARY default of <see cref="IH3Vecindad"/> until the native <c>alerta_h3_grid_disk</c> (h3o) is wired as
-/// <c>NativeH3Vecindad</c>. Approximates the k-ring disk by distance: it samples points every quarter of the res-9 centre
-/// spacing (≈ 349 m, from the average res-9 hexagon area of 0.105 km²) inside a circle of radius
-/// <c>k × spacing</c> around the incident point and collects their res-9 cells with <see cref="IH3Indexer"/>
-/// (the same h3o cells the saved places store). It is a distance criterion, not an exact <c>gridDisk</c>: cells at the
-/// edge may be included or left out. <see cref="Disk(ulong, int)"/> only supports <c>k = 0</c>.
-/// </summary>
-public sealed class VecindadH3AproximadaTemporal(IH3Indexer h3) : IH3Vecindad, IH3VecindadPorPunto
-{
-    /// <summary>Approximate distance between neighbouring res-9 centres in meters (√3 × edge of a regular hexagon of 0.1053 km²).</summary>
-    public const double EspaciadoRes9M = 349;
-
-    public IReadOnlySet<ulong> Disk(ulong cell, int k) =>
-        k == 0 ? new HashSet<ulong> { cell } : throw new NotSupportedException("La aproximación temporal necesita el punto del incidente.");
-
-    public IReadOnlySet<ulong> Disk(double lat, double lon, int k)
+    public IReadOnlySet<ulong> Disk(ulong cell, int k)
     {
-        var celdas = new HashSet<ulong>();
-        if (h3.Cell(lat, lon, IncidenteOptions.CeldaH3Resolucion) is { } propia) celdas.Add(propia);
-        if (k <= 0) return celdas;
-        var radio = k * EspaciadoRes9M;
-        var paso = EspaciadoRes9M / 4;
-        const double metrosPorGradoLat = 110_574;
-        var metrosPorGradoLon = 111_320 * Math.Max(0.1, Math.Cos(lat * Math.PI / 180));
-        for (var dy = -radio; dy <= radio; dy += paso)
-            for (var dx = -radio; dx <= radio; dx += paso)
-            {
-                if (dx * dx + dy * dy > radio * radio) continue;
-                if (h3.Cell(lat + dy / metrosPorGradoLat, lon + dx / metrosPorGradoLon, IncidenteOptions.CeldaH3Resolucion) is { } celda) celdas.Add(celda);
-            }
-        return celdas;
+        try
+        {
+            return AlertaCore.AlertaH3.GridDisk(cell, k).ToHashSet();
+        }
+        catch (AlertaCore.AlertaException)
+        {
+            return new HashSet<ulong>();
+        }
     }
 }
 

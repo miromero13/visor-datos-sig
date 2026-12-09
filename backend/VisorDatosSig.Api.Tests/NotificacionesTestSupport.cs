@@ -106,6 +106,17 @@ internal sealed class InMemoryNotificaciones(InMemoryCuentas cuentas) : ILugarRe
         lock (sync) return Task.FromResult(Dispositivos.RemoveAll(d => d.IdCuenta == idCuenta && d.IdDispositivo == idDispositivo) > 0);
     }
 
+    public Task<bool> DesactivarDeCuentaAsync(Guid idCuenta, Guid idDispositivo, CancellationToken cancellationToken)
+    {
+        lock (sync)
+        {
+            var i = Dispositivos.FindIndex(d => d.IdCuenta == idCuenta && d.IdDispositivo == idDispositivo);
+            if (i < 0) return Task.FromResult(false);
+            Dispositivos[i] = Dispositivos[i] with { Activo = false };
+            return Task.FromResult(true);
+        }
+    }
+
     public Task<IReadOnlyList<DispositivoPush>> ListarActivosDeCuentasAsync(IReadOnlyCollection<Guid> cuentasPedidas, CancellationToken cancellationToken)
     {
         lock (sync) return Task.FromResult<IReadOnlyList<DispositivoPush>>(Dispositivos.Where(d => d.Activo && cuentasPedidas.Contains(d.IdCuenta)).ToList());

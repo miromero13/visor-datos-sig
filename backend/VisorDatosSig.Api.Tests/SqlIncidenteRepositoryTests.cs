@@ -36,7 +36,7 @@ public sealed class SqlIncidenteRepositoryTests : IAsyncLifetime
         configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:MigrationDb"] = database }).Build();
         var scripts = DatabaseScriptPath.Find() ?? throw new InvalidOperationException("ScriptDatabase not found.");
         for (var run = 0; run < 2; run++)
-            foreach (var script in new[] { "11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql" })
+            foreach (var script in new[] { "11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql", "16_Idempotencia_Incidentes.sql" })
             {
                 var result = await new DatabaseScriptRunner(configuration).RunAsync(scripts, script);
                 Assert.True(result.Succeeded, result.Message);
@@ -184,6 +184,43 @@ public sealed class SqlIncidenteRepositoryTests : IAsyncLifetime
         Assert.Equal([nueva.IdRestriccion], (await repo.ListarSinRemapearAsync(1, T0, default)).Select(r => r.IdRestriccion));
         // The foreign key now refuses an unknown incident.
         await Assert.ThrowsAsync<SqlException>(() => repo.InsertarAsync(1, new NuevaRestriccion(60, RestrictionKind.Bloqueo, null, T0, null, Guid.NewGuid()), T0, default));
+    }
+
+    [SqlServerContainerFact]
+    public async Task An_idempotency_key_is_unique_per_account_and_a_simultaneous_retry_inserts_one_incident()
+    {
+        var repo = new SqlIncidenteRepository(configuration);
+        var desde = T0.AddDays(-7);
+        var hash = new string('a', 64);
+        var codigos = Enumerable.Range(0, 8).Select(i => $"AC-00000-0010{i}").ToArray();
+
+        // Eight simultaneous inserts with the same key of the same account: exactly one incident and one key.
+        var resultados = await Task.WhenAll(codigos.Select(codigo => Task.Run(async () =>
+        {
+            var incidente = Nuevo(ana, codigo: codigo);
+            return (incidente.IdIncidente, Previo: await repo.InsertarConIdempotenciaAsync(incidente, new RegistroIdempotencia(ana, "clave-1", hash, incidente.IdIncidente, T0), desde, default));
+        })));
+        var ganador = Assert.Single(resultados, r => r.Previo is null).IdIncidente;
+        Assert.All(resultados.Where(r => r.Previo is not null), r => Assert.Equal((ganador, hash), (r.Previo!.IdIncidente, r.Previo.Hash)));
+        Assert.Equal(1, await Scalar("SELECT COUNT(*) FROM dbo.Incidentes WHERE CodigoSeguimiento LIKE 'AC-00000-0010%'"));
+        Assert.Equal(ganador, (await repo.BuscarIdempotenciaAsync(ana, "clave-1", desde, default))!.IdIncidente);
+
+        // Exact comparison (binary collation) and per account: another case or another account is another key.
+        Assert.Null(await repo.BuscarIdempotenciaAsync(ana, "CLAVE-1", desde, default));
+        var deVal = Nuevo(validador, codigo: "AC-00000-00110");
+        Assert.Null(await repo.InsertarConIdempotenciaAsync(deVal, new RegistroIdempotencia(validador, "clave-1", hash, deVal.IdIncidente, T0), desde, default));
+
+        // An expired key is replaced by a new report; the cleanup deletes only expired keys.
+        var otraSemana = Nuevo(ana, codigo: "AC-00000-00111", fecha: T0.AddDays(8));
+        Assert.Null(await repo.InsertarConIdempotenciaAsync(otraSemana, new RegistroIdempotencia(ana, "clave-1", new string('b', 64), otraSemana.IdIncidente, T0.AddDays(8)), T0.AddDays(1), default));
+        Assert.Equal(otraSemana.IdIncidente, (await repo.BuscarIdempotenciaAsync(ana, "clave-1", T0.AddDays(1), default))!.IdIncidente);
+        Assert.Equal(1, await repo.BorrarIdempotenciaVencidaAsync(T0.AddDays(1), default)); // the validator's key of T0
+        Assert.Equal(1, await Scalar("SELECT COUNT(*) FROM dbo.IncidentesIdempotencia"));
+
+        // Deleting the account deletes its keys and keeps its incidents.
+        await repo.DesvincularCuentaAsync(ana, T0.AddDays(9), default);
+        Assert.Equal(0, await Scalar("SELECT COUNT(*) FROM dbo.IncidentesIdempotencia"));
+        Assert.NotNull(await repo.ObtenerAsync(otraSemana.IdIncidente, default));
     }
 
     private static async Task<bool> Rechaza(Func<Task<bool>> action)

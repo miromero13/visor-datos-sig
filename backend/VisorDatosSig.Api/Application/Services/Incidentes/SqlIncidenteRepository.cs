@@ -4,7 +4,10 @@ using Microsoft.Data.SqlClient;
 
 namespace VisorDatosSig.Api;
 
-/// <summary>Incidents, types and responsible entities in SQL Server (<c>ScriptDatabase/14_Incidentes.sql</c>).</summary>
+/// <summary>
+/// Incidents, types and responsible entities in SQL Server (<c>ScriptDatabase/14_Incidentes.sql</c>) and the idempotency
+/// keys of reports (<c>ScriptDatabase/16_Idempotencia_Incidentes.sql</c>).
+/// </summary>
 public sealed class SqlIncidenteRepository(IConfiguration configuration) : IIncidenteRepository
 {
     private const string ColumnasTipo = "IdTipo, Codigo, Categoria, Nombre, RestriccionRuteo, FactorPenalizacion, RadioPenalizacionM, VigenciaPorDefectoHoras, VigenciaHastaResolver, IdEntidadSugerida, MuestraAvisoSeguridad";
@@ -113,11 +116,7 @@ public sealed class SqlIncidenteRepository(IConfiguration configuration) : IInci
         command.Parameters.Add("@ahora", SqlDbType.DateTime2).Value = ahora.UtcDateTime;
     }
 
-    public async Task InsertarAsync(Incidente i, CancellationToken cancellationToken)
-    {
-        await using var connection = await AbrirAsync(cancellationToken);
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
+    private const string InsertIncidente = """
             INSERT dbo.Incidentes (IdIncidente, CodigoSeguimiento, IdTipo, Estado, Geom, CeldaH3, Descripcion, FotoClave, FotoEliminadaEn,
                 Origen, IdCuentaReportante, CuentaDesvinculadaEn, FechaReporte, IdValidador, FechaValidacion, VigenteHasta,
                 IdEntidadDerivada, FechaDerivacion, UltimaEvidenciaEn, IdIncidenteFusion, FechaCierre)
@@ -125,6 +124,18 @@ public sealed class SqlIncidenteRepository(IConfiguration configuration) : IInci
                 @origen, @cuenta, @desvinculada, @fecha, @validador, @fechaValidacion, @vigenteHasta,
                 @entidad, @fechaDerivacion, @evidencia, @fusion, @cierre);
             """;
+
+    public async Task InsertarAsync(Incidente i, CancellationToken cancellationToken)
+    {
+        await using var connection = await AbrirAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = InsertIncidente;
+        ParametrosInsert(command, i);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static void ParametrosInsert(SqlCommand command, Incidente i)
+    {
         command.Parameters.Add("@id", SqlDbType.UniqueIdentifier).Value = i.IdIncidente;
         command.Parameters.Add("@codigo", SqlDbType.VarChar, 20).Value = i.CodigoSeguimiento;
         command.Parameters.Add("@lat", SqlDbType.Float).Value = i.Lat;
@@ -138,8 +149,81 @@ public sealed class SqlIncidenteRepository(IConfiguration configuration) : IInci
         command.Parameters.Add("@desvinculada", SqlDbType.DateTime2).Value = Db(i.CuentaDesvinculadaEn);
         command.Parameters.Add("@fecha", SqlDbType.DateTime2).Value = i.FechaReporte.UtcDateTime;
         ParametrosMutables(command, i);
-        await command.ExecuteNonQueryAsync(cancellationToken);
     }
+
+    public async Task<RegistroIdempotencia?> BuscarIdempotenciaAsync(Guid idCuenta, string clave, DateTimeOffset desde, CancellationToken cancellationToken)
+    {
+        await using var connection = await AbrirAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT IdCuenta, Clave, HashSolicitud, IdIncidente, FechaRegistro
+            FROM dbo.IncidentesIdempotencia
+            WHERE IdCuenta = @cuenta AND Clave = @clave AND FechaRegistro >= @desde;
+            """;
+        ParametrosClave(command, idCuenta, clave, desde);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? LeerRegistro(reader) : null;
+    }
+
+    public async Task<RegistroIdempotencia?> InsertarConIdempotenciaAsync(Incidente incidente, RegistroIdempotencia registro, DateTimeOffset desde, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var connection = await AbrirAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            // The key row is read with UPDLOCK, HOLDLOCK: a simultaneous request with the same key waits here until this
+            // transaction commits and then finds the key, so only one incident is inserted.
+            command.CommandText = $"""
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
+                DELETE FROM dbo.IncidentesIdempotencia WHERE IdCuenta = @cuenta AND Clave = @clave AND FechaRegistro < @desde;
+                DECLARE @previo TABLE (IdCuenta UNIQUEIDENTIFIER, Clave VARCHAR(100), HashSolicitud CHAR(64), IdIncidente UNIQUEIDENTIFIER, FechaRegistro DATETIME2);
+                INSERT @previo SELECT IdCuenta, Clave, HashSolicitud, IdIncidente, FechaRegistro
+                FROM dbo.IncidentesIdempotencia WITH (UPDLOCK, HOLDLOCK) WHERE IdCuenta = @cuenta AND Clave = @clave;
+                IF NOT EXISTS (SELECT 1 FROM @previo)
+                BEGIN
+                    {InsertIncidente}
+                    INSERT dbo.IncidentesIdempotencia (IdCuenta, Clave, HashSolicitud, IdIncidente, FechaRegistro)
+                    VALUES (@cuenta, @clave, @hash, @id, @registro);
+                END;
+                COMMIT TRANSACTION;
+                SELECT IdCuenta, Clave, HashSolicitud, IdIncidente, FechaRegistro FROM @previo;
+                """;
+            ParametrosInsert(command, incidente);
+            command.Parameters["@cuenta"].Value = registro.IdCuenta;
+            command.Parameters.Add("@clave", SqlDbType.VarChar, IncidenteEndpoints.MaxClaveIdempotencia).Value = registro.Clave;
+            command.Parameters.Add("@desde", SqlDbType.DateTime2).Value = desde.UtcDateTime;
+            command.Parameters.Add("@hash", SqlDbType.Char, 64).Value = registro.Hash;
+            command.Parameters.Add("@registro", SqlDbType.DateTime2).Value = registro.FechaRegistro.UtcDateTime;
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            return await reader.ReadAsync(cancellationToken) ? LeerRegistro(reader) : null;
+        }
+        catch (SqlException exception) when (exception.Number is 2627 or 2601 or 1205)
+        {
+            // Duplicate key or deadlock victim against a simultaneous request with the same key: it won; return its key.
+            return await BuscarIdempotenciaAsync(registro.IdCuenta, registro.Clave, desde, cancellationToken)
+                ?? throw new InvalidOperationException("La clave de idempotencia no se pudo registrar.", exception);
+        }
+    }
+
+    public async Task<int> BorrarIdempotenciaVencidaAsync(DateTimeOffset desde, CancellationToken cancellationToken)
+    {
+        await using var connection = await AbrirAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM dbo.IncidentesIdempotencia WHERE FechaRegistro < @desde;";
+        command.Parameters.Add("@desde", SqlDbType.DateTime2).Value = desde.UtcDateTime;
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static void ParametrosClave(SqlCommand command, Guid idCuenta, string clave, DateTimeOffset desde)
+    {
+        command.Parameters.Add("@cuenta", SqlDbType.UniqueIdentifier).Value = idCuenta;
+        command.Parameters.Add("@clave", SqlDbType.VarChar, IncidenteEndpoints.MaxClaveIdempotencia).Value = clave;
+        command.Parameters.Add("@desde", SqlDbType.DateTime2).Value = desde.UtcDateTime;
+    }
+
+    private static RegistroIdempotencia LeerRegistro(SqlDataReader r) =>
+        new(r.GetGuid(0), r.GetString(1), r.GetString(2).Trim(), r.GetGuid(3), SqlRuteo.Utc(r.GetDateTime(4)));
 
     /// <summary>The columns a transition may change (everything but identity, location, reporter, report date and photo).</summary>
     private static void ParametrosMutables(SqlCommand command, Incidente i)
@@ -244,7 +328,11 @@ public sealed class SqlIncidenteRepository(IConfiguration configuration) : IInci
     {
         await using var connection = await AbrirAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE dbo.Incidentes SET IdCuentaReportante = NULL, CuentaDesvinculadaEn = @ahora WHERE IdCuentaReportante = @cuenta;";
+        command.CommandText = """
+            UPDATE dbo.Incidentes SET IdCuentaReportante = NULL, CuentaDesvinculadaEn = @ahora WHERE IdCuentaReportante = @cuenta;
+            IF OBJECT_ID(N'dbo.IncidentesIdempotencia', N'U') IS NOT NULL
+                DELETE FROM dbo.IncidentesIdempotencia WHERE IdCuenta = @cuenta;
+            """;
         command.Parameters.Add("@cuenta", SqlDbType.UniqueIdentifier).Value = idCuenta;
         command.Parameters.Add("@ahora", SqlDbType.DateTime2).Value = ahora.UtcDateTime;
         await command.ExecuteNonQueryAsync(cancellationToken);

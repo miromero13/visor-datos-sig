@@ -98,6 +98,7 @@ public sealed class NotificacionService(
     INotificacionRepository notificaciones,
     IPushSender sender,
     IH3Vecindad vecindad,
+    IH3Indexer h3,
     NotificacionOptions options,
     TimeProvider time,
     ILogger<NotificacionService> logger)
@@ -160,14 +161,13 @@ public sealed class NotificacionService(
         return avisadas;
     }
 
+    /// <summary>The k-ring of the incident's res-9 cell; an incident stored without its cell gets it from its point.</summary>
     private IReadOnlyCollection<long>? Zona(Incidente incidente)
     {
-        var k = options.AnillosH3;
-        IReadOnlySet<ulong> celdas;
-        if (vecindad is IH3VecindadPorPunto porPunto) celdas = porPunto.Disk(incidente.Lat, incidente.Lon, k);
-        else if (incidente.CeldaH3 is { } celda) celdas = vecindad.Disk(unchecked((ulong)celda), k);
-        else return null;
-        return celdas.Count == 0 ? null : celdas.Select(c => unchecked((long)c)).ToList();
+        var celda = incidente.CeldaH3 is { } guardada ? unchecked((ulong)guardada) : h3.Cell(incidente.Lat, incidente.Lon, IncidenteOptions.CeldaH3Resolucion);
+        if (celda is not { } c) return null;
+        var celdas = vecindad.Disk(c, options.AnillosH3);
+        return celdas.Count == 0 ? null : celdas.Select(x => unchecked((long)x)).ToList();
     }
 
     private async Task<int> EnviarAsync(string tipo, Guid idIncidente, IReadOnlyDictionary<Guid, IReadOnlyList<DispositivoPush>> porCuenta, MensajePush mensaje, CancellationToken cancellationToken)

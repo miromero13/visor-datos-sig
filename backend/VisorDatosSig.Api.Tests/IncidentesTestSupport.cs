@@ -173,9 +173,37 @@ internal sealed class InMemoryIncidentes : IIncidenteRepository
     public Task DesvincularCuentaAsync(Guid idCuenta, DateTimeOffset ahora, CancellationToken cancellationToken)
     {
         lock (sync)
+        {
             foreach (var incidente in Filas.Values.Where(i => i.IdCuentaReportante == idCuenta).ToList())
                 Filas[incidente.IdIncidente] = incidente with { IdCuentaReportante = null, CuentaDesvinculadaEn = ahora };
+            Claves.RemoveAll(c => c.IdCuenta == idCuenta);
+        }
         return Task.CompletedTask;
+    }
+
+    /// <summary>dbo.IncidentesIdempotencia: unique per (IdCuenta, Clave), exact (binary) comparison.</summary>
+    public List<RegistroIdempotencia> Claves { get; } = new();
+
+    public Task<RegistroIdempotencia?> BuscarIdempotenciaAsync(Guid idCuenta, string clave, DateTimeOffset desde, CancellationToken cancellationToken)
+    {
+        lock (sync) return Task.FromResult(Claves.FirstOrDefault(c => c.IdCuenta == idCuenta && c.Clave == clave && c.FechaRegistro >= desde));
+    }
+
+    public Task<RegistroIdempotencia?> InsertarConIdempotenciaAsync(Incidente incidente, RegistroIdempotencia registro, DateTimeOffset desde, CancellationToken cancellationToken)
+    {
+        lock (sync)
+        {
+            Claves.RemoveAll(c => c.IdCuenta == registro.IdCuenta && c.Clave == registro.Clave && c.FechaRegistro < desde);
+            if (Claves.FirstOrDefault(c => c.IdCuenta == registro.IdCuenta && c.Clave == registro.Clave) is { } previo) return Task.FromResult<RegistroIdempotencia?>(previo);
+            InsertarAsync(incidente, cancellationToken);
+            Claves.Add(registro);
+            return Task.FromResult<RegistroIdempotencia?>(null);
+        }
+    }
+
+    public Task<int> BorrarIdempotenciaVencidaAsync(DateTimeOffset desde, CancellationToken cancellationToken)
+    {
+        lock (sync) return Task.FromResult(Claves.RemoveAll(c => c.FechaRegistro < desde));
     }
 }
 

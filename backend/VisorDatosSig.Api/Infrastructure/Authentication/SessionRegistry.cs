@@ -47,9 +47,10 @@ public sealed class SessionRegistry(IConfiguration configuration)
 
     public DateTimeOffset Expiry(string id) => sessions.TryGetValue(id, out var session) ? session.ExpiresAt : DateTimeOffset.UtcNow;
 
+    /// <summary>Revokes the session; true only when it was active (an already revoked or unknown session gives false).</summary>
     public bool Revoke(string? id)
     {
-        if (string.IsNullOrEmpty(id) || !sessions.TryGetValue(id, out var session)) return false;
+        if (string.IsNullOrEmpty(id) || !sessions.TryGetValue(id, out var session) || session.Revoked) return false;
         return sessions.TryUpdate(id, session with { Revoked = true }, session);
     }
 

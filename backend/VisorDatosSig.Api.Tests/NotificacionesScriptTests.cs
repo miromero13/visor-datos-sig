@@ -10,10 +10,11 @@ public sealed class NotificacionesScriptTests
     private static string Script => File.ReadAllText(Path.Combine(ScriptsDirectory, "15_Notificaciones.sql"));
 
     [Fact]
-    public void The_notifications_script_runs_last_after_the_incidents_script()
+    public void The_notifications_script_runs_after_the_incidents_script_and_before_idempotency()
     {
-        Assert.Equal("15_Notificaciones.sql", DatabaseScriptRunner.Scripts[^1]);
-        Assert.Equal("14_Incidentes.sql", DatabaseScriptRunner.Scripts[^2]);
+        Assert.Equal("16_Idempotencia_Incidentes.sql", DatabaseScriptRunner.Scripts[^1]);
+        Assert.Equal("15_Notificaciones.sql", DatabaseScriptRunner.Scripts[^2]);
+        Assert.Equal("14_Incidentes.sql", DatabaseScriptRunner.Scripts[^3]);
         Assert.True(File.Exists(Path.Combine(ScriptsDirectory, "15_Notificaciones.sql")));
     }
 
