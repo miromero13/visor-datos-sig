@@ -121,7 +121,9 @@ def test_cli_defaults_and_upload_instructions_never_delete():
     a = build_parser(today=date(2026, 12, 9)).parse_args(["all"])
     assert (a.s2_start, a.s2_end) == (date(2026, 6, 1), date(2026, 9, 30))
     # max_zoom None = se deriva de --resolution (20 m -> z12, ver test_run_limits).
-    assert (a.min_zoom, a.max_zoom, a.resolution, a.event) == (10, None, 20.0, "auto")
+    assert (a.min_zoom, a.max_zoom, a.resolution) == (10, None, 20.0)
+    # Sin evento por defecto (T36): ni modo automático ni fechas; la corrida técnica es opt-in.
+    assert (a.tecnica, a.evento_fecha, a.evento_fuente, a.pre_date, a.post_date) == (False, None, None, None, None)
     text = upload_instructions(Path("/o"), ["alerta-s1-agua-nueva"])
     assert "upload-data.sh" in text and "/o/alerta-s1-agua-nueva.pmtiles" in text
     commands = [line for line in text.splitlines() if line.startswith("  ")]

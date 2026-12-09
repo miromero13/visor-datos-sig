@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeout
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -369,7 +369,8 @@ class S1Options:
     source: Source
     start: date
     end: date
-    event: str = "auto"  # auto | dates | demo
+    # Sin modo por defecto (T36): `tecnica=False` exige evento documentado (fecha, fuente y par).
+    tecnica: bool = False
     pre_date: date | None = None
     post_date: date | None = None
     min_post_rain_mm: float = 10.0
@@ -378,6 +379,18 @@ class S1Options:
     min_drop_db: float = 3.0
     max_plausible_db: float = -15.0
     fallback_db: float = -18.0
+    evento_fecha: date | None = None
+    evento_fuente: str | None = None
+
+
+S1_LAYER = "alerta-s1-agua-nueva"
+
+
+def s1_destino(opts: CommonOptions, mode: str) -> tuple[CommonOptions, str]:
+    """Carpeta y nombre de la capa: la corrida técnica va aparte, con otro nombre, para no publicarla nunca."""
+    if mode == "tecnica":
+        return replace(opts, out_dir=opts.out_dir / events.TECNICA_DIR), S1_LAYER + events.TECNICA_SUFFIX
+    return opts, S1_LAYER
 
 
 def _bbox_inside(inner, outer) -> bool:
@@ -385,9 +398,14 @@ def _bbox_inside(inner, outer) -> bool:
 
 
 def run_s1(opts: CommonOptions, s1: S1Options, log=print) -> dict:
+    mode = events.check_s1_request(s1.tecnica, s1.evento_fecha, s1.evento_fuente, s1.pre_date, s1.post_date)
     if s1.source.id == "cdse":
         raise RuntimeError(s1.source.notes)
+    opts, layer = s1_destino(opts, mode)
     t0 = time.monotonic()
+    # La búsqueda cubre siempre el par pedido, aunque --s1-start/--s1-end no lo incluyan.
+    search_start = min(s1.start, s1.pre_date) if s1.pre_date else s1.start
+    search_end = max(s1.end, s1.post_date) if s1.post_date else s1.end
     grid = analysis_grid(opts.bbox, res=opts.resolution_m)
     env = gdal_env(s1.source)
     client = open_client(s1.source)
@@ -395,7 +413,7 @@ def run_s1(opts: CommonOptions, s1: S1Options, log=print) -> dict:
         client.search(
             collections=[s1.source.collection],
             bbox=list(opts.bbox),
-            datetime=f"{s1.start.isoformat()}/{s1.end.isoformat()}",
+            datetime=f"{search_start.isoformat()}/{search_end.isoformat()}",
         ).items()
     )
     items = [it for it in items if it.bbox and _bbox_inside(opts.bbox, it.bbox)]
@@ -413,24 +431,26 @@ def run_s1(opts: CommonOptions, s1: S1Options, log=print) -> dict:
     rain_info = None
     selection_note = {}
     pair = None
-    label = events.run_status(s1.event)
+    label = events.run_status(mode)
     candidate = None
-    if s1.event == "dates":
-        if not (s1.pre_date and s1.post_date):
-            raise RuntimeError("--event dates requiere --pre-date y --post-date")
+    if s1.pre_date and s1.post_date:
         pre = [s for s in scenes if s.acquired.date() == s1.pre_date]
         post = [s for s in scenes if s.acquired.date() == s1.post_date]
         cands = [(a, b) for a in pre for b in post if a.geometry_key == b.geometry_key]
         if not cands:
             raise RuntimeError("No hay escenas anterior y posterior con la misma órbita en esas fechas.")
         pair = cands[0]
-    elif s1.event == "auto":
-        from .rain import fetch_hourly
+        if mode == "documentado":
+            selection_note = {"regla": "par anterior/posterior indicado para el evento documentado"}
+        else:
+            selection_note = {"regla": "par indicado para la corrida técnica"}
+    else:  # solo corrida técnica: la lluvia de reanálisis sugiere un par, nunca un evento publicable
+        from . import rain
 
         lat = (opts.bbox[1] + opts.bbox[3]) / 2.0
         lon = (opts.bbox[0] + opts.bbox[2]) / 2.0
         end = min(s1.end, date.today() - timedelta(days=1))
-        hourly, rain_info = fetch_hourly(lat, lon, s1.start - timedelta(days=2), end)
+        hourly, rain_info = rain.fetch_hourly(lat, lon, s1.start - timedelta(days=2), end)
         sel = events.select_rain_event(scenes, hourly, s1.min_post_rain_mm, s1.max_pre_rain_mm)
         if sel:
             pair = (sel.pre, sel.post)
@@ -492,16 +512,22 @@ def run_s1(opts: CommonOptions, s1: S1Options, log=print) -> dict:
         }
 
     meta = {
-        "capa": "alerta-s1-agua-nueva",
+        "capa": layer,
         "titulo": "Agua nueva tras lluvia (Sentinel-1 VV, cambio entre escena anterior y posterior)",
         "producto": "Agua tras una tormenta — contraste con reportes de Agua y drenaje (E10)",
         "sensor": "Sentinel-1 C-SAR, modo IW, GRD con corrección radiométrica del terreno (gamma0)",
         "estado": label,
+        "publicable": mode == "documentado",
+        "evento": (
+            {"fecha": s1.evento_fecha.isoformat(), "fuente": s1.evento_fuente.strip()}
+            if mode == "documentado"
+            else None
+        ),
         "area_bbox_wgs84": list(opts.bbox),
         "escena_anterior": scene_meta(pre_s, pre_lin),
         "escena_posterior": scene_meta(post_s, post_lin),
         "seleccion_evento": {
-            "modo": s1.event,
+            "modo": mode,
             "par_candidato_por_lluvia": candidate,
             **selection_note,
             "lluvia": rain_info,
@@ -557,7 +583,7 @@ def run_s1(opts: CommonOptions, s1: S1Options, log=print) -> dict:
         "atribucion": s1.source.attribution.format(years=_years([pre_s.acquired, post_s.acquired])),
     }
     data = np.stack([pre_db, post_db, post_db - pre_db])
-    result = _publish(opts, grid, "alerta-s1-agua-nueva", data, meta["bandas_cog_datos"], cls, rgba, meta)
+    result = _publish(opts, grid, layer, data, meta["bandas_cog_datos"], cls, rgba, meta)
     result["duracion_s"] = round(time.monotonic() - t0, 1)
-    outputs.write_metadata(opts.out_dir / "alerta-s1-agua-nueva.json", result)
+    outputs.write_metadata(opts.out_dir / f"{layer}.json", result)
     return result

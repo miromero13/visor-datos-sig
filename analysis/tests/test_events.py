@@ -57,9 +57,3 @@ def test_select_event_ignores_scenes_without_complete_rain_data():
     sel = events.select_rain_event(scenes, hourly, min_post_mm=10.0, max_pre_mm=1.0)
     # "b" pierde una hora: no cuenta como seca, el par pasa a ser a -> c.
     assert (sel.pre.scene_id, sel.post.scene_id) == ("a", "c")
-
-
-def test_run_status_is_demo_unless_team_gives_dates():
-    assert events.run_status("auto") == events.LABEL_DEMO == "demostración técnica de la cadena, no evento validado"
-    assert events.run_status("demo") == events.LABEL_DEMO
-    assert events.run_status("dates") == events.LABEL_USER_DATES

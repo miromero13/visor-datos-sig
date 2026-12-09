@@ -38,7 +38,9 @@ caché de `alerta-build`.
 ```bash
 .venv/bin/python -m alerta_analysis sources                      # fuentes, licencias, atribución
 .venv/bin/python -m alerta_analysis s2 --s2-source planetary-computer
-.venv/bin/python -m alerta_analysis s1                           # --event auto|dates|demo
+.venv/bin/python -m alerta_analysis s1 --evento-fecha AAAA-MM-DD --evento-fuente "<fuente con fecha>" \
+  --pre-date AAAA-MM-DD --post-date AAAA-MM-DD                   # solo con un evento real documentado
+.venv/bin/python -m alerta_analysis s1 --tecnica                 # prueba de la cadena, NO publicable
 .venv/bin/python -m alerta_analysis all --help
 .venv/bin/python -m alerta_analysis poblacion                    # PT-30: WorldPop -> H3 res. 9 (--worldpop-year)
 .venv/bin/python -m alerta_analysis susceptibilidad              # PT-33: índice AHP por tramo
@@ -118,18 +120,27 @@ export ALERTA_ANALYSIS_OFFLINE=1
 **Sentinel-1 (agua nueva)**
 
 1. Escenas RTC (gamma0, ya con corrección radiométrica del terreno) que cubren toda el área.
-2. Par: misma órbita relativa y sentido. `--event auto` busca en la lluvia horaria de Open-Meteo la escena
-   posterior con más lluvia en 24 h (≥ 10 mm) y la anterior más cercana con ≤ 1 mm; `--event dates` usa las
-   fechas que da el equipo según el protocolo §9.1; `--event demo`, el par más reciente.
+2. Par: misma órbita relativa y sentido. **No hay par por defecto** (T36): la capa publicable exige un evento
+   real documentado con `--evento-fecha`, `--evento-fuente` (registro del protocolo §9.1, reporte o nota, con su
+   fecha) y el par que lo rodea, `--pre-date` y `--post-date` (anterior < posterior, evento entre las dos). La
+   búsqueda STAC se amplía para cubrir ese par. Sin evento, `s1` y `all` terminan con código 2 y un mensaje antes
+   de descargar nada; si falta una de las cuatro opciones, el mensaje dice cuáles.
 3. Media móvil 5×5 en potencia lineal (moteado), luego dB.
 4. Umbral de agua: Otsu sobre los píxeles de ambas escenas entre −35 y 10 dB. Si Otsu da un valor no
    plausible para agua (> −15 dB), se usa el umbral fijo −18 dB y el JSON lo informa (`umbral_agua`).
 5. Agua nueva = agua en la posterior, no en la anterior, y caída ≥ 3 dB.
 
-**Estado de la capa Sentinel-1.** Solo `--event dates` (par justificado por el equipo con el registro del
-§9.1) se publica como evento. En `auto` y `demo` el estado es siempre
-«demostración técnica de la cadena, no evento validado»; si la lluvia de reanálisis señaló un par, queda
-descrito en `seleccion_evento.par_candidato_por_lluvia` con los milímetros medidos, sin presentarlo como evento.
+**Estado de la capa Sentinel-1.** Con evento documentado, `alerta-s1-agua-nueva.json` lleva
+`"publicable": true`, `evento` (`fecha` y `fuente` tal como se indicaron) y el estado «evento documentado por el
+equipo (fecha y fuente en `evento`); no validado en campo».
+
+**Corrida técnica (`--tecnica`, solo desarrollo).** Prueba la cadena sin evento: el par sale de `--pre-date` y
+`--post-date` si se dan, si no de la lluvia de Open-Meteo (escena posterior con ≥ 10 mm en 24 h y la anterior
+más cercana con ≤ 1 mm, `--min-post-rain`/`--max-pre-rain`) y, si no hay, del par más reciente. Escribe **aparte**,
+en `<out>/no-publicable/alerta-s1-agua-nueva-tecnica.*`, con `"publicable": false`, `evento: null` y el estado
+«corrida técnica de la cadena, NO publicable: no corresponde a un evento documentado». Nunca aparece en las
+instrucciones de subida (con `all --tecnica` solo se lista Sentinel-2). No acepta `--evento-fecha` ni
+`--evento-fuente`. El rótulo «demostración técnica» y los modos `--event auto|dates|demo` ya no existen.
 
 **Salida web.** Reproyección a EPSG:3857 (bilineal para datos, vecino más cercano para clases y colores),
 COG DEFLATE con teselas de 512 y overviews internas, y PMTiles PNG RGBA con `rio pmtiles`.
@@ -381,8 +392,11 @@ Máquina de desarrollo macOS, Python 3.15.2, rasterio 1.5.2, GDAL 3.12.2, numpy 
 Resultado: 35,8 % de los píxeles válidos marcados como construidos; mediana de 5 observaciones válidas.
 Archivos: `-datos.tif` 8,3 MB, `-clases.tif` 109 KB, `.pmtiles` 1,32 MB (z10–12, 14 teselas).
 
-**`alerta-s1-agua-nueva`** — `s1` (`--event auto`), 9,5 s (la primera corrida, en frío y en paralelo con
-la de Sentinel-2, tardó 215,7 s). Estado: **demostración técnica de la cadena, no evento validado**.
+**`alerta-s1-agua-nueva` (corrida técnica, NO publicable)** — `s1` con el antiguo modo por defecto
+`--event auto` (retirado en T36), 9,5 s (la primera corrida, en frío y en paralelo con la de Sentinel-2, tardó
+215,7 s). Estado: «demostración técnica de la cadena, no evento validado». El par lo eligió la lluvia de
+reanálisis, no un evento documentado: **sus archivos `out/alerta-s1-agua-nueva*` y `out/tmp/alerta-s1-agua-nueva-rgba.tif`
+no se publican** aunque tengan el nombre de la capa publicable; quedan solo como registro del método.
 
 | Rol | Escena | Fecha (UTC) | Órbita |
 |---|---|---|---|
@@ -405,14 +419,18 @@ Computer pasó a ser la fuente S2 por defecto; Earth Search queda como alternati
 ## Publicación (D12)
 
 La sube el equipo desde la máquina que tiene la copia completa del mapa base; esta herramienta no sube nada.
-**Nunca** usar `--delete`.
+**Nunca** usar `--delete`. Nunca se sube nada de `out/no-publicable/`.
 
 ```bash
-install -m 0644 analysis/out/alerta-s2-construido.pmtiles analysis/out/alerta-s2-construido.json \
-  analysis/out/alerta-s1-agua-nueva.pmtiles analysis/out/alerta-s1-agua-nueva.json map-server/data/tiles/
+install -m 0644 analysis/out/alerta-s2-construido.pmtiles analysis/out/alerta-s2-construido.json map-server/data/tiles/
 map-server/scripts/upload-data.sh --dry-run usuario@servidor:/data/map-server/tiles/
 map-server/scripts/upload-data.sh usuario@servidor:/data/map-server/tiles/
 ```
+
+`alerta-s1-agua-nueva` se agrega a esa lista **solo** después de una corrida con evento documentado (ver
+«Sentinel-1») y si su JSON dice `"publicable": true` con `evento.fecha` y `evento.fuente`; la CLI imprime al
+final la línea `install` con las capas publicables de esa corrida. La corrida registrada de arriba no cumple
+eso. Todavía no hay un evento documentado: **a verificar**.
 
 `usuario@servidor` es **a verificar**. Las capas quedan en `https://maps.devhooh.com/tiles/<capa>.pmtiles`
 (fuente raster `pmtiles://` en MapLibre, `tileSize: 512`, `maxzoom: 12`) con la atribución de arriba.

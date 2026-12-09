@@ -112,17 +112,29 @@ def build_parser(today: date | None = None) -> argparse.ArgumentParser:
         sp.add_argument("--s1-source", choices=sorted(S1_SOURCES), default="planetary-computer")
         sp.add_argument("--s1-start", type=_date, default=today - timedelta(days=120))
         sp.add_argument("--s1-end", type=_date, default=today)
-        sp.add_argument(
-            "--event",
-            choices=("auto", "dates", "demo"),
-            default="auto",
-            help="auto: par elegido por lluvia de Open-Meteo (si no hay, el par más reciente, rotulado como "
-            "demostración); dates: --pre-date y --post-date; demo: par más reciente",
+        ev = sp.add_argument_group(
+            "evento (obligatorio para la capa publicable alerta-s1-agua-nueva; no hay par por defecto)"
         )
-        sp.add_argument("--pre-date", type=_date)
-        sp.add_argument("--post-date", type=_date)
-        sp.add_argument("--min-post-rain", type=float, default=10.0, help="mm en 24 h antes de la posterior")
-        sp.add_argument("--max-pre-rain", type=float, default=1.0, help="mm en 24 h antes de la anterior")
+        ev.add_argument("--evento-fecha", type=_date, help="fecha AAAA-MM-DD de la lluvia o anegamiento documentado")
+        ev.add_argument(
+            "--evento-fuente",
+            help="fuente que documenta el evento (registro del protocolo §9.1, reporte o nota, con su fecha)",
+        )
+        ev.add_argument("--pre-date", type=_date, help="fecha de la escena anterior al evento")
+        ev.add_argument("--post-date", type=_date, help="fecha de la escena posterior al evento")
+        sp.add_argument(
+            "--tecnica",
+            action="store_true",
+            help=f"corrida técnica para desarrollo, NO publicable: sin evento, en <out>/{events.TECNICA_DIR}/ como "
+            "alerta-s1-agua-nueva-tecnica; el par sale de --pre-date/--post-date, de la lluvia de Open-Meteo o "
+            "del par más reciente",
+        )
+        sp.add_argument(
+            "--min-post-rain", type=float, default=10.0, help="solo --tecnica: mm en 24 h antes de la posterior"
+        )
+        sp.add_argument(
+            "--max-pre-rain", type=float, default=1.0, help="solo --tecnica: mm en 24 h antes de la anterior"
+        )
         sp.add_argument("--speckle-window", type=int, default=5)
         sp.add_argument("--min-drop-db", type=float, default=3.0)
         sp.add_argument("--max-plausible-db", type=float, default=-15.0)
@@ -294,6 +306,13 @@ def main(argv=None) -> int:
         _log("Agregar usuario y contraseña (-U/-P) o autenticación integrada; la carga la ejecuta el equipo.")
         return 0
 
+    if args.command in ("s1", "all"):
+        try:  # antes de cualquier descarga: sin evento documentado ni --tecnica no corre nada
+            events.check_s1_request(args.tecnica, args.evento_fecha, args.evento_fuente, args.pre_date, args.post_date)
+        except events.EventoError as e:
+            _log(str(e))
+            return 2
+
     from .pipeline import CommonOptions, S1Options, S2Options, run_s1, run_s2
 
     t0 = time.monotonic()
@@ -327,21 +346,26 @@ def main(argv=None) -> int:
             S1_SOURCES[args.s1_source],
             args.s1_start,
             args.s1_end,
-            args.event,
-            args.pre_date,
-            args.post_date,
-            args.min_post_rain,
-            args.max_pre_rain,
-            args.speckle_window,
-            args.min_drop_db,
-            args.max_plausible_db,
-            args.fallback_db,
+            tecnica=args.tecnica,
+            pre_date=args.pre_date,
+            post_date=args.post_date,
+            min_post_rain_mm=args.min_post_rain,
+            max_pre_rain_mm=args.max_pre_rain,
+            speckle_window=args.speckle_window,
+            min_drop_db=args.min_drop_db,
+            max_plausible_db=args.max_plausible_db,
+            fallback_db=args.fallback_db,
+            evento_fecha=args.evento_fecha,
+            evento_fuente=args.evento_fuente,
         )
         done.append(run_s1(opts, s1, log=lambda m: print(m, file=sys.stderr)))
     print(json.dumps([_summary(m) for m in done], ensure_ascii=False, indent=2))
     print(f"Tiempo total: {time.monotonic() - t0:.1f} s", file=sys.stderr)
-    if opts.pmtiles:
-        print(upload_instructions(opts.out_dir, [m["capa"] for m in done]), file=sys.stderr)
+    if any(m["capa"] not in LAYERS for m in done):
+        print(events.MSG_TECNICA.format(dir=opts.out_dir / events.TECNICA_DIR), file=sys.stderr)
+    publicables = [m["capa"] for m in done if m["capa"] in LAYERS]  # nunca la corrida técnica
+    if opts.pmtiles and publicables:
+        print(upload_instructions(opts.out_dir, publicables), file=sys.stderr)
     from . import pipeline
 
     if pipeline.ABANDONED["count"]:
