@@ -3,6 +3,8 @@ package com.visordatossig.alerta.ui
 import android.app.Activity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.visordatossig.alerta.auth.AccountDeletion
+import com.visordatossig.alerta.auth.AccountDeletionMessages
 import com.visordatossig.alerta.auth.AuthMessages
 import com.visordatossig.alerta.auth.AuthRepository
 import com.visordatossig.alerta.auth.AuthResult
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -32,6 +35,9 @@ sealed interface AppState {
     /** Hay sesión guardada pero no se pudo leer la cuenta (sin red, API caída) y no hay copia local. */
     data class Unavailable(val message: String) : AppState
 }
+
+/** «Eliminar mi cuenta»: en curso y el error de la API (la cuenta sigue activa). */
+data class AccountDeletionUi(val deleting: Boolean = false, val error: String? = null)
 
 @HiltViewModel
 class SessionViewModel @Inject constructor(
@@ -47,6 +53,8 @@ class SessionViewModel @Inject constructor(
 
     private val _state = MutableStateFlow<AppState>(if (repository.hasSession) AppState.Loading else AppState.SignedOut())
     val state: StateFlow<AppState> = _state.asStateFlow()
+    private val _deletion = MutableStateFlow(AccountDeletionUi())
+    val deletion: StateFlow<AccountDeletionUi> = _deletion.asStateFlow()
 
     init {
         if (repository.hasSession) loadAccount()
@@ -80,6 +88,23 @@ class SessionViewModel @Inject constructor(
         _state.value = AppState.SignedOut()
         viewModelScope.launch { repository.signOut() }
     }
+
+    /** `DELETE /api/cuentas/yo`; con el 204 se sale con «Tu cuenta fue eliminada.». */
+    fun deleteAccount() {
+        if (_deletion.value.deleting) return
+        _deletion.value = AccountDeletionUi(deleting = true)
+        viewModelScope.launch {
+            when (val result = repository.deleteAccount()) {
+                AccountDeletion.Deleted -> {
+                    _deletion.value = AccountDeletionUi()
+                    _state.value = AppState.SignedOut(AccountDeletionMessages.DELETED)
+                }
+                is AccountDeletion.Failed -> _deletion.value = AccountDeletionUi(error = result.message)
+            }
+        }
+    }
+
+    fun dismissDeletionError() = _deletion.update { it.copy(error = null) }
 
     private fun stateOf(result: AuthResult): AppState = when (result) {
         is AuthResult.Success -> signedIn(AppState.SignedIn(result.cuenta, modesFor(result.cuenta.roles)))

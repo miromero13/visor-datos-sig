@@ -53,6 +53,8 @@ data class MapUi(
     val focusOn: LatLon? = null,
     /** Aviso de un solo uso sobre el mapa (por ejemplo, el incidente del aviso ya no está publicado). */
     val notice: String? = null,
+    /** Reporte propio que se abre en «Mis reportes» (aviso «Cambio de estado de tu reporte» tocado, T29). */
+    val openReport: String? = null,
 )
 
 object CiudadanoCopy {
@@ -99,7 +101,16 @@ class CiudadanoViewModel @Inject constructor(
                 showIncident(target.idIncidente)
             }
         }
+        viewModelScope.launch {
+            router.target.filterIsInstance<NotificationTarget.CambioEstadoReporte>().collect { target ->
+                router.consume(target)
+                _map.update { it.copy(openReport = target.idIncidente) }
+            }
+        }
     }
+
+    /** La pantalla ya abrió «Mis reportes» con el reporte del aviso. */
+    fun reportOpened() = _map.update { it.copy(openReport = null) }
 
     private suspend fun showIncident(id: String) {
         _map.update { it.copy(notice = null) }

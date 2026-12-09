@@ -7,6 +7,8 @@ import com.visordatossig.alerta.network.IncidentesApi
 import com.visordatossig.alerta.network.LugaresApi
 import com.visordatossig.alerta.network.apiRetrofit
 import com.visordatossig.alerta.places.PlacesRepository
+import com.visordatossig.alerta.roles.Mode
+import com.visordatossig.alerta.ui.shell.mode
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -22,6 +24,23 @@ class NotificationTargetTest {
     fun parsesBothMessageTypes() {
         assertEquals(NotificationTarget.IncidenteCerca(ID), NotificationTarget.from("IncidenteCerca", ID))
         assertEquals(NotificationTarget.ReportePendiente(ID), NotificationTarget.from("ReportePendiente", ID))
+    }
+
+    @Test
+    fun aReportStateChangeOpensTheReporterOwnReportsInCitizenMode() {
+        // backend/docs/notificaciones.md: tipo = CambioEstadoReporte, idIncidente y estado (T29).
+        val target = NotificationTarget.from("CambioEstadoReporte", ID)
+
+        assertEquals(NotificationTarget.CambioEstadoReporte(ID), target)
+        assertEquals(Mode.Ciudadano, target!!.mode())
+        assertNull(NotificationTarget.from("CambioEstadoReporte", "no-es-un-id"))
+        assertNull(NotificationTarget.from("CambioEstadoReporte", null))
+    }
+
+    @Test
+    fun theExistingTypesKeepTheirModes() {
+        assertEquals(Mode.Ciudadano, NotificationTarget.IncidenteCerca(ID).mode())
+        assertEquals(Mode.Validador, NotificationTarget.ReportePendiente(ID).mode())
     }
 
     @Test

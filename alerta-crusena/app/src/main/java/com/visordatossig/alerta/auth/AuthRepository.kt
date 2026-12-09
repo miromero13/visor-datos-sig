@@ -23,6 +23,23 @@ sealed interface AuthResult {
     data class Failure(val kind: FailureKind, val message: String) : AuthResult
 }
 
+/** Resultado de «Eliminar mi cuenta» (`DELETE /api/cuentas/yo`). */
+sealed interface AccountDeletion {
+    data object Deleted : AccountDeletion
+    /** La cuenta sigue activa y la sesión también: [message] es el de la API (409, 503) o el de la red. */
+    data class Failed(val message: String) : AccountDeletion
+}
+
+object AccountDeletionMessages {
+    const val MENU = "Eliminar mi cuenta"
+    const val CONFIRM =
+        "Se borran tus lugares guardados y tus dispositivos, y se quitan tus roles. Tus reportes se conservan sin tu nombre " +
+            "ni tu cuenta. No se puede deshacer."
+    const val CONFIRM_BUTTON = "Sí, eliminar mi cuenta"
+    const val DELETED = "Tu cuenta fue eliminada."
+    const val FAILED = "No pudimos eliminar tu cuenta. Volvé a intentar en unos minutos."
+}
+
 object AuthMessages {
     const val NETWORK = "No pudimos conectar con Alerta Cruceña. Revisá tu conexión y volvé a intentar."
     const val SERVER = "Alerta Cruceña no responde ahora. Volvé a intentar en unos minutos."
@@ -96,6 +113,25 @@ class AuthRepository(
         } catch (_: IOException) {
             // Sin red: el token de acceso vence solo y el de renovación ya no está en el teléfono.
         }
+    }
+
+    /**
+     * Elimina la cuenta en la API (Play exige poder hacerlo desde la app; también desde `https://alerta.devhooh.com/panel`).
+     * La API borra lugares, dispositivos y suscripciones, deja los reportes anónimos y revoca todas las sesiones; recién
+     * con el 204 el teléfono borra la sesión y olvida su dispositivo push (sin otra llamada: ya no existe). Si falla, no
+     * se toca nada local.
+     */
+    suspend fun deleteAccount(): AccountDeletion {
+        val response = try {
+            cuentasApi.eliminar()
+        } catch (_: IOException) {
+            return AccountDeletion.Failed(AuthMessages.NETWORK)
+        }
+        if (!response.isSuccessful) return AccountDeletion.Failed(problemDetail(response) ?: AccountDeletionMessages.FAILED)
+        response.body()?.close()
+        store.clear()
+        push.unregisterForLogout()
+        return AccountDeletion.Deleted
     }
 
     private fun offlineOr(kind: FailureKind, message: String, session: ApiSession? = store.current()): AuthResult {

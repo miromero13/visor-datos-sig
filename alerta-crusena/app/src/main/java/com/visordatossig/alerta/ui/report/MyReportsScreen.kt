@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,7 +25,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -56,9 +59,23 @@ data class MyReportsUi(
     val items: List<ReportePropio> = emptyList(),
     val error: String? = null,
     val retrying: Boolean = false,
-)
+    /** Reporte del aviso «Cambio de estado de tu reporte» tocado (T29): se resalta y la lista se mueve hasta él. */
+    val highlightId: String? = null,
+    /** Aviso de un solo uso (el reporte del aviso no está en la lista). */
+    val notice: String? = null,
+) {
+    /** Posición del reporte resaltado entre [items], o null si no está (o no hay ninguno). */
+    val highlightIndex: Int? get() = highlightId?.let { id -> items.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+}
 
-/** «Mis reportes» (PT-23): la cola del teléfono más `GET /api/incidentes/mios` con sus estados. */
+object MyReportsMessages {
+    const val NOT_FOUND = "No encontramos ese reporte en tu lista. Deslizá hacia abajo para actualizar."
+}
+
+/**
+ * «Mis reportes» (PT-23): la cola del teléfono más `GET /api/incidentes/mios` con sus estados. Un aviso de cambio de
+ * estado tocado (T29) vuelve a leer la lista y resalta su reporte ([focus]).
+ */
 @HiltViewModel
 class MyReportsViewModel @Inject constructor(private val reports: ReportRepository) : ViewModel() {
     private val _ui = MutableStateFlow(MyReportsUi())
@@ -69,11 +86,22 @@ class MyReportsViewModel @Inject constructor(private val reports: ReportReposito
         refresh()
     }
 
+    /** Abre la lista en el reporte [id] (el estado cambió en el servidor: se vuelve a leer). */
+    fun focus(id: String) {
+        _ui.update { it.copy(highlightId = id, notice = null) }
+        refresh()
+    }
+
+    fun dismissNotice() = _ui.update { it.copy(notice = null) }
+
     fun refresh() {
         _ui.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             when (val r = reports.mine()) {
-                is ApiResult.Ok -> _ui.update { it.copy(loading = false, items = r.data) }
+                is ApiResult.Ok -> _ui.update { current ->
+                    val missing = current.highlightId != null && r.data.none { it.id == current.highlightId }
+                    current.copy(loading = false, items = r.data, notice = if (missing) MyReportsMessages.NOT_FOUND else null)
+                }
                 is ApiResult.Problem -> _ui.update { it.copy(loading = false, error = r.message) }
                 is ApiResult.Network -> _ui.update { it.copy(loading = false, error = r.message) }
             }
@@ -96,10 +124,29 @@ class MyReportsViewModel @Inject constructor(private val reports: ReportReposito
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MyReportsScreen(onBack: () -> Unit, viewModel: MyReportsViewModel = hiltViewModel()) {
+fun MyReportsScreen(
+    onBack: () -> Unit,
+    focusId: String? = null,
+    onFocusHandled: () -> Unit = {},
+    viewModel: MyReportsViewModel = hiltViewModel(),
+) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val unsent by viewModel.unsent.collectAsStateWithLifecycle()
+    val focusHandled by rememberUpdatedState(onFocusHandled)
     BackHandler(onBack = onBack)
+    LaunchedEffect(focusId) {
+        if (focusId != null) {
+            viewModel.focus(focusId)
+            focusHandled()
+        }
+    }
+    val listState = rememberLazyListState()
+    // Encabezado (1) + reportes sin enviar + aviso + error van antes de la lista del servidor.
+    val before = 1 + unsent.size + (if (ui.notice != null) 1 else 0) + (if (ui.error != null) 1 else 0)
+    LaunchedEffect(ui.highlightIndex, ui.loading) {
+        val index = ui.highlightIndex ?: return@LaunchedEffect
+        if (!ui.loading) listState.animateScrollToItem(before + index)
+    }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("Mis reportes") },
@@ -111,16 +158,26 @@ fun MyReportsScreen(onBack: () -> Unit, viewModel: MyReportsViewModel = hiltView
             ),
         )
         PullToRefreshBox(isRefreshing = ui.loading, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { Spacer8() }
                 items(unsent, key = { "local-" + it.idempotencyKey }) { report ->
                     UnsentCard(report, retrying = ui.retrying, onRetry = viewModel::retryNow, onDiscard = { viewModel.discard(report) })
+                }
+                ui.notice?.let { message ->
+                    item {
+                        Surface(shape = RoundedCornerShape(10.dp), color = RutaSegura.Warn, modifier = Modifier.fillMaxWidth()) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text(message, color = RutaSegura.OnWarn, modifier = Modifier.weight(1f).padding(10.dp))
+                                TextButton(onClick = viewModel::dismissNotice) { Text("Entendido") }
+                            }
+                        }
+                    }
                 }
                 ui.error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
                 if (!ui.loading && ui.error == null && ui.items.isEmpty() && unsent.isEmpty()) {
                     item { Text("Todavía no enviaste reportes.", color = RutaSegura.Muted) }
                 }
-                items(ui.items, key = { it.id }) { ReportCard(it) }
+                items(ui.items, key = { it.id }) { ReportCard(it, highlighted = it.id == ui.highlightId) }
                 item { Spacer8() }
             }
         }
@@ -157,10 +214,15 @@ private fun UnsentCard(report: PendingReport, retrying: Boolean, onRetry: () -> 
 }
 
 @Composable
-private fun ReportCard(report: ReportePropio) {
+private fun ReportCard(report: ReportePropio, highlighted: Boolean = false) {
     val estado = estadoCiudadano(report.estado, report.derivadoA)
     val uri = LocalUriHandler.current
-    Surface(shape = RoundedCornerShape(12.dp), color = RutaSegura.Card, border = BorderStroke(1.dp, RutaSegura.Line), modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (highlighted) RutaSegura.InfoSoft else RutaSegura.Card,
+        border = if (highlighted) BorderStroke(3.dp, RutaSegura.Sign) else BorderStroke(1.dp, RutaSegura.Line),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(report.codigoSeguimiento, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

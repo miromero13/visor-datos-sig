@@ -48,6 +48,36 @@ val alertaHostNativeDir: File = (findProperty("alertaNativeDir") as String?)?.tr
     ?: rootProject.file("../engine/target/release")
 val alertaFixturesDir: File = rootProject.file("../engine/fixtures/equivalence")
 
+// Versión para Play (T32): versionCode entero creciente (cada AAB que se sube a Play necesita uno mayor) y versionName.
+val alertaVersionCode: Int = configValue("alerta.versionCode", "ALERTA_VERSION_CODE")?.let { raw ->
+    raw.toIntOrNull()?.takeIf { it in 1..2_100_000_000 }
+        ?: throw GradleException("alerta.versionCode (ALERTA_VERSION_CODE) tiene que ser un entero de 1 a 2100000000; vale «$raw».")
+} ?: 1
+val alertaVersionName: String = configValue("alerta.versionName", "ALERTA_VERSION_NAME") ?: "0.1.0"
+
+// Firma del release (T32, Etapa 11: claves fuera del repositorio). Las cuatro vienen de -P, ~/.gradle/gradle.properties,
+// local.properties o el entorno; nunca de un archivo versionado. Sin ninguna, bundleRelease/assembleRelease dejan el AAB y el
+// APK sin firmar (Play App Signing firma con la clave de subida que se configure en CI). Con algunas y no todas, falla.
+val releaseSigningNames = linkedMapOf(
+    "alerta.release.storeFile" to "ALERTA_RELEASE_STORE_FILE",
+    "alerta.release.storePassword" to "ALERTA_RELEASE_STORE_PASSWORD",
+    "alerta.release.keyAlias" to "ALERTA_RELEASE_KEY_ALIAS",
+    "alerta.release.keyPassword" to "ALERTA_RELEASE_KEY_PASSWORD",
+)
+val releaseSigningValues: Map<String, String?> = releaseSigningNames.mapValues { (name, env) -> configValue(name, env) }
+val releaseSigningConfigured: Boolean = releaseSigningValues.values.any { it != null }.also { anySet ->
+    if (!anySet) return@also
+    val missing = releaseSigningValues.filterValues { it == null }.keys.map { "$it (${releaseSigningNames[it]})" }
+    if (missing.isNotEmpty()) throw GradleException("Firma del release incompleta: falta ${missing.joinToString()}.")
+}
+val releaseStoreFile: File? = releaseSigningValues["alerta.release.storeFile"]?.let { path ->
+    file(path).also { if (!it.isFile) throw GradleException("alerta.release.storeFile (ALERTA_RELEASE_STORE_FILE) no apunta a un archivo.") }
+}
+
+// Pruebas en el dispositivo contra el código minificado con R8 (T32): -Palerta.testBuildType=minified y
+// :app:connectedMinifiedAndroidTest. Por defecto, debug.
+val alertaTestBuildType: String = configValue("alerta.testBuildType", "ALERTA_TEST_BUILD_TYPE") ?: "debug"
+
 android {
     namespace = "com.visordatossig.alerta"
     compileSdk = 35
@@ -56,8 +86,8 @@ android {
         applicationId = "com.visordatossig.alerta"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = alertaVersionCode
+        versionName = alertaVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -76,17 +106,44 @@ android {
         buildConfigField("boolean", "PUSH_FCM", pushFcmEnabled.toString())
     }
 
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseSigningValues["alerta.release.storePassword"]
+                keyAlias = releaseSigningValues["alerta.release.keyAlias"]
+                keyPassword = releaseSigningValues["alerta.release.keyPassword"]
+            }
+        }
+    }
+
+    testBuildType = alertaTestBuildType
+
     buildTypes {
         debug {
             buildConfigField("String", "API_BASE_URL", debugApiBaseUrl.asBuildConfigString())
         }
         release {
             buildConfigField("String", "API_BASE_URL", releaseApiBaseUrl.asBuildConfigString())
-            isMinifyEnabled = false
+            // R8 (modo completo de AGP 8) y recursos sin usar fuera: reglas propias en proguard-rules.pro; las de UniFFI/JNA
+            // vienen de alerta-core-android (consumer-rules.pro) y las de Retrofit, OkHttp, kotlinx.serialization, Room,
+            // Hilt, WorkManager, MapLibre y Tink, de cada biblioteca.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (releaseSigningConfigured) signingConfig = signingConfigs.getByName("release")
+        }
+        // Igual que release (R8, recursos, API de producción, solo HTTPS) pero firmado con la clave de debug, para instalarlo
+        // en un emulador y correr las pruebas del dispositivo sobre el código minificado (README, «Compilación minificada»).
+        // Nunca se publica. proguard-minified-tests.pro solo conserva lo que llaman las pruebas del dispositivo.
+        create("minified") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+            proguardFiles("proguard-minified-tests.pro")
         }
     }
 
@@ -99,6 +156,7 @@ android {
             // (src/debug y src/release no tienen manifiesto propio; si algún día lo tienen, sumar estas entradas ahí).
             getByName("debug").manifest.srcFile("src/pushFcm/AndroidManifest.xml")
             getByName("release").manifest.srcFile("src/pushFcm/AndroidManifest.xml")
+            getByName("minified").manifest.srcFile("src/pushFcm/AndroidManifest.xml")
         }
         getByName("androidTest") {
             // V38 en el dispositivo: los mismos casos que .NET, WASM y la JVM, sin copiarlos.
@@ -165,7 +223,7 @@ val checkAlertaCoreNativeLibs by tasks.registering {
     }
 }
 
-tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkAlertaCoreNativeLibs) }
+tasks.matching { it.name == "preReleaseBuild" || it.name == "preMinifiedBuild" }.configureEach { dependsOn(checkAlertaCoreNativeLibs) }
 tasks.matching { it.name == "preDebugBuild" }.configureEach {
     doFirst {
         val missing = missingAlertaCoreAbis()
@@ -266,6 +324,8 @@ dependencies {
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+    // ComponentActivity de las pruebas de Compose también en la compilación minificada de prueba (nunca en release).
+    "minifiedImplementation"(libs.androidx.compose.ui.test.manifest)
 }
 
 // La configuración de revisión pide las mismas variantes que el release (atributos de AGP: Android, runtime, release).

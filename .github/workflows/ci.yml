@@ -144,3 +144,33 @@ jobs:
         with:
           name: alerta-crusena-test-results
           path: alerta-crusena/app/build/test-results/testDebugUnitTest/
+      # AAB de release con R8. Sin los secretos ALERTA_RELEASE_KEYSTORE_BASE64 y ALERTA_RELEASE_*
+      # el AAB sale sin firmar (sirve para verificar que R8 compila, no para Play).
+      - name: Llavero de release desde secreto (si existe)
+        env:
+          ALERTA_RELEASE_KEYSTORE_BASE64: ${{ secrets.ALERTA_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ALERTA_RELEASE_KEYSTORE_BASE64" ]; then
+            echo "Sin llavero de release: el AAB sale sin firmar."
+            exit 0
+          fi
+          printf '%s' "$ALERTA_RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/alerta-release.jks"
+          echo "ALERTA_RELEASE_STORE_FILE=$RUNNER_TEMP/alerta-release.jks" >> "$GITHUB_ENV"
+      - name: AAB de release (R8)
+        working-directory: alerta-crusena
+        env:
+          ALERTA_VERSION_CODE: ${{ github.run_number }}
+          ALERTA_RELEASE_STORE_PASSWORD: ${{ secrets.ALERTA_RELEASE_STORE_PASSWORD }}
+          ALERTA_RELEASE_KEY_ALIAS: ${{ secrets.ALERTA_RELEASE_KEY_ALIAS }}
+          ALERTA_RELEASE_KEY_PASSWORD: ${{ secrets.ALERTA_RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "${ALERTA_RELEASE_STORE_FILE:-}" ]; then
+            unset ALERTA_RELEASE_STORE_PASSWORD ALERTA_RELEASE_KEY_ALIAS ALERTA_RELEASE_KEY_PASSWORD
+          fi
+          ./gradlew --no-daemon :app:bundleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alerta-crusena-release
+          path: |
+            alerta-crusena/app/build/outputs/bundle/release/*.aab
+            alerta-crusena/app/build/outputs/mapping/release/mapping.txt

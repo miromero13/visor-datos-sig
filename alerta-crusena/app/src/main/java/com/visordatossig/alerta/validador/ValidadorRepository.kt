@@ -28,7 +28,7 @@ object ValidadorMessages {
     const val MAX_HORAS = 8760.0
     const val HORAS_INVALIDAS = "La vigencia va de más de 0 a 8760 horas."
     const val ENTIDADES_SIN_PERMISO =
-        "Tu cuenta no puede ver la lista de entidades: hoy solo la ve una persona administradora. Derivalo desde el panel web o pedile ayuda."
+        "Tu cuenta ya no tiene permiso para derivar (puede que te hayan quitado el rol de validación). Pedile ayuda a una persona administradora."
     const val SIN_ENTIDADES = "Todavía no hay entidades responsables cargadas. Una persona administradora las carga desde el panel."
     const val SIN_FOTO = "El incidente no tiene foto."
 }
@@ -82,7 +82,7 @@ class ValidadorRepository(private val api: IncidentesApi) {
 
     suspend fun resolve(id: String): ApiResult<IncidenteEquipo> = action { api.resolver(id) }
 
-    /** Entidades activas para derivar. La API solo las muestra a Administrador: un 403 se explica. */
+    /** Entidades activas para derivar (`GET /api/entidades/activas`, Validador o Administrador): un 403 se explica. */
     suspend fun entities(): ApiResult<List<EntidadResponsable>> = when (val r = apiCall { api.entidades() }) {
         is ApiResult.Ok -> ApiResult.Ok(r.data.items.filter { it.activa })
         is ApiResult.Problem -> if (r.status == 403) ApiResult.Problem(403, ValidadorMessages.ENTIDADES_SIN_PERMISO) else r

@@ -25,7 +25,8 @@ interface IncidentesApi {
 
     /**
      * Reporte ciudadano. `Idempotency-Key` es la clave local del reporte en la cola: la app nunca reenvía un reporte
-     * ya confirmado. La API todavía no la lee (no deduplica del lado del servidor).
+     * ya confirmado, y la API responde 200 (`Idempotent-Replayed: true`) con el mismo reporte a un reintento con la
+     * misma clave (backend/docs/incidentes.md), así que un corte entre el 201 y Room no crea un duplicado.
      */
     @Multipart
     @POST("api/incidentes")
@@ -71,8 +72,8 @@ interface IncidentesApi {
     @POST("api/incidentes/{id}/resolver")
     suspend fun resolver(@Path("id") id: String): Response<Envelope<AccionIncidenteData>>
 
-    /** Solo Administrador en la API actual: un Validador recibe 403. */
-    @GET("api/admin/entidades")
+    /** Entidades activas para derivar (Validador o Administrador, T12c): sin campos de administración. */
+    @GET("api/entidades/activas")
     suspend fun entidades(): Response<Envelope<ItemsData<EntidadResponsable>>>
 
     @POST("api/rutas")

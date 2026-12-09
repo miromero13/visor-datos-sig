@@ -199,6 +199,70 @@ class AuthRepositoryTest {
         assertEquals(0, server.requestCount)
     }
 
+    private fun withPush(push: com.visordatossig.alerta.push.PushUnregistration): AuthRepository {
+        val base = server.url("/").toString()
+        val plain = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
+        val authApi = apiRetrofit(base, plain).create(AlertaAuthApi::class.java)
+        val authed = plain.newBuilder().addInterceptor(AuthInterceptor(store, TokenRefresher(authApi, store))).build()
+        return AuthRepository(authApi, apiRetrofit(base, authed).create(CuentasApi::class.java), store, ApiJson, push)
+    }
+
+    @Test
+    fun deleteAccountCallsTheApiThenForgetsTheSessionAndThePushDevice() = runTest {
+        var sessionDuringPush: ApiSession? = savedSession()
+        var pushCalls = 0
+        val repository = withPush { pushCalls++; sessionDuringPush = store.current(); null }
+        store.save(savedSession())
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        val result = repository.deleteAccount()
+
+        assertEquals(AccountDeletion.Deleted, result)
+        val request = server.takeRequest()
+        assertEquals("DELETE", request.method)
+        assertEquals("/api/cuentas/yo", request.path)
+        assertEquals("Bearer acc-1", request.getHeader("Authorization"))
+        assertNull(store.current())
+        // La API ya borró los dispositivos de la cuenta: el teléfono solo olvida el suyo, sin otra llamada.
+        assertEquals(1, pushCalls)
+        assertNull(sessionDuringPush)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun theLastAdministratorKeepsTheAccountAndSeesTheApiMessage() = runTest {
+        var pushCalls = 0
+        val repository = withPush { pushCalls++; null }
+        store.save(savedSession())
+        val detail = "No podés eliminar la cuenta de la última persona administradora activa."
+        server.enqueue(problem(409, detail))
+
+        assertEquals(AccountDeletion.Failed(detail), repository.deleteAccount())
+        assertEquals("acc-1", store.current()!!.accessToken)
+        assertEquals(0, pushCalls)
+    }
+
+    @Test
+    fun withoutNetworkTheAccountIsNotDeletedAndTheSessionStays() = runTest {
+        var pushCalls = 0
+        val repository = withPush { pushCalls++; null }
+        store.save(savedSession())
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+
+        assertEquals(AccountDeletion.Failed(AuthMessages.NETWORK), repository.deleteAccount())
+        assertEquals("acc-1", store.current()!!.accessToken)
+        assertEquals(0, pushCalls)
+    }
+
+    @Test
+    fun aServerErrorWithoutDetailSaysToTryAgain() = runTest {
+        store.save(savedSession())
+        server.enqueue(MockResponse().setResponseCode(503))
+
+        assertEquals(AccountDeletion.Failed(AccountDeletionMessages.FAILED), withPush { null }.deleteAccount())
+        assertEquals("acc-1", store.current()!!.accessToken)
+    }
+
     @Test
     fun signOutRevokesOnTheApiAndClearsLocally() = runTest {
         store.save(savedSession())

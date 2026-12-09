@@ -80,6 +80,8 @@ import com.visordatossig.alerta.ui.theme.RutaSegura
 @Composable
 fun CiudadanoScreen(mapStyleUrl: String, onOwnsTopBar: (Boolean) -> Unit = {}, viewModel: CiudadanoViewModel = hiltViewModel()) {
     var pane by rememberSaveable { mutableStateOf(CiudadanoPane.Map) }
+    /** Reporte del aviso «Cambio de estado de tu reporte» que «Mis reportes» tiene que mostrar (T29). */
+    var focusReport by rememberSaveable { mutableStateOf<String?>(null) }
     val map by viewModel.map.collectAsStateWithLifecycle()
     // L31: las pantallas completas traen su barra; la carcasa oculta la suya mientras se muestran.
     val ownsTopBar by rememberUpdatedState(onOwnsTopBar)
@@ -87,12 +89,24 @@ fun CiudadanoScreen(mapStyleUrl: String, onOwnsTopBar: (Boolean) -> Unit = {}, v
     DisposableEffect(Unit) { onDispose { ownsTopBar(false) } }
     // Un aviso tocado vuelve al mapa con su incidente.
     LaunchedEffect(map.focusOn, map.notice) { if (map.focusOn != null || map.notice != null) pane = CiudadanoPane.Map }
+    // El cambio de estado de un reporte propio abre «Mis reportes» en ese reporte.
+    LaunchedEffect(map.openReport) {
+        map.openReport?.let { id ->
+            focusReport = id
+            pane = CiudadanoPane.MyReports
+            viewModel.reportOpened()
+        }
+    }
     when (pane) {
         CiudadanoPane.Report -> {
             BackHandler { pane = CiudadanoPane.Map }
             ReportScreen(mapStyleUrl, onClose = { pane = CiudadanoPane.Map }, onOpenMyReports = { pane = CiudadanoPane.MyReports })
         }
-        CiudadanoPane.MyReports -> MyReportsScreen(onBack = { pane = CiudadanoPane.Map })
+        CiudadanoPane.MyReports -> MyReportsScreen(
+            onBack = { pane = CiudadanoPane.Map },
+            focusId = focusReport,
+            onFocusHandled = { focusReport = null },
+        )
         CiudadanoPane.Places -> PlacesScreen(mapStyleUrl, onBack = { pane = CiudadanoPane.Map })
         CiudadanoPane.Map -> CiudadanoMap(
             mapStyleUrl = mapStyleUrl,

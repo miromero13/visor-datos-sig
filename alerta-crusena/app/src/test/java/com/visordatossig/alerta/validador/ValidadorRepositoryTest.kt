@@ -155,17 +155,20 @@ class ValidadorRepositoryTest {
     }
 
     @Test
-    fun entitiesAreOnlyForAdministratorsAndTheValidatorIsTold() = runTest {
-        server.enqueue(MockResponse().setResponseCode(403))
+    fun entitiesComeFromTheTeamEndpointThatValidatorsCanRead() = runTest {
+        // GET /api/entidades/activas (T12c, política AlertaValidador): solo activas, sin campos de administración.
         server.enqueue(
             MockResponse().setBody(
-                """{"data":{"items":[{"idEntidad":1,"nombre":"Activa","verificado":false,"activa":true},{"idEntidad":2,"nombre":"Inactiva","activa":false}]},"meta":{}}"""
+                """{"data":{"items":[{"idEntidad":1,"nombre":"Activa","canalOficialUrl":null,"canalOficialTexto":null,"verificado":false}]},"meta":{}}"""
             )
         )
+        server.enqueue(MockResponse().setResponseCode(403))
 
-        assertEquals(ApiResult.Problem(403, ValidadorMessages.ENTIDADES_SIN_PERMISO), repository.entities())
-        assertEquals("/api/admin/entidades", server.takeRequest().path)
         assertEquals(listOf("Activa"), (repository.entities() as ApiResult.Ok).data.map { it.nombre })
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/api/entidades/activas", request.path)
+        assertEquals(ApiResult.Problem(403, ValidadorMessages.ENTIDADES_SIN_PERMISO), repository.entities())
     }
 
     @Test

@@ -31,11 +31,46 @@ cargo build --release --locked -p alerta-uniffi
 cd ../alerta-crusena
 ./gradlew :app:testDebugUnitTest      # pruebas en la JVM
 ./gradlew :app:assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:assembleRelease        # app-release-unsigned.apk (sin firmar)
+./gradlew :app:bundleRelease          # app/build/outputs/bundle/release/app-release.aab (R8; firmado solo con la firma configurada)
+./gradlew :app:assembleRelease        # app-release-unsigned.apk, o app-release.apk con la firma configurada
 ./gradlew :app:installDebug           # en un emulador o teléfono conectado
 ```
 
-Sin las `.so`, `assembleRelease` falla (`checkAlertaCoreNativeLibs`) y `assembleDebug` solo avisa.
+Sin las `.so`, `assembleRelease`/`bundleRelease` fallan (`checkAlertaCoreNativeLibs`) y `assembleDebug` solo avisa.
+
+### Release: R8, AAB y firma (T32)
+
+- **R8 y recursos:** `release` tiene `isMinifyEnabled` e `isShrinkResources` (R8 en modo completo). Las reglas propias
+  están en `app/proguard-rules.pro` (atributos para Retrofit, búsqueda de serializadores de kotlinx.serialization,
+  Credential Manager, avisos de anotaciones que faltan); las de UniFFI/JNA vienen de
+  `engine/bindings/android/alerta-core-android/consumer-rules.pro` y las de Retrofit, OkHttp, Room, Hilt, WorkManager,
+  MapLibre y Tink, de cada biblioteca. El `mapping.txt` queda en `app/build/outputs/mapping/release/` y se sube a Play con
+  cada AAB (no se versiona).
+- **Firma:** con las cuatro `ALERTA_RELEASE_*` (o `alerta.release.*`, ver «Variables de entorno») el release se firma con
+  esa clave (la clave de subida de Play App Signing). Sin ninguna, el AAB y el APK salen sin firmar; con algunas y no todas,
+  la compilación falla diciendo cuáles faltan. El keystore nunca va al repositorio (`*.jks` y `*.keystore` en `.gitignore`).
+- **Versión:** `ALERTA_VERSION_CODE` (entero de 1 a 2100000000; por defecto 1) y `ALERTA_VERSION_NAME` (por defecto 0.1.0).
+- Tamaños medidos el 2026-12-09 (sin `google-services.json`): APK release sin firmar 55,0 MB → 42,3 MB y AAB 29,6 MB →
+  21,0 MB al activar R8. La mayor parte son las `.so` de MapLibre y de alerta-core por ABI.
+- Publicación en Google Play (ficha, seguridad de los datos, permisos, eliminación de cuenta, lanzamiento por etapas):
+  [`docs/play-store.md`](docs/play-store.md).
+
+### Compilación minificada (pruebas del dispositivo sobre R8)
+
+El tipo de compilación `minified` es igual a `release` (R8, recursos, `https://api-alerta.devhooh.com/`, solo HTTPS) pero
+firmado con la clave de debug, para instalarlo en un emulador. Nunca se publica. Las pruebas del dispositivo corren sobre él
+con la propiedad `alerta.testBuildType`:
+
+```sh
+./gradlew -Palerta.testBuildType=minified :app:connectedMinifiedAndroidTest
+```
+
+`app/proguard-minified-tests.pro` (solo para `minified`) conserva lo que las pruebas llaman directo (paquetes `offline`,
+`route`, `report`, `cuadrilla`, `session`, `map`) y las bibliotecas que comparten la app y el APK de prueba (Kotlin,
+corrutinas, Compose, AndroidX base, Room, OkHttp, Retrofit: el APK de prueba usa las de la app). JNA/UniFFI, Tink, MapLibre,
+Hilt, WorkManager, Credential Manager y los DTO de la API quedan minificados como en release. `ReleaseBuildSmokeTest` abre
+la app (grafo de Hilt), cifra y lee la sesión con Tink, lee un `Envelope<CuentaData>` con Retrofit y espera los callbacks
+nativos de MapLibre con el estilo de `maps.devhooh.com` (necesita red en el emulador).
 
 ### alerta-core (build compuesto)
 
@@ -48,7 +83,10 @@ ni publicar un AAR.
 
 `./gradlew :app:connectedDebugAndroidTest` (emulador x86_64/arm64 o teléfono) corre la equivalencia de abajo, la ruta sin
 conexión V39 (`OfflineRouteOnDeviceTest`, ver «Ruteo sin conexión del equipo»), las colas de reportes y ejecuciones contra Room en memoria
-(`PendingReportDaoTest`, `PendingExecutionDaoTest`) y el aviso de seguridad de Riesgo en Compose (`SafetyNoticeCardTest`).
+(`PendingReportDaoTest`, `PendingExecutionDaoTest`), el aviso de seguridad de Riesgo en Compose (`SafetyNoticeCardTest`) y el humo
+del release (`ReleaseBuildSmokeTest`). Con `-Palerta.testBuildType=minified` y `:app:connectedMinifiedAndroidTest` corren
+las mismas sobre el código con R8 (ver «Compilación minificada»). Con más de un dispositivo conectado, `ANDROID_SERIAL`
+elige uno.
 
 ### Prueba de equivalencia en el dispositivo (V38)
 
@@ -69,6 +107,13 @@ Se lee, en este orden, de una propiedad de Gradle (`-P…` o `~/.gradle/gradle.p
 |---|---|---|
 | `alerta.googleWebClientId` | `ALERTA_GOOGLE_WEB_CLIENT_ID` | ID de cliente OAuth **web** del proyecto de Google Cloud: es la audiencia del ID token que pide Credential Manager y tiene que estar en `GoogleAuth__ClientIds` de la API. Si falta, la app compila y muestra «Inicio con Google no configurado». |
 | `alerta.apiBaseUrl.debug` | `ALERTA_API_BASE_URL_DEBUG` | API en debug. Por defecto `http://10.0.2.2:5000/` (la API local de `launchSettings.json` vista desde el emulador). |
+| `alerta.versionCode` | `ALERTA_VERSION_CODE` | `versionCode` (entero creciente por subida a Play). Por defecto `1`. |
+| `alerta.versionName` | `ALERTA_VERSION_NAME` | `versionName`. Por defecto `0.1.0`. |
+| `alerta.release.storeFile` | `ALERTA_RELEASE_STORE_FILE` | Ruta al keystore de la clave de subida (fuera del repositorio). |
+| `alerta.release.storePassword` | `ALERTA_RELEASE_STORE_PASSWORD` | Contraseña del keystore (secreto). |
+| `alerta.release.keyAlias` | `ALERTA_RELEASE_KEY_ALIAS` | Alias de la clave. |
+| `alerta.release.keyPassword` | `ALERTA_RELEASE_KEY_PASSWORD` | Contraseña de la clave (secreto). |
+| `alerta.testBuildType` | `ALERTA_TEST_BUILD_TYPE` | Tipo de compilación de las pruebas del dispositivo: `debug` (por defecto) o `minified`. |
 
 Avisos push: el archivo `app/google-services.json` del proyecto de Firebase (no se versiona, ver «Avisos push»).
 
@@ -80,7 +125,7 @@ Avisos push: el archivo `app/google-services.json` del proyecto de Firebase (no 
 ## Variables de entorno
 
 Todo lo que lee la compilación (`app/build.gradle.kts`, `settings.gradle.kts`) y las herramientas de «Compilar». Las
-dos `ALERTA_*` también se pueden dar como propiedad de Gradle o en `local.properties` (tabla de arriba), que tienen
+`ALERTA_*` también se pueden dar como propiedad de Gradle o en `local.properties` (tabla de arriba), que tienen
 prioridad sobre la variable. La app no lee variables en el teléfono: quedan fijas en `BuildConfig`.
 
 ```bash
@@ -92,7 +137,28 @@ export ALERTA_GOOGLE_WEB_CLIENT_ID=<id-cliente-web>
 # http://10.0.2.2:5000/. Release usa siempre https://api-alerta.devhooh.com/. No es secreto.
 export ALERTA_API_BASE_URL_DEBUG=http://10.0.2.2:5000/
 # BuildConfig.PUSH_FCM no es una variable: vale true solo si existe app/google-services.json (no se versiona).
-# La compilación no tiene configuración de firma: assembleRelease deja un APK sin firmar.
+
+# --- Versión y firma del release (Play) ---
+# versionCode del AAB/APK (propiedad alerta.versionCode); entero de 1 a 2100000000, mayor en cada subida a Play.
+# Opcional; por defecto 1. No es secreto.
+export ALERTA_VERSION_CODE=1
+# versionName (propiedad alerta.versionName). Opcional; por defecto 0.1.0. No es secreto.
+export ALERTA_VERSION_NAME=0.1.0
+# Keystore de la clave de subida de Play App Signing (propiedad alerta.release.storeFile), fuera del repositorio.
+# Opcional; sin valor por defecto. Sin las cuatro ALERTA_RELEASE_* el release sale sin firmar; con algunas y no todas,
+# la compilación falla. No es secreto (la ruta), pero el archivo sí lo es.
+export ALERTA_RELEASE_STORE_FILE=<ruta-al-keystore>
+# Contraseña del keystore (propiedad alerta.release.storePassword). Opcional; sin valor por defecto. Secreto.
+export ALERTA_RELEASE_STORE_PASSWORD=<secreto>
+# Alias de la clave de subida (propiedad alerta.release.keyAlias). Opcional; sin valor por defecto. No es secreto.
+export ALERTA_RELEASE_KEY_ALIAS=<alias>
+# Contraseña de la clave (propiedad alerta.release.keyPassword). Opcional; sin valor por defecto. Secreto.
+export ALERTA_RELEASE_KEY_PASSWORD=<secreto>
+
+# --- Pruebas en el dispositivo ---
+# Tipo de compilación que prueban connected*AndroidTest (propiedad alerta.testBuildType): debug o minified (R8, ver
+# «Compilación minificada»). Opcional; por defecto debug. No es secreto.
+export ALERTA_TEST_BUILD_TYPE=debug
 
 # --- Pruebas en la JVM (V39) ---
 # Carpeta con libalerta_uniffi del host que carga JNA en :app:testDebugUnitTest (propiedad de Gradle alertaNativeDir;
@@ -109,6 +175,9 @@ export ANDROID_HOME=<ruta-al-android-sdk>
 # NDK que usa cargo ndk para compilar libalerta_uniffi.so. Obligatoria para el paso 1 de «Compilar» si cargo-ndk
 # no lo encuentra solo; sin valor por defecto. No es secreto.
 export ANDROID_NDK_HOME=<ruta-al-ndk>
+# Dispositivo de adb (por ejemplo emulator-5554) en el que corren connected*AndroidTest cuando hay más de uno conectado.
+# Opcional; sin valor por defecto (con uno solo no hace falta). No es secreto.
+export ANDROID_SERIAL=<serie-de-adb>
 ```
 
 ## Red y seguridad
@@ -132,14 +201,18 @@ export ANDROID_NDK_HOME=<ruta-al-ndk>
 | `Ciudadano` | Mapa con incidentes validados, «¿A dónde vas?» (03 Ruta segura), botón «Reportar» siempre visible (01 Radar de calle), «Mis reportes» y «Mis lugares» | Listo (PT-23, PT-24) |
 | `Validador` | Bandeja de pendientes y validados, detalle con foto, acciones | Listo (PT-25) |
 | `Cuadrilla` | 01 Modo misión (órdenes propias, mapa y ruta segura con respaldo offline, ejecución con foto/GPS y cola offline idempotente) con botones grandes de 03 Manos libres como opción | Listo (PT-27, PT-62) |
-| `Administrador` | Administración | Marcador |
+| `Administrador` | Administración: explica que roles, entidades y auditoría se administran en el panel web y abre `https://alerta.devhooh.com/panel` | Listo (la administración completa es del panel) |
 
 Con más de un rol aparece la barra inferior para cambiar de modo. El menú de la cuenta tiene «Avisos en este teléfono»,
-«Copia sin conexión» (solo Validador, Cuadrilla o Administrador) y «Cerrar sesión». Las pantallas completas del modo Ciudadano (reporte, «Mis reportes», «Mis lugares») y del modo Cuadrilla (detalle, ejecución, cola) traen su propia barra
+«Copia sin conexión» (solo Validador, Cuadrilla o Administrador), «Aviso de privacidad» (abre
+`https://alerta.devhooh.com/privacidad`), «Cerrar sesión» y «Eliminar mi cuenta». Las pantallas completas del modo Ciudadano (reporte, «Mis reportes», «Mis lugares») y del modo Cuadrilla (detalle, ejecución, cola) traen su propia barra
 superior y la de la carcasa se oculta mientras se muestran (antes el reporte mostraba dos barras). Sin sesión solo se ve la pantalla
 de ingreso: no se puede reportar sin iniciar sesión.
 
-Administrador sigue mostrando «Todavía no está disponible en esta versión de la app.» hasta su tarea.
+**Eliminar mi cuenta** (Play exige poder hacerlo desde la app): pide confirmación con el mismo texto que el panel web y
+llama `DELETE /api/cuentas/yo`. Con el 204 borra la sesión local, olvida el dispositivo push (la API ya lo borró) y vuelve
+al ingreso con «Tu cuenta fue eliminada.». Un 409 (última administradora), un 503 o la falta de red muestran el mensaje y
+no tocan nada local. También se puede desde `https://alerta.devhooh.com/panel`.
 
 ## Mapa
 
@@ -169,8 +242,8 @@ con una clave UUID y después se intenta enviar. Sin red, 429, 401 o error del s
 WorkManager (`alerta-envio-reportes`, con red, espera exponencial) lo reintenta. Un 400/403 lo marca «No se envió»
 con el mensaje de la API y no se reintenta solo (se puede descartar). Un envío a la vez (mutex): el formulario y
 WorkManager nunca mandan la misma fila dos veces, y una fila confirmada (201) nunca se reenvía. La clave viaja en
-`Idempotency-Key`, pero **la API todavía no la lee**: si la app muere entre el 201 y la escritura en Room, el
-reintento crea un duplicado (queda para la fusión del validador). La foto se borra del teléfono al confirmarse.
+`Idempotency-Key`: la API devuelve el mismo reporte (200, `Idempotent-Replayed: true`) a un reintento con la misma clave,
+así que si la app muere entre el 201 y la escritura en Room el reintento no crea un duplicado. La foto se borra del teléfono al confirmarse.
 
 **Mis reportes.** La cola local (pendientes y rechazados, con «Reintentar ahora» y «Descartar») más
 `GET /api/incidentes/mios` con su estado en voseo (Pendiente, Validado, Derivado a … con su canal oficial,
@@ -285,7 +358,10 @@ Con FCM:
 - **Tocar un aviso:** los datos del mensaje son `tipo` e `idIncidente` (sin coordenadas). `IncidenteCerca` abre el mapa
   ciudadano: la app busca el incidente en el mapa público alrededor de cada lugar guardado con avisos y lo selecciona; si
   ya no está publicado, dice «Ese incidente ya no está en el mapa: puede que se haya resuelto o vencido.».
-  `ReportePendiente` abre el detalle en el modo Validador. Un `idIncidente` que no es un GUID se ignora.
+  `ReportePendiente` abre el detalle en el modo Validador. `CambioEstadoReporte` (T29: `tipo`, `idIncidente`, `estado`)
+  abre «Mis reportes» del modo Ciudadano, vuelve a leer `GET /api/incidentes/mios` y resalta ese reporte (si no está:
+  «No encontramos ese reporte en tu lista. Deslizá hacia abajo para actualizar.»). Otros tipos (`OrdenAsignada`, alerta
+  de lluvia) solo abren la app. Un `idIncidente` que no es un GUID se ignora. Sin FCM no llega ningún aviso: nada cambia.
 
 ### Sin analítica (D37)
 
@@ -316,8 +392,8 @@ Solo visible para cuentas con rol `Cuadrilla`. Dirección **01 Modo misión** (a
   cambia, `vigenciaHoras` (más de 0 y hasta 8760); «Hasta resolver» solo en los tipos que lo admiten.
 - Rechazar (motivo opcional), fusionar con la sugerencia de la API, derivar, resolver. Los 409 muestran el mensaje
   de la API.
-- **Derivar necesita la lista de entidades**, que hoy solo expone `GET /api/admin/entidades` (Administrador): un
-  Validador ve el aviso y deriva desde el panel web hasta que la API publique la lista para el equipo.
+- Derivar elige entre las entidades activas de `GET /api/entidades/activas` (Validador o Administrador). Sin entidades
+  cargadas, la app dice que una persona administradora las carga desde el panel.
 
 ## Permisos
 

@@ -21,7 +21,8 @@ object AlertaNotifications {
     const val CHANNEL_ID = "alerta-avisos"
     const val CHANNEL_NAME = "Avisos de Alerta Cruceña"
     const val CHANNEL_DESCRIPTION =
-        "Incidentes confirmados cerca de tus lugares guardados y, para el equipo validador, reportes nuevos para revisar."
+        "Incidentes confirmados cerca de tus lugares guardados, cambios de estado de tus reportes y, para el equipo, " +
+            "reportes nuevos para revisar y órdenes asignadas."
 
     fun createChannel(context: Context) {
         val channel = NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH).apply {

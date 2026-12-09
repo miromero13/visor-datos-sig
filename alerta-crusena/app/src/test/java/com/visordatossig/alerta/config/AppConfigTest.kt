@@ -20,6 +20,13 @@ class AppConfigTest {
     }
 
     @Test
+    fun teamLinksUseThePlanDomains() {
+        // D22: el panel del equipo y el aviso de privacidad viven en alerta.devhooh.com (Etapa 11).
+        assertEquals("https://alerta.devhooh.com/panel", AppConfig.PANEL_URL)
+        assertEquals("https://alerta.devhooh.com/privacidad", AppConfig.PRIVACY_URL)
+    }
+
+    @Test
     fun attributionNamesOpenStreetMapAndOpenMapTiles() {
         assertTrue(MapDefaults.ATTRIBUTION.contains("© OpenStreetMap contributors"))
         assertTrue(MapDefaults.ATTRIBUTION.contains("© OpenMapTiles"))

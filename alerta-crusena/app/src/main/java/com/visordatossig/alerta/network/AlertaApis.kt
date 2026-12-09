@@ -4,6 +4,7 @@ import okhttp3.ResponseBody
 import retrofit2.Call
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
@@ -25,4 +26,8 @@ interface AlertaAuthApi {
 interface CuentasApi {
     @GET("api/cuentas/yo")
     suspend fun yo(): Response<Envelope<CuentaData>>
+
+    /** Elimina la cuenta propia (backend/docs/cuentas.md, D19): 204; 409 última administradora; 503 se puede reintentar. */
+    @DELETE("api/cuentas/yo")
+    suspend fun eliminar(): Response<ResponseBody>
 }

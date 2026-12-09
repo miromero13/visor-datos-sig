@@ -7,7 +7,7 @@ import java.util.UUID
 
 /**
  * Destino de un aviso tocado. Los datos del mensaje (backend/docs/notificaciones.md) son `tipo` e `idIncidente`, sin
- * coordenadas: la app ubica el incidente por su id.
+ * coordenadas: la app ubica el incidente por su id. Otros tipos (por ejemplo `OrdenAsignada`) solo abren la app.
  */
 sealed interface NotificationTarget {
     val idIncidente: String
@@ -17,6 +17,9 @@ sealed interface NotificationTarget {
 
     /** Reporte nuevo para revisar: se abre en la bandeja del modo Validador. */
     data class ReportePendiente(override val idIncidente: String) : NotificationTarget
+
+    /** Cambió el estado de un reporte propio (T29, también trae `estado`): se abre «Mis reportes» en ese reporte. */
+    data class CambioEstadoReporte(override val idIncidente: String) : NotificationTarget
 
     companion object {
         const val EXTRA_TIPO = "tipo"
@@ -28,6 +31,7 @@ sealed interface NotificationTarget {
             return when (tipo?.trim()) {
                 "IncidenteCerca" -> IncidenteCerca(id)
                 "ReportePendiente" -> ReportePendiente(id)
+                "CambioEstadoReporte" -> CambioEstadoReporte(id)
                 else -> null
             }
         }

@@ -121,6 +121,24 @@ class CiudadanoViewModelTest {
     }
 
     @Test
+    fun aTappedReportStateNoticeOpensMyReportsOnThatReport() {
+        router.open(NotificationTarget.CambioEstadoReporte(ID))
+        val vm = viewModel()
+
+        val map = vm.map.awaitValue { it.openReport != null }
+
+        assertEquals(ID, map.openReport)
+        assertNull(map.selected)
+        assertNull(map.notice)
+        assertNull(router.target.value)
+        // Sin coordenadas en el aviso: no se busca nada en el mapa público; «Mis reportes» lee /api/incidentes/mios.
+        assertEquals(0, routes.requests.size)
+
+        vm.reportOpened()
+        assertNull(vm.map.value.openReport)
+    }
+
+    @Test
     fun aPendingReportNoticeIsLeftForTheValidatorMode() {
         val target = NotificationTarget.ReportePendiente(ID)
         router.open(target)

@@ -28,6 +28,7 @@ import com.visordatossig.alerta.ui.shell.RoleShell
 @Composable
 fun AlertaApp(viewModel: SessionViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val deletion by viewModel.deletion.collectAsStateWithLifecycle()
     val context = LocalContext.current
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         when (val s = state) {
@@ -39,6 +40,9 @@ fun AlertaApp(viewModel: SessionViewModel = hiltViewModel()) {
             )
             is AppState.SignedIn -> RoleShell(
                 cuenta = s.cuenta,
+                deletion = deletion,
+                onDeleteAccount = viewModel::deleteAccount,
+                onDismissDeletionError = viewModel::dismissDeletionError,
                 modes = s.modes,
                 notice = s.notice,
                 mapStyleUrl = viewModel.config.mapStyleUrl,

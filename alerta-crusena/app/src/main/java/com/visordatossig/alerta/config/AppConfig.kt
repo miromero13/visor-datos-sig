@@ -18,6 +18,12 @@ data class AppConfig(
     val googleSignInConfigured: Boolean get() = !googleWebClientId.isNullOrBlank()
 
     companion object {
+        /** Panel web del equipo (D22): administración de roles, entidades y auditoría; también «Eliminar mi cuenta». */
+        const val PANEL_URL = "https://alerta.devhooh.com/panel"
+
+        /** Aviso de privacidad publicado (Etapa 11, P2). */
+        const val PRIVACY_URL = "https://alerta.devhooh.com/privacidad"
+
         fun fromBuildConfig(): AppConfig = AppConfig(
             apiBaseUrl = BuildConfig.API_BASE_URL,
             googleWebClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID.takeIf { it.isNotBlank() },
