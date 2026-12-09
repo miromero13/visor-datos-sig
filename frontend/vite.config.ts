@@ -22,7 +22,8 @@ export default defineConfig(({ mode, command }) => {
   return {
     plugins: [react(), tailwindcss()],
     server: {
-      proxy: { '/api': apiTarget },
+      // /hubs lleva el WebSocket de SignalR (/hubs/operacion): sin ws el tiempo real no anda en desarrollo.
+      proxy: { '/api': apiTarget, '/hubs': { target: apiTarget, ws: true } },
       fs: { allow: [searchForWorkspaceRoot(process.cwd()), alertaWasmDir] },
     },
     resolve: {
