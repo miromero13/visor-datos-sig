@@ -1,7 +1,9 @@
-name: Análisis (teledetección)
+name: Análisis (teledetección, población y susceptibilidad)
 
-# Solo lint y pruebas unitarias. La corrida real (descarga de escenas Sentinel) no se ejecuta en CI:
-# se corre a mano según analysis/README.md y nada se sube a maps.devhooh.com desde aquí (D12).
+# Solo lint y pruebas unitarias. Las corridas reales (escenas Sentinel, WorldPop, Copernicus DEM y el
+# extracto OSM de alerta-build) no se ejecutan en CI: se corren a mano según analysis/README.md; nada se
+# sube a maps.devhooh.com ni se carga en SQL Server desde aquí (D12). La prueba del archivo de grafo real
+# se omite sola cuando no está la caché de alerta-build.
 
 on:
   push:

@@ -1,15 +1,19 @@
-# analysis — Teledetección de Alerta Cruceña (Etapa 10, PT-35)
+# analysis — Análisis de Alerta Cruceña (Etapas 9 y 10)
 
-Cadena fuera de línea en Python que produce dos capas raster para Santa Cruz de la Sierra:
+Cadena fuera de línea en Python para Santa Cruz de la Sierra. Produce:
 
-| Capa | Datos | Método | Uso (plan, Etapa 10) |
+| Salida | Datos | Método | Uso (plan) |
 |---|---|---|---|
-| `alerta-s2-construido` | Sentinel-2 L2A, temporada seca | Compuesto de mediana con máscara SCL; NDBI con máscaras NDVI y MNDWI | Impermeabilidad: variable de susceptibilidad y capa de análisis |
-| `alerta-s1-agua-nueva` | Sentinel-1 RTC (VV), par anterior/posterior | Cambio de retrodispersión en dB con umbral de Otsu (con control de plausibilidad) | Agua tras una tormenta, para contrastar con reportes de Agua y drenaje |
+| `alerta-s2-construido` | Sentinel-2 L2A, temporada seca | Compuesto de mediana con máscara SCL; NDBI con máscaras NDVI y MNDWI | Impermeabilidad: variable de susceptibilidad y capa de análisis (E10, PT-35) |
+| `alerta-s1-agua-nueva` | Sentinel-1 RTC (VV), par anterior/posterior | Cambio de retrodispersión en dB con umbral de Otsu (con control de plausibilidad) | Agua tras una tormenta, para contrastar con reportes de Agua y drenaje (E10, PT-35) |
+| `hexagonos_poblacion` | WorldPop R2025A 100 m | Agregación a H3 resolución 9 | `dbo.Hexagonos`: población por hexágono para la accesibilidad (E9.1, PT-30) |
+| `susceptibilidad_tramo` | Red vial de `alerta-build`, OSM `waterway`, Sentinel-2 (T17), Copernicus GLO-30 | Evaluación multicriterio con pesos AHP | `dbo.SusceptibilidadTramo`: índice por tramo (E9.3, PT-33) |
 
-Cada capa sale como COG de datos, COG de clases y PMTiles raster en EPSG:3857, más un JSON de metadatos
-(escenas, fechas, fuente, licencia, parámetros, estadísticas, software, sumas SHA-256 y atribución).
-Nada se sube desde aquí: la publicación sigue D12 (ver «Publicación»).
+Las capas raster salen como COG de datos, COG de clases y PMTiles raster en EPSG:3857, más un JSON de metadatos
+(escenas, fechas, fuente, licencia, parámetros, estadísticas, software, sumas SHA-256 y atribución). Las salidas
+de la Etapa 9 salen como CSV (compatible con `BULK INSERT`), GeoJSON de vista previa y el mismo JSON de metadatos.
+Nada se sube ni se carga desde aquí: la publicación sigue D12 (ver «Publicación») y la carga en SQL Server la
+hace el equipo (ver «Carga en SQL Server»).
 
 Sin Docker (S7): un entorno virtual de Python alcanza.
 
@@ -25,7 +29,9 @@ ALERTA_ANALYSIS_OFFLINE=1 .venv/bin/python -m pytest -q -m "not network"   # lo 
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 ```
 
-CI: `.github/workflows/analysis.yml` corre solo lint y pruebas unitarias, sin red ni descargas.
+CI: `.github/workflows/analysis.yml` corre solo lint y pruebas unitarias, sin red ni descargas. La prueba que lee
+el archivo de grafo real (`tests/test_red.py::test_real_graph_matches_manifest_if_cached`) se omite si no está la
+caché de `alerta-build`.
 
 ## Corrida
 
@@ -34,7 +40,16 @@ CI: `.github/workflows/analysis.yml` corre solo lint y pruebas unitarias, sin re
 .venv/bin/python -m alerta_analysis s2 --s2-source planetary-computer
 .venv/bin/python -m alerta_analysis s1                           # --event auto|dates|demo
 .venv/bin/python -m alerta_analysis all --help
+.venv/bin/python -m alerta_analysis poblacion                    # PT-30: WorldPop -> H3 res. 9 (--worldpop-year)
+.venv/bin/python -m alerta_analysis susceptibilidad              # PT-33: índice AHP por tramo
 ```
+
+`susceptibilidad` lee el archivo de grafo y el `.osm.pbf` de la caché de `alerta-build` (solo lectura):
+`$ALERTA_OSM_CACHE`, o en macOS `$(getconf DARWIN_USER_TEMP_DIR)alerta-osm-cache/` (L16: `TMPDIR` cambia por
+sesión), o `--graph` / `--pbf`. Usa `out/alerta-s2-construido-clases.tif` (T17); si no existe, corre antes
+`s2 --no-pmtiles` con los límites de la tabla de abajo. Las descargas de WorldPop y Kontur quedan en
+`out/fuentes/<fuente>/` (cada una en su carpeta, con su SHA-256 y los encabezados HTTP en `*.fuente.json`); el
+DEM se lee por rangos HTTP (solo la ventana del área).
 
 Salida en `analysis/out/` (ignorada por Git). La corrida está acotada para terminar en minutos:
 
@@ -52,7 +67,7 @@ Por qué 20 m: es la resolución nativa de B11 (la banda SWIR que define el NDBI
 que el NDBI no gana detalle real a 10 m; en Sentinel-1 (RTC de 10 m) el promedio a 20 m en potencia lineal
 reduce el moteado, y la lectura remota es 4 veces menor.
 
-## Método
+## Método (teledetección)
 
 **Sentinel-2 (construido/impermeable)**
 
@@ -98,6 +113,180 @@ desplazamiento se aplicaba dos veces. Con la propiedad en `true` se usa desplaza
 mediana 0,0003). Planetary Computer no declara `raster:bands` ni nodata: se usa la regla de la línea base y
 nodata 0. Confirmar con la documentación de Element 84: **a verificar**.
 
+## Población por hexágono (PT-30, P3)
+
+### P3: Kontur Population frente a WorldPop
+
+Verificado el 2026-12-09 en la API de WorldPop y en HDX:
+
+| | WorldPop (Global2 R2025A v1, constrained) | Kontur Population (Bolivia) |
+|---|---|---|
+| Licencia | CC BY 4.0 (`hub.worldpop.org/data/licence.txt`) | CC BY 4.0 (HDX) |
+| Año de referencia | Un archivo por año 2015–2030; se usa **2026** | Sin año de población declarado; versión 2026-12-01 (también 2023-11-01 y 2022-06-30) |
+| Publicación | 2025-09-01 (API); archivo 2026: `Last-Modified` 2025-08-02 | 2026-12-01 (archivo del 2026-12-06) |
+| Resolución | 3″ (≈ 89 × 92 m a −17,8°), personas por píxel | Hexágonos H3 resolución 8 (≈ 0,74 km², «400 m») |
+| Bolivia | GeoTIFF nacional de 28,9 MB | GeoPackage nacional de 13 MB (gzip), 164 119 celdas, 11,31 M personas |
+| Método | Redistribución dasimétrica con random forest, restringida a asentamientos | Fusión de GHSL, Facebook, Microsoft Buildings, Copernicus Land Cover y OSM |
+| Atribución | «Población: WorldPop (www.worldpop.org), R2025A, CC BY 4.0» + cita con DOI 10.5258/SOTON/WP00839 | «Kontur Population, CC BY 4.0» |
+
+**Decisión: WorldPop** (la opción por defecto del plan). Las dos licencias permiten el uso con atribución, así que
+decide la resolución: un píxel de 100 m se agrega limpio a H3 resolución 9 (≈ 13 píxeles por celda), mientras que
+Kontur viene en resolución 8 y pasarla a resolución 9 obligaría a repartir cada celda entre sus 7 hijas con un
+supuesto inventado. Además WorldPop declara el año de la estimación. Advertencias: R2025A es «alpha» según
+WorldPop (puede cambiar en el año); los años posteriores al censo de base son proyecciones; si R2025A incorpora
+el Censo 2024 de Bolivia: **a verificar**.
+
+### Método
+
+1. Descarga del GeoTIFF del año elegido (`--worldpop-year`, por defecto 2026) a la caché, con SHA-256.
+2. Lectura de la ventana del área con 0,01° de margen (≈ 1,1 km), para que las celdas del borde queden completas.
+3. Cada píxel con población se divide en 3 × 3 subpíxeles con población/9; cada subpíxel va a la celda H3 de
+   resolución 9 que contiene su centro (`h3` 4.5.1). La suma se conserva exactamente.
+4. Se publican todas las celdas cuyo centro cae en el área, también las de población 0 (la accesibilidad las
+   necesita); `IdHex` es el índice H3 de 64 bits como `BIGINT`. La prueba
+   `test_plaza_cell_matches_engine_h3o_value` fija que la Plaza (−17,7834, −63,1821) da `0x898b221a42fffff`,
+   el mismo valor que h3o en el motor y en la API.
+5. Control cruzado con Kontur: en las celdas de resolución 8 cuyas 7 hijas están en el área, se compara la suma de
+   WorldPop con Kontur.
+
+### Corrida registrada (2026-12-09)
+
+`poblacion` en 40,5 s (36,0 s de descarga de WorldPop; con caché, 0,4 s). Ventana de 192 × 192 píxeles.
+
+| Resultado | Valor |
+|---|---|
+| Celdas H3 res. 9 (centro en el área) | 2257, de ellas 2202 con población |
+| Población en las celdas | 1 504 979,5 |
+| Población WorldPop en el rectángulo (control) | 1 503 785,2 (la diferencia son las celdas del borde) |
+| Máximo por celda | 1228,5 |
+| WorldPop, archivo 2026 | 28 880 093 bytes, SHA-256 `e6c004f0…2326c5f` |
+| Salidas | `hexagonos_poblacion.csv` 726 423 bytes, `.geojson` 661 952 bytes; dos corridas dieron archivos idénticos |
+
+**Control con Kontur (2026-12-01).** En 295 celdas de resolución 8 completas: WorldPop 1 414 097 y Kontur
+386 182 (razón 3,66), con correlación por celda r = 0,94. La distribución espacial coincide, pero Kontur asigna
+mucha menos gente a la mancha urbana: dentro del rectángulo WorldPop suma 1,50 M y Kontur 0,41 M; en un
+rectángulo mayor (−63,5 a −62,8, −18,2 a −17,4), 2,61 M y 1,22 M. En el total del país están cerca (WorldPop
+12,67 M, Kontur 11,31 M). Contrastar con los resultados del Censo 2024 del INE por municipio: **a verificar**.
+Es otra razón para no usar Kontur aquí.
+
+### Carga en SQL Server
+
+`analysis/sql/hexagonos.sql` crea `dbo.Hexagonos` si no existe (con índice espacial) y hace un `MERGE` por `IdHex`
+desde el CSV con `BULK INSERT ... FORMAT = 'CSV'` (SQL Server 2017+). El CSV va en UTF-8, con encabezado, campos
+de texto entre comillas y fin de línea CRLF; la geometría va como WKT lon/lat (SRID 4326, plan §7.5).
+
+```bash
+# 1. Copiar el CSV a una ruta que el MOTOR de SQL Server pueda leer (BULK INSERT lee del servidor).
+# 2. Ejecutar:
+sqlcmd -S tcp:host,1433 -d VisorDatosSIG -U usuario -P '…' -C \
+  -v RutaCsv="/var/opt/mssql/carga/hexagonos_poblacion.csv" -i analysis/sql/hexagonos.sql
+```
+
+Sin acceso al disco del servidor: importar el CSV a una tabla de paso con el asistente «Import Flat File» de
+SSMS/Azure Data Studio y ejecutar solo el `MERGE`. El `CREATE TABLE` es una propuesta: debe pasar a un script
+numerado de `ScriptDatabase/` registrado en `DatabaseScriptRunner` (fuera de `analysis/`). Host, usuario y ruta
+de carga: **a verificar**. En el GeoJSON `IdHex` va como texto hexadecimal porque un entero de 64 bits no cabe
+en un número de JavaScript; la API debería hacer lo mismo.
+
+## Susceptibilidad a anegamiento por tramo (PT-33)
+
+**Índice relativo de susceptibilidad, nunca «predicción de inundación»** (plan, E9.3).
+
+### Tramos e `IdTramo`
+
+Los tramos salen del archivo de grafo de `alerta-build` (`red.read_graph`, formato v1 de
+`engine/alerta-core/FORMAT.md`): una fila por `IdTramo`, con la geometría completa guardada en el grafo. Para
+probar que el `IdTramo` sigue el contrato (`OsmWayId × 10 000 + parte`, sección 3), `red.segment_ways` reproduce
+en Python la partición de `alerta-build/src/osm.rs` (recorte al rectángulo, partes continuas, corte en nodos que
+aparecen dos o más veces, `oneway=-1` invertido, numeración de la parte a lo largo de todas las partes de la
+vía) sobre el mismo `.osm.pbf` con pyosmium, y la compara con el grafo. Resultado de la corrida: **44 402 de
+44 402 tramos con el mismo `IdTramo`, los mismos nodos extremos y la misma geometría**; 1543 partes de drenaje
+(igual que el manifiesto de `alerta-build`). Como el `IdTramo` solo es estable dentro del mismo extracto, la
+carga en SQL va con el `IdInstantanea` cuyo `InstantaneasOsm.Suma` es el SHA-256 del `.pbf` (sidecar,
+`red_vial.pbf_sha256`).
+
+### Criterios
+
+| Criterio | Fuente | Medida por tramo | Sentido |
+|---|---|---|---|
+| Impermeabilidad | `alerta-s2-construido-clases.tif` (T17), reproyectado a UTM 20S a 20 m | Fracción de píxeles construidos en una ventana de 5 × 5 píxeles (100 m) alrededor de puntos cada 10 m sobre el tramo, promediada | Más impermeable, más susceptible |
+| Distancia a drenaje | OSM `waterway` = `canal`, `drain` o `ditch` (la regla de `RedDrenaje`), mismo extracto | Distancia mínima en metros (UTM 20S) del tramo a la parte de drenaje más cercana | Más cerca, más susceptible (desborde de canal, D39) |
+| Posición topográfica relativa | Copernicus GLO-30 (DSM), reproyectado a UTM 20S a 30 m (bilineal) | TPI = cota − media en 35 × 35 píxeles (≈ 1,05 km), promedio sobre el tramo | Más bajo que el entorno, más susceptible |
+
+Omitidos, con motivo: **anegamientos históricos** (no hay fuente abierta con puntos fechados; el OSM del extracto
+solo trae las 2 marcas usadas en la validación; prensa y municipio requieren carga manual con fuente y fecha en
+`AnegamientosHistoricos`), **reportes ciudadanos** (todavía no hay reportes reales, E12) y **pendiente** (con un
+DSM de 30 m en una ciudad casi plana refleja sobre todo edificios y árboles).
+
+**Normalización.** Mín–máx robusto: cada variable se recorta a sus percentiles 2 y 98 y se escala a 0–1, invertida
+cuando menor valor es más susceptible. Así un canal a 2 km o un edificio alto en el DSM no aplastan la escala.
+Si a un tramo le falta un criterio, se reescalan los pesos del resto en ese tramo (en esta corrida, ningún tramo).
+
+**Clases.** Quintiles de **longitud** de red: cada clase (Muy baja, Baja, Media, Alta, Muy alta) reúne ≈ 20 % de
+los km. Son clases relativas dentro de la ciudad; un punto al azar sobre la red cae en Alta o Muy alta con
+probabilidad 40 %, que es la línea base de la validación.
+
+### Matriz AHP (escala de Saaty 1–9)
+
+| | Impermeabilidad | Drenaje | Topografía | Peso |
+|---|---:|---:|---:|---:|
+| Impermeabilidad | 1 | 2 | 5 | **0,582** |
+| Drenaje | 1/2 | 1 | 3 | **0,309** |
+| Topografía | 1/5 | 1/3 | 1 | **0,109** |
+
+λmax = 3,0037; CI = 0,0018; RI = 0,58 (n = 3); **CR = 0,0032 < 0,10** (consistente). Pesos por el autovector
+principal (`ahp.ahp`); la corrida se niega a seguir si CR ≥ 0,10.
+
+| Juicio | Valor | Justificación |
+|---|---:|---|
+| Impermeabilidad sobre drenaje | 2 | La superficie impermeable genera la escorrentía que satura calles y sumideros (coeficiente C del método racional) y está medida de forma uniforme en toda el área con Sentinel-2. La distancia a canales mide la exposición a desbordes, pero depende de la cobertura OSM de drenajes, que el plan (E9.3) advierte incompleta. Ventaja solo leve (2) y no moderada (3) porque la medida Sentinel-2 es indirecta y sus umbrales no están calibrados. |
+| Impermeabilidad sobre topografía | 5 | El plan (E9.3, §12) dice que GLO-30 tiene 30 m, es grueso para una ciudad tan plana y debe llevar peso bajo; además es un modelo de superficie (incluye edificios y árboles). Importancia fuerte. |
+| Drenaje sobre topografía | 3 | La cercanía a un canal es una exposición física directa (tipo «canal desbordado», D39) y su geometría es exacta donde está mapeada; la topografía a 30 m es débil. Importancia moderada, un grado menos que la impermeabilidad porque la cobertura OSM del drenaje es incompleta. |
+
+Los juicios los propone el equipo de desarrollo a partir de las advertencias del plan; la revisión por Ilse
+Romero y Luis Janco queda **a verificar**. Cambiar un juicio cambia `VersionModelo` (`ahp-1` hoy).
+
+### Corrida registrada (2026-12-09)
+
+`susceptibilidad` en 21,4 s (lectura OSM 14,7 s, DEM 4,4 s). Grafo `santa-cruz.graph` (SHA-256 `ed168a56…950e6f`,
+instantánea OSM 2026-12-07T21:21:35Z); clases S2 de la corrida T17 (SHA-256 `2312bcd6…c5b018`); DEM: tesela
+`Copernicus_DSM_COG_10_S18_00_W064_00_DEM` (`Last-Modified` 2022-05-09), ventana de 590 × 589 píxeles.
+
+| Clase | Tramos | km | Impermeabilidad media | Distancia mediana a drenaje | TPI medio |
+|---|---:|---:|---:|---:|---:|
+| Muy baja | 7913 | 726,4 | 0,17 | 379 m | +0,26 m |
+| Baja | 8064 | 726,5 | 0,32 | 210 m | −0,12 m |
+| Media | 8226 | 726,3 | 0,45 | 168 m | −0,29 m |
+| Alta | 8890 | 726,4 | 0,57 | 119 m | −0,49 m |
+| Muy alta | 11 309 | 726,4 | 0,76 | 50 m | −0,78 m |
+
+Cortes del índice: 0,419 / 0,523 / 0,614 / 0,717. Salidas: `susceptibilidad_tramo.csv` 3 840 610 bytes,
+`susceptibilidad_tramo.geojson` 9 311 558 bytes (vista previa; `tippecanoe` no está instalado, así que no hay
+PMTiles vectorial) y `susceptibilidad_tramo.json` con matriz, pesos, CR, límites de normalización, verificación
+del `IdTramo`, fuentes y sumas. Dos corridas dieron CSV y GeoJSON idénticos byte a byte. Carga en SQL Server:
+`analysis/sql/susceptibilidad_tramo.sql` (variables `RutaCsv` y `SumaPbf`; mismo procedimiento que Hexágonos).
+
+### Validación (§9)
+
+Fuentes buscadas: OSM del mismo extracto (`hazard=flooding`, `flood_prone=yes`), `AnegamientosHistoricos` (vacía) y
+reportes reales de Agua y drenaje (ninguno todavía). Hay **2 marcas reales en OSM**: el nodo 1759762236
+(`hazard=flooding`, −17,75699, −63,12719) cae sobre el tramo 7534139290001, clase **Alta** (índice 0,654); la vía
+417404528 (`flood_prone=yes`, un `track` no transitable) queda a 209 m del tramo más cercano y no se asocia.
+**Con un solo punto no hay validación estadística.** La validación espera los anegamientos reales que se
+registren con el protocolo §9.1 (E12) y los históricos que se carguen con fuente y fecha; entonces se separan
+puntos de prueba y se informa el porcentaje en Alta o Muy alta contra la línea base de 40 %, aunque sea modesto.
+
+### Limitaciones
+
+- La cobertura OSM de drenajes es incompleta (E9.3): un tramo lejos de un drenaje mapeado puede estar cerca de uno
+  no mapeado. Las 1543 partes son casi todas `drain` (1427).
+- La impermeabilidad hereda las limitaciones de T17: NDBI sin calibrar, suelo desnudo y pasto seco marcados como
+  construidos, 20 m de resolución.
+- GLO-30 es un DSM de 30 m (incluye edificios y vegetación) y data de 2011–2015 (TanDEM-X): peso bajo y solo
+  para análisis, nunca como relieve del mapa (§12).
+- Las clases son relativas a esta ciudad y a esta red; no comparan con otras ciudades ni con umbrales físicos.
+- `IdTramo` solo vale para el extracto con que se calculó: al cambiar el grafo hay que volver a correr y cargar.
+
 ## Fuentes, licencias y atribución
 
 | Fuente | Uso | Licencia | Cuenta |
@@ -107,6 +296,10 @@ nodata 0. Confirmar con la documentación de Element 84: **a verificar**.
 | Microsoft Planetary Computer, `sentinel-1-rtc` | S1 | CC BY 4.0 (campo `license` de la colección); datos de origen bajo el aviso legal de Copernicus Sentinel | No (token SAS anónimo; la colección dice que puede requerir cuenta) |
 | Copernicus Data Space Ecosystem | S2 y S1 detrás de `--s2-source cdse` / `--s1-source cdse` | Copernicus Sentinel Data Legal Notice | Sí: cuenta de Luis Janco (D33, PT-40), todavía no existe. Ruta **no probada**; S1 GRD además necesita calibración y corrección del terreno (no implementado) |
 | Open-Meteo Historical Weather API | Lluvia horaria para elegir el par S1 | CC BY 4.0 según open-meteo.com; condiciones **a verificar** (P9) | No |
+| WorldPop Global2 R2025A v1, constrained, 100 m (DOI 10.5258/SOTON/WP00839) | Población por hexágono | CC BY 4.0 | No |
+| Kontur Population Bolivia 2026-12-01 (HDX) | Solo control cruzado de la población | CC BY 4.0 | No |
+| Copernicus DEM GLO-30 Public, COG en AWS Open Data (Sinergise) | Posición topográfica relativa | Licencia de uso libre del Copernicus DEM (ESA) | No |
+| OpenStreetMap, extracto Geofabrik `bolivia-latest.osm.pbf` (2026-12-07T21:21:35Z) | Tramos (vía `alerta-build`) y drenaje | ODbL 1.0 | No |
 
 Atribución que va en cada capa (y que la web y la app deben mostrar):
 
@@ -114,8 +307,12 @@ Atribución que va en cada capa (y que la web y la app deben mostrar):
 - S1: «Contiene datos modificados de Copernicus Sentinel 2026, procesados por ESA; RTC de Microsoft
   Planetary Computer (procesamiento Catalyst), CC BY 4.0».
 - Si se muestra la lluvia: «Datos meteorológicos de Open-Meteo.com».
+- Población: «Población: WorldPop (www.worldpop.org), R2025A, CC BY 4.0».
+- Susceptibilidad: «© colaboradores de OpenStreetMap; Contiene datos modificados de Copernicus Sentinel 2026;
+  © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European
+  Union and ESA; all rights reserved» (texto exacto del DEM: **a verificar** con la licencia).
 
-## Corrida registrada (2026-12-09)
+## Corrida registrada de teledetección (2026-12-09)
 
 Máquina de desarrollo macOS, Python 3.15.2, rasterio 1.5.2, GDAL 3.12.2, numpy 2.5.5, pystac-client 0.9.1.
 
@@ -172,12 +369,19 @@ map-server/scripts/upload-data.sh usuario@servidor:/data/map-server/tiles/
 
 ## Relación con la materia de SIG (§12)
 
+Ver el §12 de `docs/fair/PLAN_IMPLEMENTACION_FERIA.md`.
+
+
 | Tema | Dónde aparece aquí |
 |---|---|
 | Teledetección | NDVI, NDBI y MNDWI con Sentinel-2; detección de agua con radar Sentinel-1 (Otsu, cambio en dB) |
 | Sistemas de referencia y proyecciones | Análisis en UTM 20S (EPSG:32720) para medir en metros; salida en Web Mercator (EPSG:3857) para servir |
 | Cartografía web | PMTiles raster, niveles de zoom justificados por resolución, capas raster y atribución |
-| Calidad de datos | Escena, fecha, fuente, licencia, parámetros y sumas SHA-256 en cada JSON; estado «no validado» explícito |
+| Calidad de datos | Escena, fecha, fuente, licencia, parámetros y sumas SHA-256 en cada JSON; estado «no validado» explícito; control cruzado WorldPop–Kontur; `IdTramo` verificado contra el `.pbf` |
+| Evaluación multicriterio | Susceptibilidad por tramo con AHP: matriz de comparación por pares justificada, autovector principal, CI y CR |
+| Geoprocesos vectoriales | Distancia tramo–drenaje (STRtree), muestreo de rásteres sobre líneas, agregación de población por hexágono |
+| Modelos digitales de elevación | Posición topográfica relativa (TPI) con GLO-30, con su advertencia de resolución |
+| Índices espaciales | H3 resolución 9 (el mismo índice que h3o en el motor) y STRtree para vecino más cercano |
 
 ## Limitaciones y preguntas abiertas
 
@@ -187,3 +391,9 @@ map-server/scripts/upload-data.sh usuario@servidor:/data/map-server/tiles/
 - Las overviews de los COG las calcula cada proveedor; el método de remuestreo es **a verificar**
   (entre Earth Search y Planetary Computer el NIR difiere ±0,06 en los percentiles 1/99 del mismo producto).
 - Ruta Copernicus (CDSE) pendiente de la cuenta (T3/PT-40).
+- Etapa 9: pasar los `CREATE TABLE` de `analysis/sql/` a un script numerado de `ScriptDatabase/`; ruta de carga en
+  el servidor y credenciales: a verificar.
+- Población: si WorldPop R2025A incorpora el Censo 2024 y por qué Kontur asigna ≈ 3,7 veces menos gente a la
+  mancha urbana: contrastar con el INE (a verificar).
+- Susceptibilidad: revisión de los juicios AHP por el equipo; validación con anegamientos reales (E12) y carga de
+  históricos con fuente y fecha; PMTiles vectorial cuando haya `tippecanoe` en la máquina de publicación.

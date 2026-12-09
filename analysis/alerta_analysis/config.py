@@ -141,3 +141,69 @@ OPEN_METEO = {
     "license": "CC BY 4.0 según open-meteo.com; condiciones de uso y atribución a verificar (P9)",
     "attribution": "Datos meteorológicos de Open-Meteo.com",
 }
+
+# --- Etapa 9 (PT-30, PT-33): población por hexágono y susceptibilidad por tramo -------------------------
+
+# H3 resolución 9 para población y accesibilidad (contrato de red vial, sección 7).
+H3_RESOLUTION = 9
+
+# P3 (D26): WorldPop elegida frente a Kontur Population; comparación en el README («Población»).
+# Datos de la API de WorldPop (https://hub.worldpop.org/rest/data/pop/G2_CN_POP_R25A_100m?iso3=BOL),
+# consultada el 2026-12-09: 16 archivos (años 2015–2030), todos con fecha de publicación 2025-09-01.
+WORLDPOP_DEFAULT_YEAR = 2026
+WORLDPOP = {
+    "id": "worldpop-r2025a-cn-100m",
+    "name": "WorldPop Global2 R2025A v1 — población restringida a asentamientos (constrained), 100 m",
+    "url_template": "https://data.worldpop.org/GIS/Population/Global_2015_2030/R2025A/{year}/BOL/v1/100m/"
+    "constrained/bol_pop_{year}_CN_100m_R2025A_v1.tif",
+    "api": "https://hub.worldpop.org/rest/data/pop/G2_CN_POP_R25A_100m?iso3=BOL",
+    "release_date": "2025-09-01",
+    "resolution": "3 segundos de arco (≈ 89 m × 92 m a −17,8°), EPSG:4326, personas por píxel",
+    "doi": "10.5258/SOTON/WP00839",
+    "license": "CC BY 4.0 (https://hub.worldpop.org/data/licence.txt)",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "citation": "Bondarenko M., Priyatikanto R., Tejedor-Garavito N., Zhang W., McKeen T., Cunningham A., Woods T., "
+    "Hilton J., Cihan D., Nosatiuk B., Brinkhoff T., Tatem A., Sorichetta A. 2025. Constrained estimates of "
+    "2015-2030 total number of people per grid square at a resolution of 3 arc (approximately 100m at the "
+    "equator) R2025A version v1. Global Demographic Data Project - Funded by The Bill and Melinda Gates "
+    "Foundation (INV-045237). WorldPop - School of Geography and Environmental Science, University of "
+    "Southampton. DOI:10.5258/SOTON/WP00839",
+    "attribution": "Población: WorldPop (www.worldpop.org), R2025A, CC BY 4.0",
+    "notes": "Versión alfa según WorldPop («may change over the coming year»). Los años posteriores al censo "
+    "usado como base son proyecciones; si R2025A ya incorpora el Censo 2024 de Bolivia: a verificar.",
+}
+
+# Kontur Population (alternativa evaluada en P3, usada solo como control cruzado de totales).
+# Datos de HDX (package kontur-population-bolivia-plurinational-state-of), consultado el 2026-12-09.
+KONTUR = {
+    "id": "kontur-population-bo-20261201",
+    "name": "Kontur Population — Bolivia, hexágonos H3 de 400 m (resolución 8)",
+    "url": "https://geodata-eu-central-1-kontur-public.s3.amazonaws.com/kontur_datasets/"
+    "kontur_population_BO_20261201.gpkg.gz",
+    "hdx": "https://data.humdata.org/dataset/kontur-population-bolivia-plurinational-state-of",
+    "release_date": "2026-12-01",
+    "resolution": "H3 resolución 8 (≈ 0,74 km² por celda)",
+    "license": "CC BY 4.0 (HDX: Creative Commons Attribution International)",
+    "attribution": "Kontur Population, CC BY 4.0",
+}
+
+# Copernicus DEM GLO-30 (DSM de 30 m), COG en AWS Open Data (Sinergise). Una sola tesela cubre el área.
+COPERNICUS_DEM = {
+    "id": "copernicus-dem-glo30-aws",
+    "name": "Copernicus DEM GLO-30 Public (DSM, 1 segundo de arco ≈ 30 m), COG en AWS Open Data",
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_S18_00_W064_00_DEM/"
+    "Copernicus_DSM_COG_10_S18_00_W064_00_DEM.tif",
+    "registry": "https://registry.opendata.aws/copernicus-dem/",
+    "version": "Copernicus DEM 2021 (registro de AWS Open Data); STAC de Planetary Computer: 2021-04-22",
+    "license": "Licencia de uso libre del Copernicus DEM (GLO-30 Public), ESA: "
+    "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/"
+    "collections-description/COP-DEM",
+    "attribution": "© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS "
+    "by the European Union and ESA; all rights reserved (texto exacto: a verificar con la licencia)",
+}
+
+OSM_LICENSE = {
+    "license": "ODbL 1.0 (OpenStreetMap)",
+    "attribution": "© colaboradores de OpenStreetMap",
+    "source": "Geofabrik bolivia-latest.osm.pbf (el mismo extracto de alerta-build)",
+}

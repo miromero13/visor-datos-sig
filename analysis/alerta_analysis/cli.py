@@ -1,11 +1,13 @@
-"""CLI: alerta-analysis {s2,s1,all,sources}."""
+"""CLI: alerta-analysis {s2,s1,all,poblacion,susceptibilidad,sources}."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import subprocess
 import sys
+import tempfile
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -13,18 +15,41 @@ from pathlib import Path
 from . import events
 from .config import (
     ANALYSIS_RESOLUTION_M,
+    COPERNICUS_DEM,
+    KONTUR,
     MIN_ZOOM,
+    OSM_LICENSE,
     S1_SOURCES,
     S2_MAX_SCENES,
     S2_SOURCES,
     SANTA_CRUZ_BBOX,
     SCENE_TIMEOUT_S,
     TILE_SIZE,
+    WORLDPOP,
+    WORLDPOP_DEFAULT_YEAR,
 )
 from .outputs import max_zoom_for_resolution
 
 DEFAULT_OUT = Path(__file__).resolve().parents[1] / "out"
 LAYERS = ("alerta-s2-construido", "alerta-s1-agua-nueva")
+
+
+def osm_cache_dir() -> Path:
+    """Caché de alerta-build (L10/L16): `ALERTA_OSM_CACHE`, o `$(getconf DARWIN_USER_TEMP_DIR)alerta-osm-cache`
+    en macOS (TMPDIR cambia por sesión), o `<tmp>/alerta-osm-cache`."""
+    env = os.environ.get("ALERTA_OSM_CACHE")
+    if env:
+        return Path(env)
+    if sys.platform == "darwin":
+        try:
+            base = subprocess.run(
+                ["getconf", "DARWIN_USER_TEMP_DIR"], capture_output=True, text=True, check=True, timeout=5
+            ).stdout.strip()
+            if base:
+                return Path(base) / "alerta-osm-cache"
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return Path(tempfile.gettempdir()) / "alerta-osm-cache"
 
 
 def _date(s: str) -> date:
@@ -114,6 +139,37 @@ def build_parser(today: date | None = None) -> argparse.ArgumentParser:
             s2_args(sp)
         if name in ("s1", "all"):
             s1_args(sp)
+    sp = sub.add_parser("poblacion", help="población WorldPop 100 m por hexágono H3 res. 9 (PT-30)")
+    sp.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    sp.add_argument("--bbox", type=_bbox, default=SANTA_CRUZ_BBOX, help="oeste,sur,este,norte en WGS84")
+    sp.add_argument(
+        "--worldpop-year", type=int, default=WORLDPOP_DEFAULT_YEAR, choices=range(2015, 2031), metavar="2015..2030"
+    )
+    sp.add_argument("--subpixel", type=int, default=3, help="subpíxeles por lado al asignar a celdas (por defecto 3)")
+    sp.add_argument("--no-kontur", action="store_true", help="sin el control cruzado con Kontur Population")
+
+    cache = osm_cache_dir()
+    sp = sub.add_parser("susceptibilidad", help="susceptibilidad a anegamiento por tramo, AHP (PT-33)")
+    sp.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    sp.add_argument("--bbox", type=_bbox, default=SANTA_CRUZ_BBOX, help="oeste,sur,este,norte en WGS84")
+    sp.add_argument(
+        "--graph", type=Path, default=cache / "santa-cruz.graph", help=f"por defecto {cache}/santa-cruz.graph"
+    )
+    sp.add_argument(
+        "--pbf", type=Path, default=cache / "bolivia-latest.osm.pbf", help="el mismo extracto con que se armó el grafo"
+    )
+    sp.add_argument(
+        "--s2-classes",
+        type=Path,
+        default=None,
+        help="COG de clases de alerta-s2-construido (por defecto <out>/alerta-s2-construido-clases.tif; si no "
+        "existe se calcula con `s2 --no-pmtiles`)",
+    )
+    sp.add_argument("--dem-url", default=COPERNICUS_DEM["url"])
+    sp.add_argument("--impervious-window-m", type=float, default=50.0)
+    sp.add_argument("--tpi-radius-m", type=float, default=500.0)
+    sp.add_argument("--sample-step-m", type=float, default=10.0)
+
     sub.add_parser("sources", help="fuentes, licencias y atribución")
     return p
 
@@ -141,6 +197,50 @@ def _summary(meta: dict) -> dict:
     }
 
 
+def _log(m: str) -> None:
+    print(m, file=sys.stderr, flush=True)
+
+
+def _run_susceptibilidad(args) -> int:
+    from .susceptibilidad import Options, run_susceptibilidad
+
+    s2_classes = args.s2_classes or args.out / "alerta-s2-construido-clases.tif"
+    for path, what in ((args.graph, "archivo de grafo (alerta-build)"), (args.pbf, "extracto .osm.pbf")):
+        if not path.exists():
+            _log(f"Falta el {what}: {path}. Ver engine/alerta-build/README.md o usar ALERTA_OSM_CACHE.")
+            return 2
+    if not s2_classes.exists():
+        from .pipeline import CommonOptions, S2Options, run_s2
+
+        _log(f"No existe {s2_classes}: se calcula Sentinel-2 acotado (s2 --no-pmtiles).")
+        start, end = events.default_dry_season(date.today())
+        run_s2(
+            CommonOptions(s2_classes.parent, args.bbox, pmtiles=False),
+            S2Options(S2_SOURCES["planetary-computer"], start, end),
+            log=_log,
+        )
+    meta = run_susceptibilidad(
+        Options(
+            args.out,
+            args.bbox,
+            args.graph,
+            args.pbf,
+            s2_classes,
+            args.dem_url,
+            args.impervious_window_m,
+            args.tpi_radius_m,
+            args.sample_step_m,
+        ),
+        log=_log,
+    )
+    keys = ("capa", "version_modelo", "resultado", "validacion", "archivos", "tiempos", "duracion_s")
+    summary = {k: meta[k] for k in keys}
+    summary["ahp"] = {k: meta["ahp"][k] for k in ("pesos", "razon_consistencia_cr")}
+    summary["verificacion_id_tramo"] = meta["red_vial"]["verificacion_id_tramo"]["coinciden_todos"]
+    print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
+    return 0
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "sources":
@@ -151,7 +251,25 @@ def main(argv=None) -> int:
                     f"\n  Atribución: {s.attribution}\n  Cuenta: {'sí' if s.requires_account else 'no'} · "
                     f"Probada: {'sí' if s.tested else 'no'}{(chr(10) + '  ' + s.notes) if s.notes else ''}"
                 )
+        for kind, s in (("Población", WORLDPOP), ("Población (control)", KONTUR), ("DEM", COPERNICUS_DEM)):
+            print(f"[{kind}] {s['id']}: {s['name']}\n  Licencia: {s['license']}\n  Atribución: {s['attribution']}")
+        print(f"[Red vial y drenaje] {OSM_LICENSE['source']}\n  Licencia: {OSM_LICENSE['license']}")
         return 0
+    if args.command == "poblacion":
+        from .poblacion import run_poblacion
+
+        meta = run_poblacion(args.out, args.bbox, args.worldpop_year, args.subpixel, not args.no_kontur, log=_log)
+        print(
+            json.dumps(
+                {k: meta[k] for k in ("capa", "resultado", "comparacion_kontur", "archivos", "duracion_s")},
+                ensure_ascii=False,
+                indent=2,
+                default=str,
+            )
+        )
+        return 0
+    if args.command == "susceptibilidad":
+        return _run_susceptibilidad(args)
 
     from .pipeline import CommonOptions, S1Options, S2Options, run_s1, run_s2
 

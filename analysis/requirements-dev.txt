@@ -31,6 +31,8 @@ cligj==0.7.2
     # via
     #   rio-pmtiles
     #   supermercado
+h3==4.5.1
+    # via alerta-analysis (pyproject.toml)
 idna==3.21
     # via requests
 iniconfig==2.3.1
@@ -45,6 +47,8 @@ numpy==2.5.5
     #   rasterio
     #   shapely
     #   supermercado
+osmium==4.3.2
+    # via alerta-analysis (pyproject.toml)
 packaging==26.4
     # via
     #   planetary-computer
@@ -169,6 +173,7 @@ rasterio==1.5.2
 requests==2.34.2
     # via
     #   alerta-analysis (pyproject.toml)
+    #   osmium
     #   planetary-computer
     #   pystac-client
 rio-pmtiles==1.2.2
@@ -176,7 +181,9 @@ rio-pmtiles==1.2.2
 ruff==0.17.6
     # via alerta-analysis (pyproject.toml)
 shapely==2.2.0
-    # via rio-pmtiles
+    # via
+    #   alerta-analysis (pyproject.toml)
+    #   rio-pmtiles
 supermercado==0.4.0
     # via rio-pmtiles
 tqdm==4.70.1
