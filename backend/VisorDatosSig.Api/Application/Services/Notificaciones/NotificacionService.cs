@@ -37,8 +37,9 @@ public sealed class ColaNotificaciones(ILogger<ColaNotificaciones> logger)
 
 /// <summary>
 /// The incident hook of Etapa 8: a new report (Pendiente) queues the push to validators (PT-47); an incident that becomes
-/// Validado or Derivado queues the zone notice (PT-28). Every other transition notifies nobody. The crew hook (Etapa 7):
-/// an order assigned to a crew account queues the push to that account's devices.
+/// Validado or Derivado queues the zone notice (PT-28); an incident that becomes Validado, Rechazado, Fusionado, Derivado
+/// or Resuelto queues the state-change push to the reporting account (T29). The crew hook (Etapa 7): an order assigned to
+/// a crew account queues the push to that account's devices.
 /// </summary>
 public sealed class NotificacionObservador(ColaNotificaciones cola) : IIncidenteObservador, IOrdenCuadrillaObservador
 {
@@ -58,6 +59,8 @@ public sealed class NotificacionObservador(ColaNotificaciones cola) : IIncidente
     public Task EstadoCambiadoAsync(Incidente antes, Incidente despues, TipoIncidente? tipo, CancellationToken cancellationToken)
     {
         if (EstadosIncidente.Publicos.Contains(despues.Estado)) cola.Encolar(new TrabajoNotificacion(TiposNotificacion.IncidenteCerca, despues, tipo));
+        if (despues.Estado != antes.Estado && despues.IdCuentaReportante is not null && TiposNotificacion.PorCambioEstado(despues.Estado) is { } tipoCambio)
+            cola.Encolar(new TrabajoNotificacion(tipoCambio, despues, tipo));
         return Task.CompletedTask;
     }
 }
@@ -77,6 +80,7 @@ internal sealed class NotificacionHostedService(ColaNotificaciones cola, Notific
                     {
                         TiposNotificacion.ReportePendiente => await servicio.AvisarReportePendienteAsync(trabajo.Incidente, trabajo.TipoIncidente, stoppingToken),
                         TiposNotificacion.OrdenAsignada => await servicio.AvisarOrdenAsignadaAsync(trabajo.Orden!, trabajo.Incidente, trabajo.TipoIncidente, stoppingToken),
+                        var t when TiposNotificacion.EsCambioEstado(t) => await servicio.AvisarCambioEstadoReporteAsync(trabajo.Incidente, trabajo.TipoIncidente, stoppingToken),
                         _ => await servicio.AvisarIncidenteCercaAsync(trabajo.Incidente, trabajo.TipoIncidente, stoppingToken)
                     };
                 }
@@ -117,6 +121,31 @@ public sealed class NotificacionService(
     public const string TituloIncidenteCerca = "Aviso cerca de tu lugar guardado";
     public const string TituloReportePendiente = "Nuevo reporte para revisar";
     public const string TituloOrdenAsignada = "Nueva orden de cuadrilla";
+    public const string TituloCambioEstadoReporte = "Cambio de estado de tu reporte";
+
+    /// <summary>To the reporting account when its report becomes Validado, Rechazado, Fusionado, Derivado or Resuelto (Etapa 8).</summary>
+    public static MensajePush MensajeCambioEstadoReporte(Incidente incidente, TipoIncidente? tipo)
+    {
+        var etiqueta = tipo is null ? "Tu reporte" : $"Tu reporte de {tipo.Nombre}";
+        var cuerpo = incidente.Estado switch
+        {
+            EstadosIncidente.Validado => $"{etiqueta} fue validado. Podés seguirlo en Mis reportes.",
+            EstadosIncidente.Rechazado => $"{etiqueta} fue rechazado. Revisá el detalle en Mis reportes.",
+            EstadosIncidente.Fusionado => $"{etiqueta} se fusionó con otro reporte cercano. Seguí su estado en Mis reportes.",
+            EstadosIncidente.Derivado => $"{etiqueta} fue derivado a la entidad responsable. Mirá el canal oficial en Mis reportes.",
+            EstadosIncidente.Resuelto => $"{etiqueta} fue marcado como resuelto. Gracias por avisar.",
+            _ => $"{etiqueta} cambió a estado {incidente.Estado}. Revisalo en Mis reportes."
+        };
+        return new(
+            TituloCambioEstadoReporte,
+            cuerpo,
+            new Dictionary<string, string>
+            {
+                ["tipo"] = TiposNotificacion.CambioEstadoReporte,
+                ["idIncidente"] = incidente.IdIncidente.ToString(),
+                ["estado"] = incidente.Estado
+            });
+    }
 
     /// <summary>To the crew: no coordinates or description in the payload; the app reads the order from <c>/api/cuadrillas/mis-ordenes</c>.</summary>
     public static MensajePush MensajeOrdenAsignada(OrdenCuadrilla orden, Incidente incidente, TipoIncidente? tipo) => new(
@@ -197,6 +226,24 @@ public sealed class NotificacionService(
         var porCuenta = new Dictionary<Guid, IReadOnlyList<DispositivoPush>> { [cuenta] = propios.Where(d => d.IdCuenta == cuenta).ToList() };
         var avisadas = await EnviarAsync(TiposNotificacion.OrdenAsignada, incidente.IdIncidente, porCuenta, MensajeOrdenAsignada(orden, incidente, tipo), cancellationToken);
         logger.LogInformation("Notificaciones: orden {IdOrden} avisada a {Cuentas} cuadrillas.", orden.IdOrden, avisadas);
+        return avisadas;
+    }
+
+    /// <summary>
+    /// The reporting account when its report becomes Validado, Rechazado, Fusionado, Derivado or Resuelto (Etapa 8).
+    /// No push and no <c>NotificacionesEnviadas</c> row when the account was anonymized/deleted/suspended or has no active device.
+    /// Deduplicated per (state type, account, incident). Returns the accounts claimed (0 or 1).
+    /// </summary>
+    public async Task<int> AvisarCambioEstadoReporteAsync(Incidente incidente, TipoIncidente? tipo, CancellationToken cancellationToken)
+    {
+        if (incidente.IdCuentaReportante is not { } cuenta || TiposNotificacion.PorCambioEstado(incidente.Estado) is not { } tipoNotificacion) return 0;
+        var activos = (await dispositivos.ListarActivosDeCuentasAsync([cuenta], cancellationToken))
+            .Where(d => d.IdCuenta == cuenta)
+            .ToList();
+        if (activos.Count == 0) return 0;
+        var porCuenta = new Dictionary<Guid, IReadOnlyList<DispositivoPush>> { [cuenta] = activos };
+        var avisadas = await EnviarAsync(tipoNotificacion, incidente.IdIncidente, porCuenta, MensajeCambioEstadoReporte(incidente, tipo), cancellationToken);
+        logger.LogInformation("Notificaciones: cambio de estado {Estado} del incidente {IdIncidente} avisado a {Cuentas} cuenta reportante.", incidente.Estado, incidente.IdIncidente, avisadas);
         return avisadas;
     }
 

@@ -63,8 +63,8 @@ también se borran sus suscripciones.
 - **Destinatarios:** las cuentas activas con al menos un lugar con `RecibirAvisos` cuya
   celda esté a `Notificaciones__AnillosH3` (k, 1; de 0 a 5) anillos H3 o menos de la
   celda del incidente.
-- Nadie fuera de esa zona recibe el aviso. Las transiciones a `Rechazado`, `Fusionado`,
-  `Resuelto` o `Expirado` no avisan a nadie.
+- Nadie fuera de esa zona recibe el aviso de zona. Las transiciones a `Rechazado`,
+  `Fusionado`, `Resuelto` o `Expirado` no envían aviso de zona (`IncidenteCerca`).
 - **Deduplicación:** antes de enviar se reserva la fila (`Tipo`, `IdCuenta`,
   `IdIncidente`) en `NotificacionesEnviadas` con `Resultado = Pendiente`. Si ya existe,
   no se envía, aunque la cuenta tenga dos lugares en la zona o el incidente pase de
@@ -89,6 +89,27 @@ registrada es `NativeH3Vecindad`, que llama a `AlertaH3.GridDisk` (`alerta_h3_gr
 `k = 1` es exactamente la celda del incidente y sus 6 vecinas (7 celdas; 6 en un
 pentágono). Un incidente guardado sin `CeldaH3` la toma de su punto (`NativeH3Indexer`). Una
 celda inválida o un `k` fuera de 0..10 dan una zona vacía: no se avisa a nadie y no falla.
+
+## Push a la cuenta reportante por cambio de estado (Etapa 8, T29)
+
+- **Disparador:** un incidente cambia a `Validado`, `Rechazado`, `Fusionado`, `Derivado`
+  o `Resuelto` (incluyendo la resolución desde una ejecución de cuadrilla `Resuelto` y la
+  fusión del reporte absorbido). `Expirado` no envía aviso.
+- **Destinatarios:** los dispositivos activos de la cuenta reportante
+  (`Incidentes.IdCuentaReportante`), solo si la cuenta sigue activa y tiene al menos un
+  dispositivo activo. Si la cuenta fue eliminada/anonimizada, está suspendida o no tiene
+  dispositivos activos, no se envía nada ni se inserta fila en `NotificacionesEnviadas`.
+- **Copia** (voseo, D21):
+  - título: «Cambio de estado de tu reporte»;
+  - cuerpo según el estado destino (sin coordenadas, descripción, cuenta ni código de
+    seguimiento).
+- **Datos del mensaje:** `tipo = CambioEstadoReporte`, `idIncidente` y `estado`.
+- **Deduplicación y registro:** se registra en `NotificacionesEnviadas` con `Tipo` por
+  estado destino (`ReporteValidado`, `ReporteRechazado`, `ReporteFusionado`,
+  `ReporteDerivado`, `ReporteResuelto`), de modo que un mismo incidente puede avisar
+  `Validado` → `Derivado` → `Resuelto` sin chocar con `UX_NotificacionesEnviadas_TipoCuentaIncidente`,
+  mientras evita duplicados para el mismo estado. Los tokens inválidos se desactivan y la
+  eliminación de cuenta borra estas filas igual que las demás.
 
 ## Push a validadores (PT-47, V27)
 

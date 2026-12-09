@@ -212,4 +212,33 @@ public sealed class SqlNotificacionRepositoryTests : IAsyncLifetime
         Assert.Single(await dispositivos.ListarActivosDeCuentasAsync([beto], CancellationToken.None));
         Assert.Equal(1, await Scalar($"SELECT COUNT(*) FROM dbo.NotificacionesEnviadas WHERE IdCuenta = '{beto}'"));
     }
+
+    [SqlServerContainerFact]
+    public async Task Reporter_state_changes_are_claimed_per_state_and_skip_suspended_accounts()
+    {
+        var dispositivos = new SqlDispositivoPushRepository(configuration);
+        var notificaciones = new SqlNotificacionRepository(configuration);
+        var incidente = Guid.NewGuid();
+        await new SqlIncidenteRepository(configuration).InsertarAsync(new Incidente(incidente, "AC-00000-00011", 6, EstadosIncidente.Validado, -17.78, -63.18, 1, null, null, null, OrigenesIncidente.Ciudadano, ana, null, T0), CancellationToken.None);
+        await dispositivos.RegistrarAsync(ana, "token-ana-estado", "Android", false, T0, CancellationToken.None);
+        await dispositivos.RegistrarAsync(suspendida, "token-sus-estado", "Android", false, T0, CancellationToken.None);
+
+        // Active-account filter on ListarActivosDeCuentasAsync excludes suspended accounts.
+        var activos = await dispositivos.ListarActivosDeCuentasAsync([ana, suspendida], CancellationToken.None);
+        Assert.Equal([ana], activos.Select(d => d.IdCuenta));
+
+        // Distinct state-change types for the same (account, incident) each claim once; duplicates return null.
+        var val = await notificaciones.ReclamarAsync(TiposNotificacion.ReporteValidado, ana, incidente, T0, CancellationToken.None);
+        var der = await notificaciones.ReclamarAsync(TiposNotificacion.ReporteDerivado, ana, incidente, T0.AddMinutes(1), CancellationToken.None);
+        var res = await notificaciones.ReclamarAsync(TiposNotificacion.ReporteResuelto, ana, incidente, T0.AddMinutes(2), CancellationToken.None);
+        var dup = await notificaciones.ReclamarAsync(TiposNotificacion.ReporteResuelto, ana, incidente, T0.AddMinutes(3), CancellationToken.None);
+        Assert.NotNull(val);
+        Assert.NotNull(der);
+        Assert.NotNull(res);
+        Assert.Null(dup);
+        Assert.Equal(3, await Scalar($"SELECT COUNT(*) FROM dbo.NotificacionesEnviadas WHERE IdCuenta = '{ana}' AND IdIncidente = '{incidente}'"));
+
+        await new SqlDatosDeCuenta(configuration).EliminarAsync(ana, T0.AddMinutes(4), CancellationToken.None);
+        Assert.Equal(0, await Scalar($"SELECT COUNT(*) FROM dbo.NotificacionesEnviadas WHERE IdCuenta = '{ana}'"));
+    }
 }

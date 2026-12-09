@@ -31,6 +31,31 @@ public static class TiposNotificacion
     public const string ReportePendiente = "ReportePendiente";
     /// <summary>A crew order assigned to the account (Etapa 7); once per (account, incident).</summary>
     public const string OrdenAsignada = "OrdenAsignada";
+    /// <summary>Payload data["tipo"] for the "Cambio de estado de mi reporte" push (Etapa 8).</summary>
+    public const string CambioEstadoReporte = "CambioEstadoReporte";
+    /// <summary>Reporter notified that their incident became Validado (Etapa 8).</summary>
+    public const string ReporteValidado = "ReporteValidado";
+    /// <summary>Reporter notified that their incident became Rechazado (Etapa 8).</summary>
+    public const string ReporteRechazado = "ReporteRechazado";
+    /// <summary>Reporter notified that their incident became Fusionado (Etapa 8).</summary>
+    public const string ReporteFusionado = "ReporteFusionado";
+    /// <summary>Reporter notified that their incident became Derivado (Etapa 8).</summary>
+    public const string ReporteDerivado = "ReporteDerivado";
+    /// <summary>Reporter notified that their incident became Resuelto (Etapa 8).</summary>
+    public const string ReporteResuelto = "ReporteResuelto";
+
+    /// <summary>Maps an incident target state that notifies the reporter to its <c>NotificacionesEnviadas.Tipo</c> value, or null.</summary>
+    public static string? PorCambioEstado(string estado) => estado switch
+    {
+        EstadosIncidente.Validado => ReporteValidado,
+        EstadosIncidente.Rechazado => ReporteRechazado,
+        EstadosIncidente.Fusionado => ReporteFusionado,
+        EstadosIncidente.Derivado => ReporteDerivado,
+        EstadosIncidente.Resuelto => ReporteResuelto,
+        _ => null
+    };
+
+    public static bool EsCambioEstado(string tipo) => tipo is ReporteValidado or ReporteRechazado or ReporteFusionado or ReporteDerivado or ReporteResuelto;
 }
 
 /// <summary>Values of <c>dbo.NotificacionesEnviadas.Resultado</c>.</summary>

@@ -130,7 +130,7 @@ internal sealed class InMemoryNotificaciones(InMemoryCuentas cuentas) : ILugarRe
 
     public Task<IReadOnlyList<DispositivoPush>> ListarActivosDeCuentasAsync(IReadOnlyCollection<Guid> cuentasPedidas, CancellationToken cancellationToken)
     {
-        lock (sync) return Task.FromResult<IReadOnlyList<DispositivoPush>>(Dispositivos.Where(d => d.Activo && cuentasPedidas.Contains(d.IdCuenta)).ToList());
+        lock (sync) return Task.FromResult<IReadOnlyList<DispositivoPush>>(Dispositivos.Where(d => d.Activo && Activa(d.IdCuenta) && cuentasPedidas.Contains(d.IdCuenta)).ToList());
     }
 
     public Task<IReadOnlyList<DispositivoPush>> ListarActivosDeValidadoresAsync(CancellationToken cancellationToken)

@@ -21,7 +21,7 @@ public sealed class NotificacionZonaTests
     public async Task A_validated_incident_notifies_the_accounts_with_a_saved_place_in_the_zone_and_nobody_else_V17()
     {
         await using var host = await NotificacionesHost.StartAsync(new Dictionary<string, string?> { ["Notificaciones:AnillosH3"] = "1" });
-        var (reporta, _) = await host.Incidentes.Ciudadano();
+        var (reporta, idReporta) = await host.Incidentes.Ciudadano();
         var (validador, _) = await host.Incidentes.ConRoles(RolesAlerta.Validador);
         var (cerca, idCerca) = await host.Incidentes.Ciudadano();
         var (vecina, idVecina) = await host.Incidentes.Ciudadano();
@@ -41,9 +41,9 @@ public sealed class NotificacionZonaTests
         Assert.Empty(host.Sender.Envios); // a pending report notifies no citizen (D25)
 
         Assert.Equal(HttpStatusCode.OK, (await host.Incidentes.Accion(validador, id, "validar")).StatusCode);
-        await host.EsperarProcesados(2);
+        await host.EsperarProcesados(3); // ReportePendiente + IncidenteCerca + ReporteValidado
 
-        var (tokens, mensaje) = Assert.Single(host.Sender.Envios);
+        var (tokens, mensaje) = Assert.Single(host.Sender.Envios, e => e.Mensaje.Datos.GetValueOrDefault("tipo") == TiposNotificacion.IncidenteCerca);
         Assert.Equal(["token-cerca", "token-vecina"], tokens.Order());
         Assert.Equal("Aviso cerca de tu lugar guardado", mensaje.Titulo);
         Assert.Equal("Bache confirmado cerca de un lugar que guardaste. Mirá el mapa y, si podés, evitá la zona.", mensaje.Cuerpo);
@@ -51,18 +51,21 @@ public sealed class NotificacionZonaTests
         Assert.Equal(new Dictionary<string, string> { ["tipo"] = "IncidenteCerca", ["idIncidente"] = id.ToString(), ["idTipo"] = "6", ["categoria"] = "TransitoVias" },
             mensaje.Datos.OrderBy(d => d.Key).ToDictionary());
         Assert.Contains(host.Vecindad.Calls, c => c == (GridH3.Celda(Punto.Lat, Punto.Lon), 1));
-        var enviadas = host.Datos.EnviadasSnapshot();
-        Assert.Equal(new[] { idCerca, idVecina }.Order(), enviadas.Select(e => e.IdCuenta).Order());
-        Assert.All(enviadas, e => Assert.Equal((TiposNotificacion.IncidenteCerca, id, ResultadosNotificacion.Enviado, host.Incidentes.Reloj.Now), (e.Tipo, e.IdIncidente, e.Resultado, e.Fecha)));
-        Assert.DoesNotContain(enviadas, e => e.IdCuenta == idLejos || e.IdCuenta == idSinAvisos);
+        var enviadasZona = host.Datos.EnviadasSnapshot().Where(e => e.Tipo == TiposNotificacion.IncidenteCerca).ToList();
+        Assert.Equal(new[] { idCerca, idVecina }.Order(), enviadasZona.Select(e => e.IdCuenta).Order());
+        Assert.All(enviadasZona, e => Assert.Equal((TiposNotificacion.IncidenteCerca, id, ResultadosNotificacion.Enviado, host.Incidentes.Reloj.Now), (e.Tipo, e.IdIncidente, e.Resultado, e.Fecha)));
+        Assert.DoesNotContain(enviadasZona, e => e.IdCuenta == idLejos || e.IdCuenta == idSinAvisos || e.IdCuenta == idReporta);
         Assert.All(host.Datos.DispositivosSnapshot().Where(d => d.TokenFcm is "token-cerca" or "token-vecina"), d => Assert.Equal(host.Incidentes.Reloj.Now, d.UltimoUso));
+        // The reporter receives the state-change notice (T29), not the zone notice.
+        var cambioEstado = Assert.Single(host.Sender.Envios, e => e.Mensaje.Datos.GetValueOrDefault("tipo") == TiposNotificacion.CambioEstadoReporte);
+        Assert.Equal(["token-reporta"], cambioEstado.Tokens);
     }
 
     [Fact]
     public async Task The_number_of_rings_comes_from_configuration()
     {
         await using var host = await NotificacionesHost.StartAsync(new Dictionary<string, string?> { ["Notificaciones:AnillosH3"] = "2" });
-        var (reporta, _) = await host.Incidentes.Ciudadano();
+        var (reporta, idReporta) = await host.Incidentes.Ciudadano();
         var (validador, _) = await host.Incidentes.ConRoles(RolesAlerta.Validador);
         var (lejos, idLejos) = await host.Incidentes.Ciudadano();
         await host.GuardarLugarOk(lejos, "Casa", AnilloDos);
@@ -81,7 +84,7 @@ public sealed class NotificacionZonaTests
     public async Task An_account_is_notified_once_per_incident_even_when_it_is_validated_and_then_derived()
     {
         await using var host = await NotificacionesHost.StartAsync();
-        var (reporta, _) = await host.Incidentes.Ciudadano();
+        var (reporta, idReporta) = await host.Incidentes.Ciudadano();
         var (validador, _) = await host.Incidentes.ConRoles(RolesAlerta.Validador);
         var (admin, _) = await host.Incidentes.ConRoles(RolesAlerta.Administrador);
         var (cerca, idCerca) = await host.Incidentes.Ciudadano();
@@ -104,7 +107,7 @@ public sealed class NotificacionZonaTests
     public async Task A_derived_incident_notifies_the_zone_too()
     {
         await using var host = await NotificacionesHost.StartAsync();
-        var (reporta, _) = await host.Incidentes.Ciudadano();
+        var (reporta, idReporta) = await host.Incidentes.Ciudadano();
         var (validador, _) = await host.Incidentes.ConRoles(RolesAlerta.Validador);
         var (admin, _) = await host.Incidentes.ConRoles(RolesAlerta.Administrador);
         var entidad = await NotificacionesHost.Data(await host.Host.Send(HttpMethod.Post, "/api/admin/entidades", admin, new { nombre = "Entidad de prueba" }));
@@ -127,7 +130,7 @@ public sealed class NotificacionZonaTests
     public async Task Rejected_and_merged_reports_notify_nobody()
     {
         await using var host = await NotificacionesHost.StartAsync();
-        var (reporta, _) = await host.Incidentes.Ciudadano();
+        var (reporta, idReporta) = await host.Incidentes.Ciudadano();
         var (validador, _) = await host.Incidentes.ConRoles(RolesAlerta.Validador);
         var (cerca, _) = await host.Incidentes.Ciudadano();
         await host.GuardarLugarOk(cerca, "Casa", MismaCelda);
@@ -141,7 +144,7 @@ public sealed class NotificacionZonaTests
         // A validation far from every place: the queue is FIFO, so once it is processed nothing earlier is left.
         var lejano = await host.Incidentes.ReportarOk(reporta, Bache, (-17.70, -63.10));
         Assert.Equal(HttpStatusCode.OK, (await host.Incidentes.Accion(validador, lejano, "validar")).StatusCode);
-        await host.EsperarProcesados(5);
+        await host.EsperarProcesados(8); // 4 ReportePendiente + ReporteRechazado + ReporteFusionado + IncidenteCerca + ReporteValidado
 
         Assert.Empty(host.Sender.Envios);
         Assert.Empty(host.Datos.EnviadasSnapshot());
@@ -151,7 +154,7 @@ public sealed class NotificacionZonaTests
     public async Task A_token_that_FCM_reports_as_unregistered_is_deactivated()
     {
         await using var host = await NotificacionesHost.StartAsync();
-        var (reporta, _) = await host.Incidentes.Ciudadano();
+        var (reporta, idReporta) = await host.Incidentes.Ciudadano();
         var (validador, _) = await host.Incidentes.ConRoles(RolesAlerta.Validador);
         var (cerca, idCerca) = await host.Incidentes.Ciudadano();
         await host.GuardarLugarOk(cerca, "Casa", MismaCelda);
@@ -175,7 +178,7 @@ public sealed class NotificacionZonaTests
     public async Task An_account_in_the_zone_without_devices_is_recorded_and_nothing_is_sent()
     {
         await using var host = await NotificacionesHost.StartAsync();
-        var (reporta, _) = await host.Incidentes.Ciudadano();
+        var (reporta, idReporta) = await host.Incidentes.Ciudadano();
         var (validador, _) = await host.Incidentes.ConRoles(RolesAlerta.Validador);
         var (cerca, idCerca) = await host.Incidentes.Ciudadano();
         await host.GuardarLugarOk(cerca, "Casa", MismaCelda);
@@ -192,7 +195,7 @@ public sealed class NotificacionZonaTests
     public async Task A_failing_sender_never_fails_the_report_or_the_validation()
     {
         await using var host = await NotificacionesHost.StartAsync();
-        var (reporta, _) = await host.Incidentes.Ciudadano();
+        var (reporta, idReporta) = await host.Incidentes.Ciudadano();
         var (validador, idValidador) = await host.Incidentes.ConRoles(RolesAlerta.Validador);
         var (cerca, idCerca) = await host.Incidentes.Ciudadano();
         await host.GuardarLugarOk(cerca, "Casa", MismaCelda);
@@ -216,7 +219,7 @@ public sealed class NotificacionZonaTests
         var handler = new FakeFcm();
         await using var host = await NotificacionesHost.StartAsync(services: s =>
             s.AddSingleton<IPushSender>(new FcmHttpV1Sender(new FcmOptions(), new HttpClient(handler), TimeProvider.System, NullLogger<FcmHttpV1Sender>.Instance)));
-        var (reporta, _) = await host.Incidentes.Ciudadano();
+        var (reporta, idReporta) = await host.Incidentes.Ciudadano();
         var (validador, _) = await host.Incidentes.ConRoles(RolesAlerta.Validador);
         var (cerca, idCerca) = await host.Incidentes.Ciudadano();
         await host.GuardarLugarOk(cerca, "Casa", MismaCelda);
@@ -237,7 +240,7 @@ public sealed class NotificacionZonaTests
     public async Task A_new_pending_report_pushes_only_to_validators_who_opted_in_and_is_not_published_V27()
     {
         await using var host = await NotificacionesHost.StartAsync();
-        var (reporta, _) = await host.Incidentes.Ciudadano();
+        var (reporta, idReporta) = await host.Incidentes.Ciudadano();
         var (conAviso, idConAviso) = await host.Incidentes.ConRoles(RolesAlerta.Validador);
         var (sinAviso, _) = await host.Incidentes.ConRoles(RolesAlerta.Validador);
         var (cuadrilla, _) = await host.Incidentes.ConRoles(RolesAlerta.Cuadrilla);
@@ -267,7 +270,7 @@ public sealed class NotificacionZonaTests
     public async Task A_validator_who_loses_the_role_stops_receiving_pending_reports()
     {
         await using var host = await NotificacionesHost.StartAsync();
-        var (reporta, _) = await host.Incidentes.Ciudadano();
+        var (reporta, idReporta) = await host.Incidentes.Ciudadano();
         var (validador, idValidador) = await host.Incidentes.ConRoles(RolesAlerta.Validador);
         await host.RegistrarDispositivoOk(validador, "token-validador", avisosPendientes: true);
         await host.Host.Store.SetRolesAsync(idValidador, [RolesAlerta.Ciudadano], Guid.NewGuid(), DateTimeOffset.UtcNow, CancellationToken.None);

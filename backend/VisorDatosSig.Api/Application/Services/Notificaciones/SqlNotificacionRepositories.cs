@@ -213,7 +213,11 @@ public sealed class SqlDispositivoPushRepository(IConfiguration configuration) :
         {
             await using var command = connection.CreateCommand();
             var lista = SqlNotificaciones.Lista(command, "c", lote, SqlDbType.UniqueIdentifier);
-            command.CommandText = $"SELECT {Columnas} FROM dbo.DispositivosPush d WHERE d.Activo = 1 AND d.IdCuenta IN ({lista});";
+            command.CommandText = $"""
+                SELECT {Columnas}
+                FROM dbo.DispositivosPush d JOIN dbo.Cuentas c ON c.IdCuenta = d.IdCuenta
+                WHERE d.Activo = 1 AND c.Estado = 'Activa' AND d.IdCuenta IN ({lista});
+                """;
             result.AddRange(await LeerTodosAsync(command, cancellationToken));
         }
         return result;
