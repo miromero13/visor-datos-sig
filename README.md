@@ -272,7 +272,7 @@ export CONFIRMAR_RESTAURACION=VisorDatosSIG
 export ALERTA_BUILD_WORKDIR=<carpeta-de-trabajo>
 
 # --- CI (.github/workflows/*.yml) ---
-# Los workflows no usan secretos de GitHub. GitHub define CI=true, que habilita las pruebas de SQL Server del backend.
+# GitHub define CI=true, que habilita las pruebas de SQL Server del backend.
 export CI=true
 # analysis.yml: omite las pruebas con red.
 export ALERTA_ANALYSIS_OFFLINE=1
@@ -289,6 +289,28 @@ export PROPTEST_CASES=2048
 export MSSQL_SA_PASSWORD='<secreto-de-prueba>'
 export ALERTA_TEST_SQLSERVER='Server=tcp:localhost,1433;User Id=sa;Password=<secreto-de-prueba>;TrustServerCertificate=true;Encrypt=true'
 export ALERTA_TEST_SQLSERVER_REQUIRED=1
+# ci.yml, job alerta-crusena: secretos de GitHub (Settings → Secrets) para firmar el AAB de release. Opcionales: sin
+# ALERTA_RELEASE_KEYSTORE_BASE64 el AAB sale sin firmar. Los cuatro son secretos.
+export ALERTA_RELEASE_KEYSTORE_BASE64=<keystore-en-base64>
+export ALERTA_RELEASE_STORE_PASSWORD=<secreto>
+export ALERTA_RELEASE_KEY_ALIAS=<alias>
+export ALERTA_RELEASE_KEY_PASSWORD=<secreto>
+# ci.yml, job alerta-crusena: versionCode del AAB; el workflow usa github.run_number. No es secreto.
+export ALERTA_VERSION_CODE=<numero-de-corrida>
+
+# --- Desarrollo local (scripts/dev/; SQL Server en Docker solo para levantar las apps, nunca para las pruebas) ---
+# Carpeta fuera del repo con la contraseña de sa generada (sa-password, permisos 600) y las fotos locales.
+# Opcional; por defecto ~/.config/visor-datos-sig. No es secreto (el archivo sí lo es).
+export VISOR_DEV_DIR=~/.config/visor-datos-sig
+# Nombre del contenedor de SQL Server local. Opcional; por defecto visor-sql-local. No es secreto.
+export VISOR_SQL_CONTAINER=visor-sql-local
+# Puerto local (solo 127.0.0.1) del SQL Server de desarrollo. Opcional; por defecto 1433. No es secreto.
+export VISOR_SQL_PORT=1433
+# Imagen del SQL Server de desarrollo (x86, corre con Rosetta en Apple Silicon). Opcional; por defecto
+# mcr.microsoft.com/mssql/server:2022-latest. No es secreto.
+export VISOR_SQL_IMAGE=mcr.microsoft.com/mssql/server:2022-latest
+# Base que usa entorno-local.sh en ConnectionStrings__MigrationDb. Opcional; por defecto VisorDatosSIG. No es secreto.
+export VISOR_SQL_DATABASE=VisorDatosSIG
 ```
 
 ---
