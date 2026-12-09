@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dirección 03 Ruta segura: cartel verde vial, fondo claro. -->
+    <color name="sign_green">#FF0B5A34</color>
+    <color name="paper">#FFF5F5F0</color>
+    <color name="warn_yellow">#FFFFCC00</color>
+</resources>

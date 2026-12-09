@@ -68,3 +68,43 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew --no-daemon testDebugUnitTest
+
+  alerta-crusena:
+    name: Alerta Cruceña · Android (pruebas y APK debug)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+          add-to-path: false
+      - name: Instalar cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: libalerta_uniffi.so por ABI (alerta-core, UniFFI)
+        working-directory: engine
+        run: >-
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -P 26
+          -o bindings/android/alerta-core-android/src/main/jniLibs
+          build --release --locked -p alerta-uniffi
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Pruebas unitarias y APK debug
+        working-directory: alerta-crusena
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alerta-crusena-test-results
+          path: alerta-crusena/app/build/test-results/testDebugUnitTest/

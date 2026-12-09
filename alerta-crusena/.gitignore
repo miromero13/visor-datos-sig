@@ -1,0 +1,17 @@
+# IDE y SDK locales
+.idea/
+local.properties
+.DS_Store
+
+# Salida de Gradle y Android
+.gradle/
+.kotlin/
+.cxx/
+build/
+captures/
+*.apk
+*.aab
+
+# Material de firma privado
+*.jks
+*.keystore

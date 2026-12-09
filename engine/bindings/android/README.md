@@ -3,13 +3,14 @@
 Biblioteca Android `alerta-core-android` (AAR) con los bindings Kotlin que genera UniFFI
 desde `engine/alerta-uniffi` y `libalerta_uniffi.so` para `arm64-v8a`, `armeabi-v7a` y
 `x86_64`. Paquete Kotlin: `com.visordatossig.alerta.core`. Versiones de AGP y Kotlin
-alineadas con `mobile/` (AGP 8.7.2, Kotlin 2.0.21, `minSdk` 26, Java 17).
+alineadas con la app `alerta-crusena/` (AGP 8.7.2, Kotlin 2.0.21, `minSdk` 26, Java 17).
 
 | Ruta | Contenido |
 |---|---|
 | `alerta-core-android/src/main/kotlin/…/alerta_uniffi.kt` | Bindings generados (versionados; CI exige que estén al día). No editar a mano. |
 | `alerta-core-android/src/main/jniLibs/<abi>/` | `.so` de `cargo ndk` (no versionadas). |
 | `alerta-core-jvm-test/` | Compila los mismos bindings contra JNA de escritorio y corre la suite de equivalencia V38 contra la biblioteca del host. |
+| `equivalence-shared/kotlin/` | Ejecución de las consultas V38 (`run`), compartida por la prueba en la JVM y la prueba en el dispositivo de `alerta-crusena/app`. |
 
 ## API (igual a .NET y WASM)
 
@@ -51,5 +52,20 @@ cd bindings/android && ./gradlew :alerta-core-jvm-test:test
 cd bindings/android && ./gradlew :alerta-core-android:assembleRelease
 ```
 
-Las `.so` de `cargo ndk` no van sin símbolos; AGP las recorta al empaquetar el APK. La
-prueba en dispositivo queda para la Etapa 6 (T13).
+Las `.so` de `cargo ndk` no van sin símbolos; AGP las recorta al empaquetar el APK.
+
+## Uso desde la app (Etapa 6)
+
+La app Alerta Cruceña (`alerta-crusena/`, proyecto Gradle propio; `mobile/` no lo usa) incluye este
+proyecto como build compuesto (`includeBuild("../engine/bindings/android")` en
+`alerta-crusena/settings.gradle.kts`) y sustituye la coordenada
+`com.visordatossig.alerta:alerta-core-android` por `:alerta-core-android`: se compila desde el código
+fuente, sin AAR prebuilt. Las `.so` tienen que existir antes de armar el release de la app
+(`checkAlertaCoreNativeLibs` lo exige); en debug solo se avisa.
+
+Prueba en el dispositivo (V38): `EquivalenceOnDeviceTest` en `alerta-crusena/app/src/androidTest`
+carga los `.graph` y `.json` de `engine/fixtures/equivalence` como assets de la prueba.
+
+```sh
+cd alerta-crusena && ./gradlew :app:connectedDebugAndroidTest   # con un emulador x86_64 o un dispositivo
+```

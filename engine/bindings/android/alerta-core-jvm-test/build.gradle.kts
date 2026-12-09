@@ -8,6 +8,8 @@ plugins {
 kotlin {
     jvmToolchain(17)
     sourceSets["main"].kotlin.srcDir("../alerta-core-android/src/main/kotlin")
+    // Ejecución de consultas V38 compartida con la prueba en el dispositivo (alerta-crusena/app, androidTest).
+    sourceSets["test"].kotlin.srcDir("../equivalence-shared/kotlin")
 }
 
 dependencies {

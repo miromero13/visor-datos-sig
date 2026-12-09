@@ -1,4 +1,4 @@
-# Mismas versiones de AGP y Kotlin que la app (mobile/gradle/libs.versions.toml).
+# Mismas versiones de AGP y Kotlin que la app (alerta-crusena/gradle/libs.versions.toml): el build compuesto las comparte.
 [versions]
 agp = "8.7.2"
 kotlin = "2.0.21"
