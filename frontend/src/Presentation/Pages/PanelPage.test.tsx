@@ -5,6 +5,11 @@ import { PanelPage } from "./PanelPage";
 import { resetGoogleIdentityLoader } from "@/Infrastructure/Google/googleIdentity";
 import { completeGsiLoad, gsiScripts, resetGsi } from "@/test/googleIdentityMock";
 
+// The Sala de situación has its own tests (SalaDeSituacion.test.tsx); here it only hosts the account box.
+vi.mock("@/Presentation/Components/Alerta/Sala/SalaDeSituacion", () => ({
+  SalaDeSituacion: ({ children }: { children: React.ReactNode }) => <div data-testid="sala">{children}</div>,
+}));
+
 const validador = { id: "c1", email: "luis@example.com", nombre: "Luis", roles: ["Ciudadano", "Validador"], estado: "Activa", vinculadaLocal: false };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 

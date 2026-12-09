@@ -31,7 +31,7 @@ export function ShapefileSourcePage() {
     <>
       <Header />
       <main className="mx-auto w-[min(900px,calc(100%-32px))] py-12 md:py-16">
-        <Link className="text-sm font-medium text-[#397db6]" to="/">← Volver al proyecto</Link>
+        <Link className="text-sm font-medium text-[#397db6]" to="/sig">← Volver al proyecto</Link>
         <p className="mt-8 text-xs font-semibold tracking-widest text-[#43739f] uppercase">Fuentes locales</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight text-[#08142e]">Seleccionar archivos Shapefile</h1>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-[#58698a]">Elegí archivos .shp y sus componentes, o una carpeta. Se enviarán a la API solo al confirmar, para un análisis temporal de nombres; no se guardan.</p>

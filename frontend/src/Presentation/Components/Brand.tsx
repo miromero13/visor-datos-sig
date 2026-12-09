@@ -7,7 +7,7 @@ export function Brand({ light = false, size = "md" }: { light?: boolean; size?: 
       className={`inline-flex items-center gap-2.5 whitespace-nowrap font-bold tracking-[-0.045em] ${
         isLg ? "text-[18px]" : "text-[15px]"
       } ${light ? "text-white" : "text-[#08142e]"}`}
-      to="/"
+      to="/sig"
       aria-label="VisorDatosSIG, inicio"
     >
       <span

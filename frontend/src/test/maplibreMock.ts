@@ -23,6 +23,8 @@ export class FakeMap {
   dragRotate = { enable: vi.fn(), disable: vi.fn() };
   touchPitch = { enable: vi.fn(), disable: vi.fn() };
   getCenter = () => ({ lng: -60.97, lat: -16.39 });
+  bounds: [number, number, number, number] = [-63.25, -17.85, -63.1, -17.7];
+  getBounds = () => ({ getWest: () => this.bounds[0], getSouth: () => this.bounds[1], getEast: () => this.bounds[2], getNorth: () => this.bounds[3] });
   getZoom = () => 13; getBearing = () => 22; getPitch = () => 60;
   areTilesLoaded = () => true; isMoving = () => false; isStyleLoaded = () => true;
   setStyle = vi.fn();

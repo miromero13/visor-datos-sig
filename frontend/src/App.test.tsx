@@ -15,8 +15,8 @@ function renderAt(path: string) {
 
 
 describe('VisorDatosSIG routes', () => {
-  it('presents project scope, planned stack, academic context, and contributors on the landing page', () => {
-    renderAt('/')
+  it('presents project scope, planned stack, academic context, and contributors on the landing page at /sig', () => {
+    renderAt('/sig')
 
     expect(screen.getByRole('heading', { name: /información geográfica, vista con contexto/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /conocer el proyecto/i })).toHaveAttribute('data-slot', 'button')

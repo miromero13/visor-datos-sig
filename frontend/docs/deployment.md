@@ -101,6 +101,14 @@ público, D40) ofrecen "Ingresá con Google" con Google Identity Services.
   `https://accounts.google.com` en `script-src`, `frame-src` y `connect-src`.
 - `/login` (módulo de agua) no cambió. En `/panel`, no tener sesión del agua no
   redirige a `/login`.
+- La raíz `/` es el mapa público de Alerta Cruceña y la portada de VisorDatosSIG
+  pasó a `/sig`; `/feria`, `/privacidad`, `/condiciones` y `/panel` también son de
+  Alerta Cruceña. Ver `frontend/docs/alerta-crucena.md`.
+- La Sala de situación abre el hub SignalR `{VITE_API_BASE_URL}/hubs/operacion` con
+  la cookie de sesión: el CORS de la API debe admitir el origen de la web con
+  credenciales y el proxy debe dejar pasar WebSocket. Las rutas piden OSRM a
+  `{VITE_MAP_SERVER_URL}/osrm/route/v1/driving/…` desde el navegador, así que el CORS
+  del servidor de mapas también debe admitir `https://alerta.devhooh.com`.
 - `/panel` también ofrece "Ingresá con tu cuenta local del equipo"
   (`POST /api/auth/alerta/local`, D30). Una persona sin Google entra así cuando
   una administradora vinculó su usuario local; sin vínculo la API responde el

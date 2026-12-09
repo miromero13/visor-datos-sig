@@ -1,0 +1,158 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "@/App";
+import { engine, resetEngine } from "@/test/maplibreMock";
+import { resetGoogleIdentityLoader } from "@/Infrastructure/Google/googleIdentity";
+import { resetGsi } from "@/test/googleIdentityMock";
+
+vi.mock("maplibre-gl", async () => (await import("@/test/maplibreMock")).maplibreMock);
+vi.stubGlobal("ResizeObserver", class { observe = vi.fn(); disconnect = vi.fn(); });
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const catalogo = {
+  categorias: [
+    { categoria: "AguaDrenaje", nombre: "Agua y drenaje", tipos: [] },
+    { categoria: "TransitoVias", nombre: "Tránsito y vías", tipos: [] },
+  ],
+  avisoSeguridad: { texto: "Si hay peligro inmediato, alejate y llamá a emergencias. Después reportá acá.", numerosEmergencia: [], numerosVerificados: false },
+};
+const feature = (id: string, estado: string, derivadoA: unknown = null) => ({
+  type: "Feature", id, geometry: { type: "Point", coordinates: [-63.18, -17.78] },
+  properties: { idTipo: 3, tipo: "Calle anegada", categoria: "AguaDrenaje", estado, fechaValidacion: "2026-12-09T10:00:00Z", vigenteHasta: "2026-12-09T22:00:00Z", derivadoA },
+});
+const derivado = feature("d1", "Derivado", { nombre: "Entidad de prueba", etiqueta: "Derivado a Entidad de prueba", canalOficialUrl: "https://example.org/reclamos", canalOficialTexto: "Reclamos en línea", verificado: false });
+const cuenta = { id: "c1", email: "ana@example.com", nombre: "Ana Pérez", roles: ["Ciudadano"], estado: "Activa", vinculadaLocal: false };
+const osrmLine = { type: "LineString", coordinates: [[-63.1821, -17.7834], [-63.126, -17.832]] };
+
+let incidentes: unknown[] = [];
+let sesion = false;
+const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+  const url = String(input);
+  if (url.startsWith("/api/public/tipos-incidente")) return json(200, { data: catalogo });
+  if (url.startsWith("/api/public/incidentes")) return json(200, { data: { type: "FeatureCollection", features: incidentes } });
+  if (url === "/api/cuentas/yo") return sesion ? json(200, { data: { cuenta } }) : json(401, {});
+  if (url === "/api/auth/alerta/refresh") return json(401, {});
+  if (url.includes("/osrm/route/v1/driving/")) return json(200, { code: "Ok", routes: [{ geometry: osrmLine, distance: 9860, duration: 855 }] });
+  if (url === "/api/rutas" && init?.method === "POST") return json(200, { data: { motor: "osrm", resultado: "Ruta", fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", ruta: null } });
+  return json(404, {});
+});
+const publicCalls = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/public/incidentes"));
+
+async function openMap(path = "/") {
+  render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
+  await waitFor(() => expect(engine.maps).toHaveLength(1));
+  const map = engine.maps[0];
+  await act(async () => { map.emit("style.load"); map.emit("load"); });
+  return map;
+}
+
+beforeEach(() => {
+  resetEngine();
+  fetchMock.mockClear();
+  incidentes = [];
+  sesion = false;
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubEnv("VITE_MAP_SERVER_URL", "https://maps.devhooh.com");
+  vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "web-client");
+});
+afterEach(() => {
+  resetGsi();
+  resetGoogleIdentityLoader();
+  vi.unstubAllEnvs();
+});
+
+describe("Alerta Cruceña public map at / (D24, PT-43)", () => {
+  it("shows validated and derived incidents of the visible area with the derived label and official link", async () => {
+    incidentes = [feature("v1", "Validado"), derivado];
+    const map = await openMap();
+    expect(screen.getByRole("heading", { level: 1, name: "Alerta Cruceña" })).toBeInTheDocument();
+    expect(map.options.style).toBe("https://maps.devhooh.com/styles/bright.json");
+    expect(map.options.attributionControl.customAttribution.join(" ")).toMatch(/OpenStreetMap[\s\S]*OpenMapTiles/);
+    expect(await screen.findByText("2 incidentes validados en el área visible.")).toBeInTheDocument();
+    expect(publicCalls()[0]).toBe("/api/public/incidentes?bbox=-63.25%2C-17.85%2C-63.1%2C-17.7");
+    const list = screen.getByRole("list", { name: "Incidentes en el área visible" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(list).getByText("Derivado a Entidad de prueba")).toBeInTheDocument();
+    expect(within(list).getByRole("link", { name: /Reclamos en línea/ })).toHaveAttribute("href", "https://example.org/reclamos");
+    expect(within(list).getByText("Canal todavía sin verificar con una fuente oficial.")).toBeInTheDocument();
+    expect(map.getSource("alerta-incidentes").data.features.map((f: { id: string }) => f.id)).toEqual(["v1", "d1"]);
+  });
+
+  it("refetches once after the map stops moving and filters by category chips", async () => {
+    const map = await openMap();
+    expect(await screen.findByText("No hay incidentes validados en esta zona por ahora.")).toBeInTheDocument();
+    map.bounds = [-63.3, -17.9, -63.2, -17.8];
+    act(() => { map.emit("moveend"); map.emit("moveend"); });
+    await waitFor(() => expect(publicCalls()).toHaveLength(2));
+    expect(publicCalls()[1]).toBe("/api/public/incidentes?bbox=-63.3%2C-17.9%2C-63.2%2C-17.8");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(publicCalls()).toHaveLength(2);
+
+    const chips = await screen.findByRole("group", { name: "Filtrar por categoría" });
+    expect(within(chips).getAllByRole("button").map((b) => b.textContent)).toEqual(["Todas", "Agua y drenaje", "Tránsito y vías"]);
+    fireEvent.click(within(chips).getByRole("button", { name: "Agua y drenaje" }));
+    await waitFor(() => expect(publicCalls().at(-1)).toBe("/api/public/incidentes?bbox=-63.3%2C-17.9%2C-63.2%2C-17.8&categoria=AguaDrenaje"));
+    expect(within(chips).getByRole("button", { name: "Agua y drenaje" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("offers no reporting and no route option without a Google session, and links the legal drafts", async () => {
+    await openMap();
+    expect(await screen.findByText("Ingresá con Google para pedir rutas.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Calcular ruta" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reportar/i })).not.toBeInTheDocument();
+    expect(screen.getByText("En la web no se reporta. Los reportes se envían desde la app Android Alerta Cruceña.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Aviso de privacidad" })).toHaveAttribute("href", "/privacidad");
+    expect(screen.getByRole("link", { name: "Condiciones de uso" })).toHaveAttribute("href", "/condiciones");
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === "/api/rutas")).toBe(false);
+    // The water-module session is never checked here, so an anonymous visitor is never sent to /login.
+    expect(fetchMock.mock.calls.some(([url]) => ["/api/auth/session", "/api/auth/refresh"].includes(String(url)))).toBe(false);
+  });
+
+  it("with a Google session picks origin and destination on the map, asks OSRM, confirms with the API and draws the route", async () => {
+    sesion = true;
+    const map = await openMap();
+    expect(await screen.findByText("Sesión iniciada como Ana Pérez")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Elegir origen en el mapa" }));
+    act(() => map.emit("click", { lngLat: { lat: -17.7834, lng: -63.1821 }, point: { x: 1, y: 1 } }));
+    fireEvent.click(screen.getByRole("button", { name: "Elegir destino en el mapa" }));
+    act(() => map.emit("click", { lngLat: { lat: -17.832, lng: -63.126 }, point: { x: 2, y: 2 } }));
+    expect(screen.getByText("Punto en el mapa (-17.78340, -63.18210)")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Calcular ruta" }));
+
+    const status = await screen.findByText("La ruta no pasa por ningún corte validado.");
+    const box = status.closest("[role=status]") as HTMLElement;
+    expect(within(box).getByText("9,9 km · 14 min")).toBeInTheDocument();
+    expect(within(box).getByText("Motor: OSRM (servidor de mapas)")).toBeInTheDocument();
+    expect(within(box).getByText("Red vial: OpenStreetMap del 07/12/2026.")).toBeInTheDocument();
+    const rutas = fetchMock.mock.calls.find(([url]) => String(url) === "/api/rutas")!;
+    expect(JSON.parse(String(rutas[1]!.body))).toEqual({ origen: { lat: -17.7834, lon: -63.1821 }, destino: { lat: -17.832, lon: -63.126 }, osrm: osrmLine, canal: "Web" });
+    await waitFor(() => expect(map.getSource("alerta-ruta").data.features[0].geometry).toEqual(osrmLine));
+    expect(map.getSource("alerta-ruta-puntos").data.features.map((f: { properties: { rol: string } }) => f.properties.rol)).toEqual(["origen", "destino"]);
+    expect(map.fitBounds).toHaveBeenCalledWith([[-63.1821, -17.832], [-63.126, -17.7834]], { padding: 60, maxZoom: 16 });
+  });
+
+  it("switches to the fair mode on the dark style, read-only, and redraws the incidents on the new style", async () => {
+    incidentes = [derivado];
+    sesion = true;
+    const map = await openMap();
+    await screen.findByText("1 incidente validado en el área visible.");
+    fireEvent.click(screen.getByRole("button", { name: "Modo feria" }));
+    expect(map.setStyle).toHaveBeenCalledWith("https://maps.devhooh.com/styles/dark.json");
+    expect(screen.getByText("Modo feria · mapa en vivo de Santa Cruz de la Sierra")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Rutas que evitan los cortes" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Panel del equipo" })).not.toBeInTheDocument();
+    map.sources.clear();
+    map.layers.clear();
+    await act(async () => map.emit("style.load"));
+    expect(map.getSource("alerta-incidentes").data.features).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Salir del modo feria" }));
+    expect(map.setStyle).toHaveBeenLastCalledWith("https://maps.devhooh.com/styles/bright.json");
+  });
+
+  it("opens /feria directly in the fair mode", async () => {
+    const map = await openMap("/feria");
+    expect(map.options.style).toBe("https://maps.devhooh.com/styles/dark.json");
+    expect(screen.getByRole("button", { name: "Salir del modo feria" })).toHaveAttribute("aria-pressed", "true");
+  });
+});

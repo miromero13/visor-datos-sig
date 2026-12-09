@@ -20,7 +20,16 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   return fetch(apiUrl(path), { ...init, credentials: "include", headers });
 }
 
-async function problem(response: Response, message = fallback): Promise<Error> {
+/** Request with the Alerta Cruceña session cookies, renewing the session once when it answers 401. */
+export async function alertaFetch(path: string, init?: RequestInit): Promise<Response> {
+  const response = await send(path, init);
+  if (response.status !== 401) return response;
+  const refreshed = await send("/api/auth/alerta/refresh", { method: "POST" });
+  return refreshed.ok ? send(path, init) : response;
+}
+
+/** The `detail` of an API problem response, or `message`. */
+export async function problem(response: Response, message = fallback): Promise<Error> {
   try {
     const body = await response.json();
     if (typeof body?.detail === "string" && body.detail) return new Error(body.detail);

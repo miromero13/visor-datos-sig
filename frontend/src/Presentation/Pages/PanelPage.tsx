@@ -4,13 +4,15 @@ import { Card } from "@/Presentation/Components/ui/card";
 import { Input } from "@/Presentation/Components/ui/input";
 import { GoogleSignInButton } from "@/Presentation/Components/GoogleSignInButton";
 import { useCuentaAlerta } from "@/Presentation/Hooks/useCuentaAlerta";
+import { SalaDeSituacion } from "@/Presentation/Components/Alerta/Sala/SalaDeSituacion";
 import { googleClientId } from "@/Infrastructure/Google/googleIdentity";
 
 const rolesDelEquipo = ["Validador", "Cuadrilla", "Administrador"];
 
 /**
  * `/panel` of Alerta Cruceña: the team enters with Google or with the local account linked to it (D30); both give
- * the same roles. The water-module login at `/login` is unchanged.
+ * the same roles. A team member gets the Sala de situación (PT-21) with this account box inside "Tu cuenta". The
+ * water-module login at `/login` is unchanged.
  */
 export function PanelPage({ googleClientId: clientId = googleClientId() }: { googleClientId?: string }) {
   const { cuenta, loading, error, setError, signInGoogle, signInLocal, vincularLocal, logout, eliminar } = useCuentaAlerta();
@@ -36,9 +38,8 @@ export function PanelPage({ googleClientId: clientId = googleClientId() }: { goo
 
   if (loading) return <p role="status" className="p-8 text-center text-sm text-[#58698a]">Verificando sesión…</p>;
   const equipo = cuenta?.roles.some((rol) => rolesDelEquipo.includes(rol)) ?? false;
-  return (
-    <main className="flex min-h-[100dvh] items-center justify-center bg-[#F8FAFC] px-5 py-10">
-      <Card className="block w-full max-w-[470px] rounded-[18px] border border-[#E2E8F0] bg-white p-7 shadow-none sm:p-10">
+  const tarjeta = (
+    <Card className="block w-full max-w-[470px] rounded-[18px] border border-[#E2E8F0] bg-white p-7 shadow-none sm:p-10">
         <p className="mb-2 text-xs font-semibold tracking-wide text-[#2563EB]">Alerta Cruceña</p>
         <h1 className="text-2xl font-semibold tracking-tight text-[#0F172A]">Panel del equipo</h1>
         {deleted && <p role="status" className="mt-4 text-sm text-slate-600">Tu cuenta fue eliminada.</p>}
@@ -89,6 +90,7 @@ export function PanelPage({ googleClientId: clientId = googleClientId() }: { goo
           </div>
         )}
       </Card>
-    </main>
   );
+  if (cuenta && equipo) return <SalaDeSituacion cuenta={cuenta}>{tarjeta}</SalaDeSituacion>;
+  return <main className="flex min-h-[100dvh] items-center justify-center bg-[#F8FAFC] px-5 py-10">{tarjeta}</main>;
 }
