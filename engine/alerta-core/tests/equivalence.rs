@@ -352,6 +352,13 @@ fn cases() -> Vec<(&'static str, Graph, Vec<Value>)> {
     q.push(json!({ "id": "accesibilidad-base", "kind": "accessibility", "resolution": 9, "origins_osm": [1, 36], "t": 0, "restrictions": [] }));
     q.push(json!({ "id": "accesibilidad-actual", "kind": "accessibility", "resolution": 9, "origins_osm": [1], "origin_points": [c(b)], "max_snap_cm": 5_000, "t": 5,
         "restrictions": [block(1, 0, 10), block(31, 0, 10), penalty(40, 4_000, 0, 10)] }));
+    // Escenario simulado de la Mesa (V40): solo servicios como puntos, ajuste de 250 m
+    // (`Ruteo__MaxAjusteMetros`) y tramos manuales siempre vigentes (desde 0 hasta
+    // `Number.MAX_SAFE_INTEGER`, como `motorEscenarios.ts`). La API lo reproduce en
+    // `backend/VisorDatosSig.Api.Tests/AccesibilidadEquivalenciaTests.cs`.
+    let siempre = 9_007_199_254_740_991_i64;
+    q.push(json!({ "id": "accesibilidad-simulado", "kind": "accessibility", "resolution": 9, "origins_osm": [], "origin_points": [c(a), c(b)], "max_snap_cm": 25_000, "t": 1_796_678_495_i64,
+        "restrictions": [block(2, 0, siempre), block(32, 0, siempre), penalty(8, 5_000, 0, siempre)] }));
     let base = coord(2, 2);
     let pts: Vec<Value> = [
         (0, 0),

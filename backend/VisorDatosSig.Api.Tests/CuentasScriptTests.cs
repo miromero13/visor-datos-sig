@@ -12,13 +12,9 @@ public sealed class CuentasScriptTests
     [Fact]
     public void The_accounts_script_runs_after_the_road_network_and_routing_scripts_and_before_incidents()
     {
-        Assert.Equal("16_Idempotencia_Incidentes.sql", DatabaseScriptRunner.Scripts[^1]);
-        Assert.Equal("15_Notificaciones.sql", DatabaseScriptRunner.Scripts[^2]);
-        Assert.Equal("14_Incidentes.sql", DatabaseScriptRunner.Scripts[^3]);
-        Assert.Equal("13_cuentas.sql", DatabaseScriptRunner.Scripts[^4]);
-        Assert.Equal("12_Ruteo.sql", DatabaseScriptRunner.Scripts[^5]);
-        Assert.Equal("11_Red_Vial.sql", DatabaseScriptRunner.Scripts[^6]);
-        Assert.Equal("10_Asignaciones_Tracking.sql", DatabaseScriptRunner.Scripts[^7]);
+        // Consecutive in the order; later numbered scripts (17, 18, …) may follow.
+        Assert.Equal(["10_Asignaciones_Tracking.sql", "11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql", "15_Notificaciones.sql", "16_Idempotencia_Incidentes.sql"],
+            DatabaseScriptRunner.Scripts.SkipWhile(s => s != "10_Asignaciones_Tracking.sql").Take(7));
         Assert.All(DatabaseScriptRunner.Scripts, s => Assert.True(File.Exists(Path.Combine(ScriptsDirectory, s)), s));
     }
 

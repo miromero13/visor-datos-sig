@@ -18,7 +18,8 @@ public sealed class RuteoScriptTests
     {
         Assert.Equal(
             ["10_Asignaciones_Tracking.sql", "11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql", "15_Notificaciones.sql", "16_Idempotencia_Incidentes.sql"],
-            DatabaseScriptRunner.Scripts.TakeLast(7).ToArray());
+            // Consecutive in the order; later numbered scripts (17, 18, …) may follow.
+            DatabaseScriptRunner.Scripts.SkipWhile(s => s != "10_Asignaciones_Tracking.sql").Take(7).ToArray());
         Assert.All(DatabaseScriptRunner.Scripts, s => Assert.True(File.Exists(Path.Combine(ScriptsDirectory, s)), s));
     }
 

@@ -1417,6 +1417,75 @@
       "t": 5
     },
     {
+      "expected": [
+        {
+          "cell": "898b221a093ffff",
+          "min_cost_ms": 5089
+        },
+        {
+          "cell": "898b221a09bffff",
+          "min_cost_ms": 69798
+        },
+        {
+          "cell": "898b221a42bffff",
+          "min_cost_ms": 44917
+        },
+        {
+          "cell": "898b221a463ffff",
+          "min_cost_ms": 5089
+        },
+        {
+          "cell": "898b221a467ffff",
+          "min_cost_ms": 34183
+        },
+        {
+          "cell": "898b221a46fffff",
+          "min_cost_ms": 58193
+        },
+        {
+          "cell": "898b221a477ffff",
+          "min_cost_ms": 7631
+        }
+      ],
+      "id": "accesibilidad-simulado",
+      "kind": "accessibility",
+      "max_snap_cm": 25000,
+      "origin_points": [
+        {
+          "lat_e7": -177800200,
+          "lon_e7": -631796000
+        },
+        {
+          "lat_e7": -177849700,
+          "lon_e7": -631754000
+        }
+      ],
+      "origins_osm": [],
+      "resolution": 9,
+      "restrictions": [
+        {
+          "desde": 0,
+          "hasta": 9007199254740991,
+          "kind": "Bloqueo",
+          "segment_id": 2
+        },
+        {
+          "desde": 0,
+          "hasta": 9007199254740991,
+          "kind": "Bloqueo",
+          "segment_id": 32
+        },
+        {
+          "desde": 0,
+          "factor_permille": 5000,
+          "hasta": 9007199254740991,
+          "kind": "Penalizacion",
+          "segment_id": 8
+        }
+      ],
+      "t": 1796678495
+    },
+    {
       "eps_m": 15.0,
       "expected": [
         0,

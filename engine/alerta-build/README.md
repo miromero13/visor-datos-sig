@@ -10,7 +10,16 @@ lo recorta al área metropolitana, aplica el contrato de la red vial
   velocidades y comparación con OSRM;
 - opcionalmente, la **carga en SQL Server** (`--load-db`) de `RedVialNodos`, `RedVialTramos`,
   `Servicios`, `RedDrenaje`, `InstantaneasOsm`, `ArchivosGrafo` (el nuevo queda como único
-  `Vigente`) y `AreaCobertura`. Las tablas las crea `ScriptDatabase/11_Red_Vial.sql`.
+  `Vigente`) y `AreaCobertura`. Las tablas las crea `ScriptDatabase/11_Red_Vial.sql`; si ya corrió
+  `ScriptDatabase/18_Analisis.sql`, también llena `Servicios.Fuente` («© colaboradores de OpenStreetMap
+  (ODbL), » + `--source-name`) y `Servicios.FechaFuente` (la instantánea).
+
+El subcomando **`servicios`** (T25, plan E9.1) extrae solo los hospitales (`amenity=hospital`) y cuarteles
+de bomberos (`amenity=fire_station`) del mismo `.pbf` y con las mismas reglas (nodos, vías cerradas y
+multipolígonos reducidos a su centroide, mismo recorte), escribe un GeoJSON con su fuente y fecha y, con
+`--load-db`, reemplaza en una transacción solo las filas `Hospital` y `Bomberos` de `dbo.Servicios` con
+`Fuente` y `FechaFuente` (necesita el script 18). Es la carga que usa la API de accesibilidad
+(`backend/docs/analisis.md`).
 
 ### Carga versionada y restricciones (T11)
 
@@ -43,6 +52,10 @@ cargo run --release -p alerta-build -- \
 ALERTA_BUILD_SQLSERVER='Server=tcp:host,1433;Database=VisorDatosSIG;User Id=…;Password=…;TrustServerCertificate=true' \
   cargo run --release -p alerta-build -- --input … --output … --load-db --published-path santa-cruz.graph
 
+# Solo hospitales y bomberos (E9.1), con fuente y fecha; --load-db reemplaza esas filas de dbo.Servicios:
+cargo run --release -p alerta-build -- servicios \
+  --input bolivia-latest.osm.pbf --output servicios.geojson [--load-db] [--bbox …] [--snapshot-date …] [--source-name …]
+
 # Ruta de prueba sobre el archivo generado:
 cargo run --release -p alerta-build --example route -- santa-cruz.graph -17.7834,-63.1821 -17.8320,-63.1260
 ```
@@ -58,6 +71,13 @@ cargo run --release -p alerta-build --example route -- santa-cruz.graph -17.7834
 | `--published-path` / `--source-name` | `ArchivosGrafo.Ruta` / `InstantaneasOsm.Fuente`. |
 
 Códigos de salida: `0` correcto, `1` error, `2` opciones inválidas, `3` desfase con OSRM.
+
+`servicios` acepta `--input`, `--output` (GeoJSON), `--bbox`, `--snapshot-date` (si el `.pbf` no trae fecha;
+sin ella termina con código 1 sin escribir nada), `--source-name` y `--load-db` (misma variable
+`ALERTA_BUILD_SQLSERVER`). El GeoJSON lleva `fuente`, `fechaFuente`, `sha256Pbf`, `bbox`, `conteo` por tipo
+y un punto por servicio (`tipo`, `nombre`, `osmTipo`, `osmId`, `fechaFuente`). Corrida real del 2026-12-09
+sobre `bolivia-latest.osm.pbf` (instantánea 2026-12-07T21:21:35Z): **57 hospitales y 6 cuarteles de
+bomberos** en 4,6 s (los mismos conteos que `servicesByKind` del manifiesto del grafo).
 
 ## Reglas que aplica
 
@@ -79,6 +99,6 @@ Códigos de salida: `0` correcto, `1` error, `2` opciones inválidas, `3` desfas
 ## Pruebas
 
 `cargo test -p alerta-build` arma `.osm.pbf` sintéticos (`tests/common`) y prueba las reglas del contrato y
-la línea de comandos. `tests/sqlserver.rs` solo corre si `ALERTA_TEST_SQLSERVER` tiene una cadena de
+la línea de comandos (`tests/servicios.rs`: subcomando `servicios`). `tests/sqlserver.rs` solo corre si `ALERTA_TEST_SQLSERVER` tiene una cadena de
 conexión: en CI la da un contenedor `mcr.microsoft.com/mssql/server` (job `sqlserver` de
 `.github/workflows/rust.yml`); localmente se omite y no hace falta Docker.

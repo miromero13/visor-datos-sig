@@ -11,10 +11,10 @@ public sealed class IdempotenciaScriptTests
     private static string Script => File.ReadAllText(Path.Combine(ScriptsDirectory, Nombre));
 
     [Fact]
-    public void The_idempotency_script_runs_last_after_the_notifications_script()
+    public void The_idempotency_script_runs_right_after_the_notifications_script()
     {
-        Assert.Equal(Nombre, DatabaseScriptRunner.Scripts[^1]);
-        Assert.Equal("15_Notificaciones.sql", DatabaseScriptRunner.Scripts[^2]);
+        var scripts = DatabaseScriptRunner.Scripts.ToList();
+        Assert.Equal(scripts.IndexOf("15_Notificaciones.sql") + 1, scripts.IndexOf(Nombre));
         Assert.True(File.Exists(Path.Combine(ScriptsDirectory, Nombre)));
     }
 

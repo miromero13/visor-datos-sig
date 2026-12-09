@@ -42,7 +42,13 @@ caché de `alerta-build`.
 .venv/bin/python -m alerta_analysis all --help
 .venv/bin/python -m alerta_analysis poblacion                    # PT-30: WorldPop -> H3 res. 9 (--worldpop-year)
 .venv/bin/python -m alerta_analysis susceptibilidad              # PT-33: índice AHP por tramo
+.venv/bin/python -m alerta_analysis carga-sql poblacion --ruta-csv /ruta/en/el/servidor/hexagonos_poblacion.csv
+.venv/bin/python -m alerta_analysis carga-sql susceptibilidad --ruta-csv /ruta/en/el/servidor/susceptibilidad_tramo.csv
 ```
+
+`carga-sql` (T25) **no carga nada**: valida que el CSV tenga las columnas del script de carga e imprime la
+línea `sqlcmd` con las variables tomadas del JSON de la salida (ver «Carga en SQL Server»). `--out` elige la
+carpeta de salidas y `--servidor` el valor de `-S` (por defecto un marcador `tcp:HOST,1433`).
 
 `susceptibilidad` lee el archivo de grafo y el `.osm.pbf` de la caché de `alerta-build` (solo lectura):
 `$ALERTA_OSM_CACHE`, o en macOS `$(getconf DARWIN_USER_TEMP_DIR)alerta-osm-cache/` (L16: `TMPDIR` cambia por
@@ -171,21 +177,22 @@ Es otra razón para no usar Kontur aquí.
 
 ### Carga en SQL Server
 
-`analysis/sql/hexagonos.sql` crea `dbo.Hexagonos` si no existe (con índice espacial) y hace un `MERGE` por `IdHex`
-desde el CSV con `BULK INSERT ... FORMAT = 'CSV'` (SQL Server 2017+). El CSV va en UTF-8, con encabezado, campos
-de texto entre comillas y fin de línea CRLF; la geometría va como WKT lon/lat (SRID 4326, plan §7.5).
+La tabla `dbo.Hexagonos` (con índice espacial) la crea `ScriptDatabase/18_Analisis.sql`, que corre con las
+migraciones de la API (`dotnet run --project backend/VisorDatosSig.Api -- --migrate-database`).
+`analysis/sql/hexagonos.sql` se niega a seguir si la tabla no existe (`:on error exit` + `THROW`) y hace un
+`MERGE` por `IdHex` desde el CSV con `BULK INSERT ... FORMAT = 'CSV'` (SQL Server 2017+). El CSV va en UTF-8, con
+encabezado, campos de texto entre comillas y fin de línea CRLF; la geometría va como WKT lon/lat (SRID 4326, plan
+§7.5). La API (`GET /api/public/accesibilidad`, `backend/docs/analisis.md`) lee la población con su fuente y fecha.
 
 ```bash
 # 1. Copiar el CSV a una ruta que el MOTOR de SQL Server pueda leer (BULK INSERT lee del servidor).
-# 2. Ejecutar:
-sqlcmd -S tcp:host,1433 -d VisorDatosSIG -U usuario -P '…' -C \
-  -v RutaCsv="/var/opt/mssql/carga/hexagonos_poblacion.csv" -i analysis/sql/hexagonos.sql
+# 2. Armar el comando (no ejecuta nada) y ejecutarlo agregando usuario y contraseña:
+.venv/bin/python -m alerta_analysis carga-sql poblacion --ruta-csv /var/opt/mssql/carga/hexagonos_poblacion.csv
+# sqlcmd -S tcp:HOST,1433 -d VisorDatosSIG -C -v RutaCsv=/var/opt/mssql/carga/hexagonos_poblacion.csv -i analysis/sql/hexagonos.sql
 ```
 
 Sin acceso al disco del servidor: importar el CSV a una tabla de paso con el asistente «Import Flat File» de
-SSMS/Azure Data Studio y ejecutar solo el `MERGE`. El `CREATE TABLE` es una propuesta: debe pasar a un script
-numerado de `ScriptDatabase/` registrado en `DatabaseScriptRunner` (fuera de `analysis/`). Host, usuario y ruta
-de carga: **a verificar**. En el GeoJSON `IdHex` va como texto hexadecimal porque un entero de 64 bits no cabe
+SSMS/Azure Data Studio y ejecutar solo el `MERGE`. Host, usuario y ruta de carga: **a verificar**. En el GeoJSON `IdHex` va como texto hexadecimal porque un entero de 64 bits no cabe
 en un número de JavaScript; la API debería hacer lo mismo.
 
 ## Susceptibilidad a anegamiento por tramo (PT-33)
@@ -264,7 +271,21 @@ Cortes del índice: 0,419 / 0,523 / 0,614 / 0,717. Salidas: `susceptibilidad_tra
 `susceptibilidad_tramo.geojson` 9 311 558 bytes (vista previa; `tippecanoe` no está instalado, así que no hay
 PMTiles vectorial) y `susceptibilidad_tramo.json` con matriz, pesos, CR, límites de normalización, verificación
 del `IdTramo`, fuentes y sumas. Dos corridas dieron CSV y GeoJSON idénticos byte a byte. Carga en SQL Server:
-`analysis/sql/susceptibilidad_tramo.sql` (variables `RutaCsv` y `SumaPbf`; mismo procedimiento que Hexágonos).
+`analysis/sql/susceptibilidad_tramo.sql` (tabla de `ScriptDatabase/18_Analisis.sql`; variables `RutaCsv`,
+`SumaPbf`, `FechaModelo` y `Fuente`, mismo procedimiento que Hexágonos). `carga-sql susceptibilidad` toma
+`SumaPbf` (`red_vial.pbf_sha256`) y `FechaModelo` (`fecha_modelo`) del JSON y arma `Fuente` con la versión del
+modelo y la instantánea OSM; con la corrida registrada:
+
+```bash
+.venv/bin/python -m alerta_analysis carga-sql susceptibilidad --ruta-csv /var/opt/mssql/carga/susceptibilidad_tramo.csv
+# sqlcmd -S tcp:HOST,1433 -d VisorDatosSIG -C -v RutaCsv=/var/opt/mssql/carga/susceptibilidad_tramo.csv \
+#   SumaPbf=502994b26c6cc4e241d0b4034772660a3dcae8e3f8cd87eaab9564f2257a1428 FechaModelo=2026-12-09 \
+#   'Fuente=Alerta Cruceña analysis/ ahp-1: © colaboradores de OpenStreetMap (instantánea 2026-12-07T21:21:35Z), Copernicus Sentinel-2 y Copernicus DEM GLO-30' \
+#   -i analysis/sql/susceptibilidad_tramo.sql
+```
+
+La API la expone en `GET /api/analisis/susceptibilidad?bbox=` (solo para la instantánea del grafo vigente;
+`backend/docs/analisis.md`).
 
 ### Validación (§9)
 
@@ -391,8 +412,8 @@ Ver el §12 de `docs/fair/PLAN_IMPLEMENTACION_FERIA.md`.
 - Las overviews de los COG las calcula cada proveedor; el método de remuestreo es **a verificar**
   (entre Earth Search y Planetary Computer el NIR difiere ±0,06 en los percentiles 1/99 del mismo producto).
 - Ruta Copernicus (CDSE) pendiente de la cuenta (T3/PT-40).
-- Etapa 9: pasar los `CREATE TABLE` de `analysis/sql/` a un script numerado de `ScriptDatabase/`; ruta de carga en
-  el servidor y credenciales: a verificar.
+- Etapa 9: las tablas ya están en `ScriptDatabase/18_Analisis.sql` (T25); ruta de carga en el servidor y
+  credenciales: a verificar.
 - Población: si WorldPop R2025A incorpora el Censo 2024 y por qué Kontur asigna ≈ 3,7 veces menos gente a la
   mancha urbana: contrastar con el INE (a verificar).
 - Susceptibilidad: revisión de los juicios AHP por el equipo; validación con anegamientos reales (E12) y carga de

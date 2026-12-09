@@ -16,10 +16,9 @@ public sealed class IncidentesScriptTests
     [Fact]
     public void The_incidents_script_runs_after_the_accounts_script_and_before_notifications()
     {
-        Assert.Equal("16_Idempotencia_Incidentes.sql", DatabaseScriptRunner.Scripts[^1]);
-        Assert.Equal("15_Notificaciones.sql", DatabaseScriptRunner.Scripts[^2]);
-        Assert.Equal("14_Incidentes.sql", DatabaseScriptRunner.Scripts[^3]);
-        Assert.Equal("13_cuentas.sql", DatabaseScriptRunner.Scripts[^4]);
+        // Consecutive in the order; later numbered scripts (17, 18, …) may follow.
+        Assert.Equal(["13_cuentas.sql", "14_Incidentes.sql", "15_Notificaciones.sql", "16_Idempotencia_Incidentes.sql"],
+            DatabaseScriptRunner.Scripts.SkipWhile(s => s != "13_cuentas.sql").Take(4));
         Assert.True(File.Exists(Path.Combine(ScriptsDirectory, "14_Incidentes.sql")));
     }
 

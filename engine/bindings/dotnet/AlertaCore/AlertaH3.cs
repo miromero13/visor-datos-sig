@@ -73,6 +73,30 @@ public static unsafe class AlertaH3
         return cells.AsReadOnly();
     }
 
+    /// <summary>
+    /// Centro y contorno (5 a 10 vértices, sin repetir el primero) de una celda H3, en grados × 10⁷,
+    /// calculados con el mismo <c>h3o</c> que el motor.
+    /// </summary>
+    /// <exception cref="AlertaException"><see cref="AlertaErrorCode.InvalidCell"/> si <paramref name="cell"/> no es un índice H3 válido.</exception>
+    public static (Coord Center, IReadOnlyList<Coord> Vertices) CellBoundary(ulong cell)
+    {
+        var buffer = new N.AlertaCoord[(int)N.NativeMethods.ALERTA_H3_MAX_BOUNDARY];
+        N.AlertaCoord center;
+        nuint len;
+        fixed (N.AlertaCoord* p = buffer)
+        {
+            Interop.Check(N.NativeMethods.alerta_h3_cell_boundary(cell, &center, p, (nuint)buffer.Length, &len));
+        }
+
+        var vertices = new Coord[checked((int)len)];
+        for (var i = 0; i < vertices.Length; i++)
+        {
+            vertices[i] = new Coord(buffer[i].lat_e7, buffer[i].lon_e7);
+        }
+
+        return (new Coord(center.lat_e7, center.lon_e7), vertices);
+    }
+
     private static int ToE7(double degrees, double maxE7, string name)
     {
         if (!double.IsFinite(degrees))

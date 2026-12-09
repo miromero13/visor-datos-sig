@@ -1,4 +1,4 @@
-"""CLI: alerta-analysis {s2,s1,all,poblacion,susceptibilidad,sources}."""
+"""CLI: alerta-analysis {s2,s1,all,poblacion,susceptibilidad,carga-sql,sources}."""
 
 from __future__ import annotations
 
@@ -170,6 +170,19 @@ def build_parser(today: date | None = None) -> argparse.ArgumentParser:
     sp.add_argument("--tpi-radius-m", type=float, default=500.0)
     sp.add_argument("--sample-step-m", type=float, default=10.0)
 
+    sp = sub.add_parser(
+        "carga-sql",
+        help="imprime el comando sqlcmd que carga hexagonos_poblacion o susceptibilidad_tramo (T25); no ejecuta nada",
+    )
+    sp.add_argument("carga", choices=("poblacion", "susceptibilidad"))
+    sp.add_argument("--out", type=Path, default=DEFAULT_OUT, help="carpeta con el CSV y su JSON")
+    sp.add_argument(
+        "--ruta-csv",
+        required=True,
+        help="ruta del CSV vista por el motor de SQL Server (BULK INSERT lee del servidor)",
+    )
+    sp.add_argument("--servidor", default="tcp:HOST,1433", help="valor de sqlcmd -S (por defecto un marcador)")
+
     sub.add_parser("sources", help="fuentes, licencias y atribución")
     return p
 
@@ -270,6 +283,16 @@ def main(argv=None) -> int:
         return 0
     if args.command == "susceptibilidad":
         return _run_susceptibilidad(args)
+    if args.command == "carga-sql":
+        from . import carga_sql
+
+        try:
+            print(carga_sql.linea(carga_sql.comando(args.carga, args.out, args.ruta_csv, args.servidor)))
+        except carga_sql.CargaError as e:
+            _log(str(e))
+            return 2
+        _log("Agregar usuario y contraseña (-U/-P) o autenticación integrada; la carga la ejecuta el equipo.")
+        return 0
 
     from .pipeline import CommonOptions, S1Options, S2Options, run_s1, run_s2
 

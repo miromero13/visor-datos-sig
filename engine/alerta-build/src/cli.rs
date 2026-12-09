@@ -84,7 +84,7 @@ fn path_str(p: &Path) -> String {
 }
 
 /// Escribe `bytes` en `path` pasando por un temporal en el mismo directorio.
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
@@ -94,6 +94,18 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         f.sync_all()?;
     }
     std::fs::rename(&tmp, path)
+}
+
+/// Punto de entrada del binario: `alerta-build servicios …` corre el subcomando de
+/// servicios de emergencia ([`crate::servicios`]); cualquier otra línea es la
+/// importación del grafo, sin cambios.
+pub fn main_from(argv: Vec<std::ffi::OsString>) -> i32 {
+    if argv.get(1).is_some_and(|a| a == "servicios") {
+        let mut rest = argv;
+        rest.remove(1);
+        return crate::servicios::run(crate::servicios::ServiciosArgs::parse_from(rest));
+    }
+    run(Args::parse_from(argv))
 }
 
 /// Ejecuta la línea de comandos y devuelve el código de salida.

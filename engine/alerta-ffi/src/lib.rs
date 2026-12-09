@@ -29,7 +29,7 @@ use std::ptr;
 use std::sync::{Arc, OnceLock};
 
 use alerta_core::access::NodeCells;
-use alerta_core::stats::{DbscanError, dbscan};
+use alerta_core::stats::{DbscanError, GiStarError, dbscan, gi_star};
 use alerta_core::{
     AccessLeg, AccessOrigin, ActiveRestrictions, Algorithm, CellAccess, Coord, FORMAT_VERSION,
     Graph, Restriction, RestrictionKind, Route, RouteError, Snap, SnapError, SnapIndex,
@@ -50,6 +50,10 @@ pub const ALERTA_ACCESS_H3_RESOLUTION: u8 = 9;
 pub const ALERTA_DBSCAN_NOISE: i64 = -1;
 /// `k` máximo de [`alerta_h3_grid_disk`] (331 celdas como mucho).
 pub const ALERTA_H3_GRID_DISK_MAX_K: u32 = 10;
+/// Máximo de vértices del contorno de una celda H3 ([`alerta_h3_cell_boundary`]).
+pub const ALERTA_H3_MAX_BOUNDARY: usize = 10;
+/// Máximo de anillos de vecindad de [`alerta_gi_star`].
+pub const ALERTA_GI_STAR_MAX_RINGS: u32 = 10;
 
 /// Estado de una llamada.
 #[repr(i32)]
@@ -245,6 +249,24 @@ pub struct AlertaCellArray {
     pub items: *mut AlertaCellAccess,
     /// Cantidad de celdas.
     pub len: usize,
+}
+
+/// Resultado de Getis-Ord Gi* por celda ([`alerta_gi_star`]).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AlertaGiStar {
+    /// Índice H3.
+    pub cell: u64,
+    /// Valor observado.
+    pub value: f64,
+    /// Vecinos dentro del área de estudio (incluida la celda).
+    pub neighbors: u32,
+    /// 1 si `z` y `p` están definidos (si no, valen 0).
+    pub has_z: u8,
+    /// Puntaje z `G*_i`.
+    pub z: f64,
+    /// Valor p bilateral.
+    pub p: f64,
 }
 
 /// Grafo cargado con su índice de ajuste (opaco).
@@ -1171,6 +1193,145 @@ pub unsafe extern "C" fn alerta_h3_grid_disk(
     })
 }
 
+/// Centro y contorno de una celda H3, en grados × 10⁻⁷ (redondeo al entero más
+/// cercano, como `Coord::from_degrees`). Usa el mismo `h3o` que el motor. El contorno
+/// tiene de 5 a [`ALERTA_H3_MAX_BOUNDARY`] vértices, sin repetir el primero.
+///
+/// Si `cap` es menor que la cantidad de vértices devuelve `BufferTooSmall` con la
+/// cantidad necesaria en `*out_len` y no escribe `out_center` ni `out_vertices`. Con
+/// `cap` suficiente devuelve `Ok` y escribe `*out_center`, `out_vertices[..*out_len]`
+/// y `*out_len`. Devuelve `InvalidCell` (índice inválido) o `NullArgument` (`out_len`
+/// u `out_center` nulos, o `out_vertices` nulo con `cap > 0`) sin escribir nada.
+///
+/// # Safety
+///
+/// `out_center` y `out_len` deben ser nulos o válidos para escribir; `out_vertices`
+/// debe ser nulo o apuntar a `cap` [`AlertaCoord`] escribibles; no deben solaparse.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_h3_cell_boundary(
+    cell: u64,
+    out_center: *mut AlertaCoord,
+    out_vertices: *mut AlertaCoord,
+    cap: usize,
+    out_len: *mut usize,
+) -> AlertaStatus {
+    guard(|| {
+        if out_len.is_null() {
+            return fail(AlertaStatus::NullArgument, "out_len es nulo");
+        }
+        if out_center.is_null() {
+            return fail(AlertaStatus::NullArgument, "out_center es nulo");
+        }
+        if cap > 0 && out_vertices.is_null() {
+            return fail(
+                AlertaStatus::NullArgument,
+                "out_vertices es nulo con cap > 0",
+            );
+        }
+        let Ok(c) = h3o::CellIndex::try_from(cell) else {
+            return fail(
+                AlertaStatus::InvalidCell,
+                format!("celda H3 inválida: {cell:#x}"),
+            );
+        };
+        let to_coord = |ll: h3o::LatLng| -> Result<AlertaCoord, Failure> {
+            match Coord::from_degrees(ll.lat(), ll.lng()) {
+                Some(p) => Ok(AlertaCoord {
+                    lat_e7: p.lat_e7,
+                    lon_e7: p.lon_e7,
+                }),
+                None => fail(
+                    AlertaStatus::InvalidCell,
+                    "coordenada de la celda fuera de rango",
+                ),
+            }
+        };
+        let center = to_coord(h3o::LatLng::from(c))?;
+        let vertices = c
+            .boundary()
+            .iter()
+            .map(|ll| to_coord(*ll))
+            .collect::<Result<Vec<_>, _>>()?;
+        let len = vertices.len();
+        // SAFETY: `out_len` no es nulo (se comprobó) y por contrato es válido.
+        unsafe { write_out(out_len, len, "out_len") }?;
+        if cap < len {
+            return fail(
+                AlertaStatus::BufferTooSmall,
+                format!("búfer chico: hacen falta {len} vértices, cap = {cap}"),
+            );
+        }
+        // SAFETY: `out_center` no es nulo (se comprobó) y por contrato es válido.
+        unsafe { write_out(out_center, center, "out_center") }?;
+        // SAFETY: `cap >= len >= 5`, así que `out_vertices` no es nulo (se comprobó) y
+        // por contrato tiene `cap` elementos escribibles que no se solapan.
+        let out = unsafe { std::slice::from_raw_parts_mut(out_vertices, len) };
+        out.copy_from_slice(&vertices);
+        Ok(AlertaStatus::Ok)
+    })
+}
+
+/// Getis-Ord Gi* (`alerta_core::stats::gi_star`) sobre `len` celdas H3 de la misma
+/// resolución con sus valores (conteos), con vecindad de `rings` anillos
+/// (0..=[`ALERTA_GI_STAR_MAX_RINGS`]). Escribe en `out` (de `len` elementos,
+/// reservado por quien llama) un resultado por celda **ordenado por índice de celda**.
+/// Las celdas sin reportes deben ir con valor 0.
+///
+/// Devuelve `InvalidCell` (índice inválido), `InvalidArgument` (menos de dos celdas,
+/// celda repetida, resoluciones distintas, valor no finito o `rings` mayor que el
+/// máximo) o `NullArgument`; ante un error no escribe `out`.
+///
+/// # Safety
+///
+/// `cells` y `values` deben apuntar a `len` valores (o ser nulos con `len == 0`) y
+/// `out` a `len` [`AlertaGiStar`] escribibles que no se solapen con las entradas.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_gi_star(
+    cells: *const u64,
+    values: *const f64,
+    len: usize,
+    rings: u32,
+    out: *mut AlertaGiStar,
+) -> AlertaStatus {
+    guard(|| {
+        if rings > ALERTA_GI_STAR_MAX_RINGS {
+            return fail(
+                AlertaStatus::InvalidArgument,
+                format!("anillos inválidos: {rings} (máximo {ALERTA_GI_STAR_MAX_RINGS})"),
+            );
+        }
+        // SAFETY: por contrato `cells` apunta a `len` valores.
+        let cs = unsafe { slice(cells, len, "cells") }?;
+        // SAFETY: por contrato `values` apunta a `len` valores.
+        let vs = unsafe { slice(values, len, "values") }?;
+        let input: Vec<(u64, f64)> = cs.iter().copied().zip(vs.iter().copied()).collect();
+        let result = match gi_star(&input, rings) {
+            Ok(r) => r,
+            Err(err @ GiStarError::InvalidCell(_)) => {
+                return fail(AlertaStatus::InvalidCell, err.to_string());
+            }
+            Err(err) => return fail(AlertaStatus::InvalidArgument, err.to_string()),
+        };
+        if out.is_null() {
+            return fail(AlertaStatus::NullArgument, "out es nulo");
+        }
+        // SAFETY: `out` no es nulo y por contrato tiene `len` elementos escribibles
+        // que no se solapan con `cells` ni `values`; `result.len() == len`.
+        let dst = unsafe { std::slice::from_raw_parts_mut(out, len) };
+        for (d, g) in dst.iter_mut().zip(result) {
+            *d = AlertaGiStar {
+                cell: g.cell,
+                value: g.value,
+                neighbors: g.neighbors,
+                has_z: u8::from(g.z.is_some()),
+                z: g.z.unwrap_or(0.0),
+                p: g.p.unwrap_or(0.0),
+            };
+        }
+        Ok(AlertaStatus::Ok)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1411,6 +1572,207 @@ mod tests {
         let max = grid_disk(PLAZA_RES9, ALERTA_H3_GRID_DISK_MAX_K).expect("disco");
         assert_eq!(max.len(), 331);
         assert_eq!(max, h3o_disk(PLAZA_RES9, ALERTA_H3_GRID_DISK_MAX_K));
+    }
+
+    // ---- Contorno de celda y Gi* (T25) ----
+
+    fn boundary(cell: u64) -> Result<(AlertaCoord, Vec<AlertaCoord>), AlertaStatus> {
+        let mut center = AlertaCoord {
+            lat_e7: 7,
+            lon_e7: 7,
+        };
+        let mut len = usize::MAX;
+        // SAFETY: `cap == 0` con búfer nulo; salidas locales válidas.
+        let status =
+            unsafe { alerta_h3_cell_boundary(cell, &mut center, ptr::null_mut(), 0, &mut len) };
+        if status != AlertaStatus::BufferTooSmall {
+            return Err(status);
+        }
+        assert_eq!(
+            (center.lat_e7, center.lon_e7),
+            (7, 7),
+            "no escribe el centro"
+        );
+        let mut buf = vec![
+            AlertaCoord {
+                lat_e7: 0,
+                lon_e7: 0
+            };
+            ALERTA_H3_MAX_BOUNDARY
+        ];
+        let mut written = 0usize;
+        // SAFETY: `buf` tiene `buf.len()` coordenadas escribibles; salidas locales.
+        let status = unsafe {
+            alerta_h3_cell_boundary(cell, &mut center, buf.as_mut_ptr(), buf.len(), &mut written)
+        };
+        if status != AlertaStatus::Ok {
+            return Err(status);
+        }
+        assert_eq!(written, len);
+        buf.truncate(written);
+        Ok((center, buf))
+    }
+
+    #[test]
+    fn cell_boundary_matches_h3o_for_plaza_cell() {
+        let (center, vertices) = boundary(PLAZA_RES9).expect("contorno");
+        let c = h3o::CellIndex::try_from(PLAZA_RES9).expect("celda válida");
+        let ll = h3o::LatLng::from(c);
+        let expected = Coord::from_degrees(ll.lat(), ll.lng()).expect("en rango");
+        assert_eq!(
+            (center.lat_e7, center.lon_e7),
+            (expected.lat_e7, expected.lon_e7)
+        );
+        assert_eq!(vertices.len(), 6);
+        for (v, b) in vertices.iter().zip(c.boundary().iter()) {
+            let e = Coord::from_degrees(b.lat(), b.lng()).expect("en rango");
+            assert_eq!((v.lat_e7, v.lon_e7), (e.lat_e7, e.lon_e7));
+        }
+        // El centro de la celda vuelve a caer en la misma celda.
+        assert_eq!(h3_cell(center.lat_e7, center.lon_e7, 9), Ok(PLAZA_RES9));
+    }
+
+    #[test]
+    fn cell_boundary_rejects_invalid_input_without_writing() {
+        let mut center = AlertaCoord {
+            lat_e7: 7,
+            lon_e7: 7,
+        };
+        let mut buf = [AlertaCoord {
+            lat_e7: 7,
+            lon_e7: 7,
+        }; 10];
+        let mut len = 3usize;
+        // SAFETY: salidas locales válidas.
+        let status = unsafe {
+            alerta_h3_cell_boundary(0, &mut center, buf.as_mut_ptr(), buf.len(), &mut len)
+        };
+        assert_eq!(status, AlertaStatus::InvalidCell);
+        assert_eq!(len, 3);
+        // SAFETY: `out_center` nulo; debe rechazarlo sin escribir.
+        let status = unsafe {
+            alerta_h3_cell_boundary(PLAZA_RES9, ptr::null_mut(), buf.as_mut_ptr(), 10, &mut len)
+        };
+        assert_eq!(status, AlertaStatus::NullArgument);
+        // SAFETY: `out_vertices` nulo con `cap > 0`.
+        let status = unsafe {
+            alerta_h3_cell_boundary(PLAZA_RES9, &mut center, ptr::null_mut(), 10, &mut len)
+        };
+        assert_eq!(status, AlertaStatus::NullArgument);
+        assert_eq!((center.lat_e7, len), (7, 3));
+    }
+
+    fn gi(cells: &[u64], values: &[f64], rings: u32) -> Result<Vec<AlertaGiStar>, AlertaStatus> {
+        let mut out = vec![AlertaGiStar::default(); cells.len()];
+        // SAFETY: entradas y salida locales de la misma longitud.
+        let status = unsafe {
+            alerta_gi_star(
+                cells.as_ptr(),
+                values.as_ptr(),
+                cells.len(),
+                rings,
+                out.as_mut_ptr(),
+            )
+        };
+        if status == AlertaStatus::Ok {
+            Ok(out)
+        } else {
+            Err(status)
+        }
+    }
+
+    #[test]
+    fn gi_star_matches_alerta_core_and_is_sorted_by_cell() {
+        // Centro con 10 reportes y su primer anillo en 0 (el caso a mano de
+        // `alerta_core::stats`): centro sin z, anillo con z = √3/2.
+        let mut cells = PLAZA_DISK_K1.to_vec();
+        cells.reverse();
+        let values: Vec<f64> = cells
+            .iter()
+            .map(|c| if *c == PLAZA_RES9 { 10.0 } else { 0.0 })
+            .collect();
+        let out = gi(&cells, &values, 1).expect("gi*");
+        let expected = gi_star(
+            &cells
+                .iter()
+                .copied()
+                .zip(values.iter().copied())
+                .collect::<Vec<_>>(),
+            1,
+        )
+        .expect("gi* core");
+        assert_eq!(out.len(), 7);
+        assert!(out.windows(2).all(|w| w[0].cell < w[1].cell));
+        for (o, e) in out.iter().zip(expected) {
+            assert_eq!(o.cell, e.cell);
+            assert_eq!(o.value, e.value);
+            assert_eq!(o.neighbors, e.neighbors);
+            assert_eq!(o.has_z, u8::from(e.z.is_some()));
+            assert_eq!(o.z, e.z.unwrap_or(0.0));
+            assert_eq!(o.p, e.p.unwrap_or(0.0));
+        }
+        let center = out.iter().find(|g| g.cell == PLAZA_RES9).expect("centro");
+        assert_eq!((center.has_z, center.neighbors), (0, 7));
+        let ring = out.iter().find(|g| g.cell != PLAZA_RES9).expect("anillo");
+        assert!((ring.z - 3f64.sqrt() / 2.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn gi_star_rejects_invalid_input_without_writing() {
+        let sentinel = AlertaGiStar {
+            cell: 7,
+            ..AlertaGiStar::default()
+        };
+        let mut out = [sentinel; 2];
+        let call = |cells: &[u64], values: &[f64], rings: u32, out: &mut [AlertaGiStar]| {
+            // SAFETY: entradas y salida locales de la misma longitud.
+            unsafe {
+                alerta_gi_star(
+                    cells.as_ptr(),
+                    values.as_ptr(),
+                    cells.len(),
+                    rings,
+                    out.as_mut_ptr(),
+                )
+            }
+        };
+        assert_eq!(
+            call(&[PLAZA_RES9, 0], &[1.0, 2.0], 1, &mut out),
+            AlertaStatus::InvalidCell
+        );
+        assert_eq!(
+            call(&[PLAZA_RES9, PLAZA_RES9], &[1.0, 2.0], 1, &mut out),
+            AlertaStatus::InvalidArgument
+        );
+        assert_eq!(
+            call(&PLAZA_DISK_K1[..2], &[1.0, f64::NAN], 1, &mut out),
+            AlertaStatus::InvalidArgument
+        );
+        assert_eq!(
+            call(
+                &PLAZA_DISK_K1[..2],
+                &[1.0, 2.0],
+                ALERTA_GI_STAR_MAX_RINGS + 1,
+                &mut out
+            ),
+            AlertaStatus::InvalidArgument
+        );
+        assert_eq!(
+            call(&PLAZA_DISK_K1[..1], &[1.0], 1, &mut out[..1]),
+            AlertaStatus::InvalidArgument
+        );
+        assert_eq!(out, [sentinel; 2]);
+        // SAFETY: `out` nulo con entradas válidas: debe rechazarlo.
+        let status = unsafe {
+            alerta_gi_star(
+                PLAZA_DISK_K1.as_ptr(),
+                [1.0, 2.0].as_ptr(),
+                2,
+                1,
+                ptr::null_mut(),
+            )
+        };
+        assert_eq!(status, AlertaStatus::NullArgument);
     }
 
     #[test]

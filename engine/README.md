@@ -50,6 +50,14 @@ fuera de 0..15) o `NullArgument` sin escribir `out_cell`. Referencia: Plaza 24 d
 Septiembre (−17.7834, −63.1821) → `0x878b221a4ffffff` (res. 7) y `0x898b221a42fffff`
 (res. 9). En C#: `AlertaH3.Cell(lat, lon, resolution)`.
 
+`alerta_h3_cell_boundary(cell, out_center, out_vertices, cap, out_len)` (T25) da el centro y el contorno
+(5 a `ALERTA_H3_MAX_BOUNDARY` = 10 vértices, sin repetir el primero) de una celda en grados × 10⁷, con la
+misma llamada doble que el disco (`cap = 0` → `BufferTooSmall` con el tamaño). `alerta_gi_star(cells,
+values, len, rings, out)` corre Getis-Ord Gi* de `alerta_core::stats` (anillos 0..`ALERTA_GI_STAR_MAX_RINGS`
+= 10) y escribe en `out` (de `len` elementos) un `AlertaGiStar { cell, value, neighbors, has_z, z, p }`
+por celda, ordenado por celda. En C#: `AlertaH3.CellBoundary(cell)` y `AlertaStats.GiStar(valores,
+anillos)`. Los usa la API de análisis (`backend/docs/analisis.md`); WASM y Android no los exponen todavía.
+
 También `alerta_h3_grid_disk(cell, k, out_buf, cap, out_len)`: el disco H3 de radio `k`
 (0..`ALERTA_H3_GRID_DISK_MAX_K` = 10; 7 celdas para `k = 1` en un hexágono, 331 como
 mucho) con el mismo `h3o::CellIndex::grid_disk`, en orden ascendente de índice para que
