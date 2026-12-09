@@ -2,8 +2,8 @@ using System.Threading.Channels;
 
 namespace VisorDatosSig.Api;
 
-/// <summary>Work queued by <see cref="NotificacionObservador"/> for <see cref="NotificacionHostedService"/>.</summary>
-public sealed record TrabajoNotificacion(string Tipo, Incidente Incidente, TipoIncidente? TipoIncidente);
+/// <summary>Work queued by <see cref="NotificacionObservador"/> for <see cref="NotificacionHostedService"/>. <see cref="Orden"/> only for <see cref="TiposNotificacion.OrdenAsignada"/>.</summary>
+public sealed record TrabajoNotificacion(string Tipo, Incidente Incidente, TipoIncidente? TipoIncidente, OrdenCuadrilla? Orden = null);
 
 /// <summary>
 /// In-memory queue between the incident hook and the background sender, so that a report or a validation never waits
@@ -37,10 +37,18 @@ public sealed class ColaNotificaciones(ILogger<ColaNotificaciones> logger)
 
 /// <summary>
 /// The incident hook of Etapa 8: a new report (Pendiente) queues the push to validators (PT-47); an incident that becomes
-/// Validado or Derivado queues the zone notice (PT-28). Every other transition notifies nobody.
+/// Validado or Derivado queues the zone notice (PT-28). Every other transition notifies nobody. The crew hook (Etapa 7):
+/// an order assigned to a crew account queues the push to that account's devices.
 /// </summary>
-public sealed class NotificacionObservador(ColaNotificaciones cola) : IIncidenteObservador
+public sealed class NotificacionObservador(ColaNotificaciones cola) : IIncidenteObservador, IOrdenCuadrillaObservador
 {
+    public Task OrdenAsignadaAsync(OrdenCuadrilla orden, Incidente? incidente, TipoIncidente? tipo, CancellationToken cancellationToken)
+    {
+        // Preventive orders without an incident (rain alert, T26) are not notified yet: the deduplication key needs the incident.
+        if (orden.IdCuenta is not null && incidente is not null) cola.Encolar(new TrabajoNotificacion(TiposNotificacion.OrdenAsignada, incidente, tipo, orden));
+        return Task.CompletedTask;
+    }
+
     public Task ReportadoAsync(Incidente incidente, TipoIncidente tipo, CancellationToken cancellationToken)
     {
         if (incidente.Estado == EstadosIncidente.Pendiente) cola.Encolar(new TrabajoNotificacion(TiposNotificacion.ReportePendiente, incidente, tipo));
@@ -65,9 +73,12 @@ internal sealed class NotificacionHostedService(ColaNotificaciones cola, Notific
             {
                 try
                 {
-                    _ = trabajo.Tipo == TiposNotificacion.ReportePendiente
-                        ? await servicio.AvisarReportePendienteAsync(trabajo.Incidente, trabajo.TipoIncidente, stoppingToken)
-                        : await servicio.AvisarIncidenteCercaAsync(trabajo.Incidente, trabajo.TipoIncidente, stoppingToken);
+                    _ = trabajo.Tipo switch
+                    {
+                        TiposNotificacion.ReportePendiente => await servicio.AvisarReportePendienteAsync(trabajo.Incidente, trabajo.TipoIncidente, stoppingToken),
+                        TiposNotificacion.OrdenAsignada => await servicio.AvisarOrdenAsignadaAsync(trabajo.Orden!, trabajo.Incidente, trabajo.TipoIncidente, stoppingToken),
+                        _ => await servicio.AvisarIncidenteCercaAsync(trabajo.Incidente, trabajo.TipoIncidente, stoppingToken)
+                    };
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
@@ -105,6 +116,20 @@ public sealed class NotificacionService(
 {
     public const string TituloIncidenteCerca = "Aviso cerca de tu lugar guardado";
     public const string TituloReportePendiente = "Nuevo reporte para revisar";
+    public const string TituloOrdenAsignada = "Nueva orden de cuadrilla";
+
+    /// <summary>To the crew: no coordinates or description in the payload; the app reads the order from <c>/api/cuadrillas/mis-ordenes</c>.</summary>
+    public static MensajePush MensajeOrdenAsignada(OrdenCuadrilla orden, Incidente incidente, TipoIncidente? tipo) => new(
+        TituloOrdenAsignada,
+        $"{tipo?.Nombre ?? "Orden"}, prioridad {orden.Prioridad.ToLowerInvariant()}. Abrí Alerta Cruceña para ver el detalle y la ruta.",
+        new Dictionary<string, string>
+        {
+            ["tipo"] = TiposNotificacion.OrdenAsignada,
+            ["idOrden"] = orden.IdOrden.ToString(),
+            ["idIncidente"] = incidente.IdIncidente.ToString(),
+            ["prioridad"] = orden.Prioridad
+        },
+        Urgente: true);
 
     public static MensajePush MensajeIncidenteCerca(Incidente incidente, TipoIncidente? tipo) => new(
         TituloIncidenteCerca,
@@ -158,6 +183,20 @@ public sealed class NotificacionService(
         if (porCuenta.Count == 0) return 0;
         var avisadas = await EnviarAsync(TiposNotificacion.ReportePendiente, incidente.IdIncidente, porCuenta, MensajeReportePendiente(incidente, tipo), cancellationToken);
         logger.LogInformation("Notificaciones: reporte pendiente {IdIncidente} avisado a {Cuentas} validadores.", incidente.IdIncidente, avisadas);
+        return avisadas;
+    }
+
+    /// <summary>
+    /// The crew account of the order (Etapa 7), on every active device. At most once per (account, incident), like the other
+    /// notices; a no-op without FCM configuration (the row keeps <see cref="ResultadosNotificacion.NoConfigurado"/>). Returns the accounts claimed.
+    /// </summary>
+    public async Task<int> AvisarOrdenAsignadaAsync(OrdenCuadrilla orden, Incidente incidente, TipoIncidente? tipo, CancellationToken cancellationToken)
+    {
+        if (orden.IdCuenta is not { } cuenta) return 0;
+        var propios = await dispositivos.ListarActivosDeCuentasAsync([cuenta], cancellationToken);
+        var porCuenta = new Dictionary<Guid, IReadOnlyList<DispositivoPush>> { [cuenta] = propios.Where(d => d.IdCuenta == cuenta).ToList() };
+        var avisadas = await EnviarAsync(TiposNotificacion.OrdenAsignada, incidente.IdIncidente, porCuenta, MensajeOrdenAsignada(orden, incidente, tipo), cancellationToken);
+        logger.LogInformation("Notificaciones: orden {IdOrden} avisada a {Cuentas} cuadrillas.", orden.IdOrden, avisadas);
         return avisadas;
     }
 

@@ -335,6 +335,9 @@ public interface IOperacionEventos
 {
     /// <summary>Sends <paramref name="evento"/> to the connections of the given roles. Never throws.</summary>
     Task PublicarAsync(string evento, object payload, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default);
+
+    /// <summary>Sends <paramref name="evento"/> only to the connections of one account that hold one of the given roles (crew events, Etapa 7). Never throws.</summary>
+    Task PublicarACuentaAsync(string evento, object payload, Guid idCuenta, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default);
 }
 
 public static class EventosOperacion
@@ -344,9 +347,20 @@ public static class EventosOperacion
     public const string IncidenteValidado = "IncidenteValidado";
     public const string RestriccionActivada = "RestriccionActivada";
     public const string RestriccionLevantada = "RestriccionLevantada";
+    /// <summary>To the crew account that received an order (new or reassigned).</summary>
+    public const string OrdenCuadrillaAsignada = "OrdenCuadrillaAsignada";
+    /// <summary>To the crew account that lost an order (cancelled or reassigned).</summary>
+    public const string OrdenCuadrillaRetirada = "OrdenCuadrillaRetirada";
+    /// <summary>To validators and administrators: an order was created, cancelled or reassigned.</summary>
+    public const string OrdenCuadrillaActualizada = "OrdenCuadrillaActualizada";
+    /// <summary>To validators and administrators: a crew stored an execution (any result).</summary>
+    public const string EjecucionCuadrillaRegistrada = "EjecucionCuadrillaRegistrada";
 
     /// <summary>Who reviews pending reports: Validador and Administrador (never Ciudadano, D25).</summary>
     public static readonly IReadOnlyList<string> Revisores = [RolesAlerta.Validador, RolesAlerta.Administrador];
+
+    /// <summary>Crew accounts only (per-account events).</summary>
+    public static readonly IReadOnlyList<string> Cuadrillas = [RolesAlerta.Cuadrilla];
 
     /// <summary>The whole team: Validador, Cuadrilla and Administrador.</summary>
     public static readonly IReadOnlyList<string> Equipo = [RolesAlerta.Validador, RolesAlerta.Cuadrilla, RolesAlerta.Administrador];

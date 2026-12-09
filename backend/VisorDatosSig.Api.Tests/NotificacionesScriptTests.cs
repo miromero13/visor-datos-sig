@@ -12,9 +12,9 @@ public sealed class NotificacionesScriptTests
     [Fact]
     public void The_notifications_script_runs_after_the_incidents_script_and_before_idempotency()
     {
-        Assert.Equal("16_Idempotencia_Incidentes.sql", DatabaseScriptRunner.Scripts[^1]);
-        Assert.Equal("15_Notificaciones.sql", DatabaseScriptRunner.Scripts[^2]);
-        Assert.Equal("14_Incidentes.sql", DatabaseScriptRunner.Scripts[^3]);
+        Assert.Equal("16_Idempotencia_Incidentes.sql", DatabaseScriptRunner.Scripts[13]);
+        Assert.Equal("15_Notificaciones.sql", DatabaseScriptRunner.Scripts[12]);
+        Assert.Equal("14_Incidentes.sql", DatabaseScriptRunner.Scripts[11]);
         Assert.True(File.Exists(Path.Combine(ScriptsDirectory, "15_Notificaciones.sql")));
     }
 

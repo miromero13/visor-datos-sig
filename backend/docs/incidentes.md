@@ -14,7 +14,7 @@ Idempotente; `--migrate-database` lo ejecuta después de `13_cuentas.sql` y ante
 | `EntidadesResponsables` | **Vacía**. `Verificado = 0` hasta confirmar con una fuente oficial (P12); `CK_EntidadesResponsables_Verificado` exige `FuenteVerificacion` para marcarla verificada. |
 | `Incidentes` | Sin datos de demostración. `Geom` POINT SRID 4326; `CeldaH3` resolución 9 (`BIGINT`); `FotoClave` = nombre del archivo privado; `CodigoSeguimiento` único (`AC-XXXXX-XXXXX`, base 32 de Crockford). Restricciones: un `Fusionado` siempre tiene `IdIncidenteFusion`, un `Derivado` siempre tiene `IdEntidadDerivada`. Además de las columnas de §7.3 guarda `FechaCierre` (resuelto, expirado, rechazado o fusionado). |
 | `AnegamientosHistoricos` | Vacía; la llenan fuentes verificadas (E9.3). |
-| `IncidentesIdempotencia` (`ScriptDatabase/16_Idempotencia_Incidentes.sql`, último script) | La `Idempotency-Key` de cada reporte: PK `(IdCuenta, Clave)` (única por cuenta, comparación exacta `Latin1_General_BIN2`), `HashSolicitud` (SHA-256 del reporte), `IdIncidente`, `FechaRegistro`. Se borra al eliminar la cuenta y al vencer (ver abajo). |
+| `IncidentesIdempotencia` (`ScriptDatabase/16_Idempotencia_Incidentes.sql`) | La `Idempotency-Key` de cada reporte: PK `(IdCuenta, Clave)` (única por cuenta, comparación exacta `Latin1_General_BIN2`), `HashSolicitud` (SHA-256 del reporte), `IdIncidente`, `FechaRegistro`. Se borra al eliminar la cuenta y al vencer (ver abajo). |
 
 También agrega `FK_RestriccionesTramo_Incidente` (pendiente desde `12_Ruteo.sql`) y
 `FK_NotificacionesEnviadas_Incidente` (pendiente desde `13_cuentas.sql`).
@@ -61,6 +61,10 @@ incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intent
   se renuevan hasta la nueva fecha (V24). Sin evidencia nueva, vence.
 - **Resolver** (Validado o Derivado) y **expirar** levantan todas las restricciones del
   incidente (`Activa = 0`).
+- Una ejecución de cuadrilla `Resuelto` (Etapa 7) aplica la misma transición Resolver y
+  levanta las restricciones en la misma transacción que guarda la ejecución; se audita
+  como `AlertaIncidenteResuelto` (con `orden:<id>`) y emite los mismos eventos y el mismo
+  `IIncidenteObservador` (ver `cuadrillas.md`).
 - **Expiración automática** (`IncidenteExpiracionHostedService`): cada
   `Incidentes__IntervaloExpiracionSegundos` (60) pasa a Expirado todo Validado o
   Derivado con `VigenteHasta ≤ ahora` y levanta sus restricciones (V3, V4). Mientras
@@ -163,6 +167,7 @@ fallar el reporte ni la transición.
 | `IncidenteValidado` | Equipo | `{ incidente }` |
 | `RestriccionActivada` | Equipo | `{ idIncidente, restricciones }` |
 | `RestriccionLevantada` | Equipo | `{ idIncidente, idsRestriccion }` |
+| `OrdenCuadrillaAsignada`, `OrdenCuadrillaRetirada`, `OrdenCuadrillaActualizada`, `EjecucionCuadrillaRegistrada` | Ver `cuadrillas.md` | Las dos primeras van solo a las conexiones de la cuenta de cuadrilla involucrada. |
 
 - **Fusión sugerida:** si al llegar un reporte hay un Pendiente del mismo tipo a
   `Incidentes__FusionDistanciaMetros` (100) o menos, reportado en los últimos
