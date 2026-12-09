@@ -28,6 +28,10 @@ pub struct Snap {
     pub offset_cm: u32,
     /// Fracción de la geometría de `edge` recorrida hasta el punto ajustado, en [0, 1].
     pub fraction: f64,
+    /// Pieza recta de la geometría de `edge` que contiene el punto ajustado: está
+    /// entre los vértices `piece` y `piece + 1` de [`Graph::edge_polyline`]. Ante un
+    /// punto sobre un vértice compartido, la pieza de menor índice.
+    pub piece: u32,
     /// Distancia del punto original al tramo, en cm (redondeada).
     pub distance_cm: u32,
     /// Punto ajustado, redondeado a 10⁻⁷ grados.
@@ -178,6 +182,7 @@ impl SnapIndex {
             segment_id: graph.edge_segment_id(edge),
             offset_cm,
             fraction,
+            piece,
             distance_cm: dist_cm_u32,
             snapped: self.utm.inverse(q).ok_or(SnapError::InvalidCoord)?,
             projected: q,

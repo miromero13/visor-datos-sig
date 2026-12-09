@@ -1,0 +1,1165 @@
+{
+  "format_version": 1,
+  "graph": "geometria.graph",
+  "graph_bytes": 384,
+  "queries": [
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 80589,
+        "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631758000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631760000
+          }
+        ],
+        "length_cm": 67157,
+        "nodes_osm": [
+          1,
+          2,
+          3
+        ],
+        "segments": [
+          7,
+          8
+        ],
+        "start": null,
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 1,
+            "segment_id": 7,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 8,
+            "to_osm": 3
+          }
+        ]
+      },
+      "from_osm": 1,
+      "id": "nodos-a-favor-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 0,
+      "to_osm": 3
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 80589,
+        "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631758000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          }
+        ],
+        "length_cm": 67157,
+        "nodes_osm": [
+          3,
+          2,
+          1
+        ],
+        "segments": [
+          8,
+          7
+        ],
+        "start": null,
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 3,
+            "segment_id": 8,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 7,
+            "to_osm": 1
+          }
+        ]
+      },
+      "from_osm": 3,
+      "id": "nodos-en-contra-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 0,
+      "to_osm": 1
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 108217,
+        "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631803000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631758000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631760000
+          }
+        ],
+        "length_cm": 90180,
+        "nodes_osm": [
+          4,
+          1,
+          2,
+          3
+        ],
+        "segments": [
+          9,
+          7,
+          8
+        ],
+        "start": null,
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 4,
+            "segment_id": 9,
+            "to_osm": 1
+          },
+          {
+            "from_osm": 1,
+            "segment_id": 7,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 8,
+            "to_osm": 3
+          }
+        ]
+      },
+      "from_osm": 4,
+      "id": "nodos-sentido-unico-dijkstra",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 0,
+      "to_osm": 3
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 53523,
+        "end": {
+          "cost_ms": 20205,
+          "length_cm": 16837,
+          "segment_id": 8
+        },
+        "geometry": [
+          {
+            "lat_e7": -177800102,
+            "lon_e7": -631784745
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631758000
+          },
+          {
+            "lat_e7": -177814947,
+            "lon_e7": -631758989
+          }
+        ],
+        "length_cm": 44601,
+        "nodes_osm": [
+          2
+        ],
+        "segments": [
+          7,
+          8
+        ],
+        "start": {
+          "cost_ms": 33318,
+          "length_cm": 27764,
+          "segment_id": 7
+        },
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 1,
+            "segment_id": 7,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 8,
+            "to_osm": 3
+          }
+        ]
+      },
+      "from": {
+        "lat_e7": -177800000,
+        "lon_e7": -631784700
+      },
+      "id": "acceso-cortado-dijkstra",
+      "kind": "route_points",
+      "max_snap_cm": 3000,
+      "restrictions": [],
+      "t": 0,
+      "to": {
+        "lat_e7": -177815000,
+        "lon_e7": -631758700
+      }
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 53523,
+        "end": {
+          "cost_ms": 33318,
+          "length_cm": 27764,
+          "segment_id": 7
+        },
+        "geometry": [
+          {
+            "lat_e7": -177814947,
+            "lon_e7": -631758989
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631758000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177800102,
+            "lon_e7": -631784745
+          }
+        ],
+        "length_cm": 44601,
+        "nodes_osm": [
+          2
+        ],
+        "segments": [
+          8,
+          7
+        ],
+        "start": {
+          "cost_ms": 20205,
+          "length_cm": 16837,
+          "segment_id": 8
+        },
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 3,
+            "segment_id": 8,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 7,
+            "to_osm": 1
+          }
+        ]
+      },
+      "from": {
+        "lat_e7": -177815000,
+        "lon_e7": -631758700
+      },
+      "id": "acceso-cortado-reves-dijkstra",
+      "kind": "route_points",
+      "max_snap_cm": 3000,
+      "restrictions": [],
+      "t": 0,
+      "to": {
+        "lat_e7": -177800000,
+        "lon_e7": -631784700
+      }
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 26447,
+        "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177798943,
+            "lon_e7": -631794713
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177800102,
+            "lon_e7": -631775255
+          }
+        ],
+        "length_cm": 22039,
+        "nodes_osm": [],
+        "segments": [
+          7
+        ],
+        "start": {
+          "cost_ms": 26447,
+          "length_cm": 22039,
+          "segment_id": 7
+        },
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 1,
+            "segment_id": 7,
+            "to_osm": 2
+          }
+        ]
+      },
+      "from": {
+        "lat_e7": -177799000,
+        "lon_e7": -631794700
+      },
+      "id": "atajo-mismo-tramo-dijkstra",
+      "kind": "route_points",
+      "max_snap_cm": 3000,
+      "restrictions": [],
+      "t": 0,
+      "to": {
+        "lat_e7": -177800000,
+        "lon_e7": -631775300
+      }
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 26447,
+        "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800102,
+            "lon_e7": -631775255
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177798943,
+            "lon_e7": -631794713
+          }
+        ],
+        "length_cm": 22039,
+        "nodes_osm": [],
+        "segments": [
+          7
+        ],
+        "start": {
+          "cost_ms": 26447,
+          "length_cm": 22039,
+          "segment_id": 7
+        },
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 2,
+            "segment_id": 7,
+            "to_osm": 1
+          }
+        ]
+      },
+      "from": {
+        "lat_e7": -177800000,
+        "lon_e7": -631775300
+      },
+      "id": "atajo-mismo-tramo-reves-dijkstra",
+      "kind": "route_points",
+      "max_snap_cm": 3000,
+      "restrictions": [],
+      "t": 0,
+      "to": {
+        "lat_e7": -177799000,
+        "lon_e7": -631794700
+      }
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 80589,
+        "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631758000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631760000
+          }
+        ],
+        "length_cm": 67157,
+        "nodes_osm": [
+          1,
+          2,
+          3
+        ],
+        "segments": [
+          7,
+          8
+        ],
+        "start": null,
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 1,
+            "segment_id": 7,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 8,
+            "to_osm": 3
+          }
+        ]
+      },
+      "from_osm": 1,
+      "id": "nodos-a-favor-astar",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 0,
+      "to_osm": 3
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 80589,
+        "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631758000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          }
+        ],
+        "length_cm": 67157,
+        "nodes_osm": [
+          3,
+          2,
+          1
+        ],
+        "segments": [
+          8,
+          7
+        ],
+        "start": null,
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 3,
+            "segment_id": 8,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 7,
+            "to_osm": 1
+          }
+        ]
+      },
+      "from_osm": 3,
+      "id": "nodos-en-contra-astar",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 0,
+      "to_osm": 1
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 108217,
+        "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631803000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631758000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631760000
+          }
+        ],
+        "length_cm": 90180,
+        "nodes_osm": [
+          4,
+          1,
+          2,
+          3
+        ],
+        "segments": [
+          9,
+          7,
+          8
+        ],
+        "start": null,
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 4,
+            "segment_id": 9,
+            "to_osm": 1
+          },
+          {
+            "from_osm": 1,
+            "segment_id": 7,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 8,
+            "to_osm": 3
+          }
+        ]
+      },
+      "from_osm": 4,
+      "id": "nodos-sentido-unico-astar",
+      "kind": "route_nodes",
+      "restrictions": [],
+      "t": 0,
+      "to_osm": 3
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 53523,
+        "end": {
+          "cost_ms": 20205,
+          "length_cm": 16837,
+          "segment_id": 8
+        },
+        "geometry": [
+          {
+            "lat_e7": -177800102,
+            "lon_e7": -631784745
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631758000
+          },
+          {
+            "lat_e7": -177814947,
+            "lon_e7": -631758989
+          }
+        ],
+        "length_cm": 44601,
+        "nodes_osm": [
+          2
+        ],
+        "segments": [
+          7,
+          8
+        ],
+        "start": {
+          "cost_ms": 33318,
+          "length_cm": 27764,
+          "segment_id": 7
+        },
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 1,
+            "segment_id": 7,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 8,
+            "to_osm": 3
+          }
+        ]
+      },
+      "from": {
+        "lat_e7": -177800000,
+        "lon_e7": -631784700
+      },
+      "id": "acceso-cortado-astar",
+      "kind": "route_points",
+      "max_snap_cm": 3000,
+      "restrictions": [],
+      "t": 0,
+      "to": {
+        "lat_e7": -177815000,
+        "lon_e7": -631758700
+      }
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 53523,
+        "end": {
+          "cost_ms": 33318,
+          "length_cm": 27764,
+          "segment_id": 7
+        },
+        "geometry": [
+          {
+            "lat_e7": -177814947,
+            "lon_e7": -631758989
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631758000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177800102,
+            "lon_e7": -631784745
+          }
+        ],
+        "length_cm": 44601,
+        "nodes_osm": [
+          2
+        ],
+        "segments": [
+          8,
+          7
+        ],
+        "start": {
+          "cost_ms": 20205,
+          "length_cm": 16837,
+          "segment_id": 8
+        },
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 3,
+            "segment_id": 8,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 7,
+            "to_osm": 1
+          }
+        ]
+      },
+      "from": {
+        "lat_e7": -177815000,
+        "lon_e7": -631758700
+      },
+      "id": "acceso-cortado-reves-astar",
+      "kind": "route_points",
+      "max_snap_cm": 3000,
+      "restrictions": [],
+      "t": 0,
+      "to": {
+        "lat_e7": -177800000,
+        "lon_e7": -631784700
+      }
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 26447,
+        "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177798943,
+            "lon_e7": -631794713
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177800102,
+            "lon_e7": -631775255
+          }
+        ],
+        "length_cm": 22039,
+        "nodes_osm": [],
+        "segments": [
+          7
+        ],
+        "start": {
+          "cost_ms": 26447,
+          "length_cm": 22039,
+          "segment_id": 7
+        },
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 1,
+            "segment_id": 7,
+            "to_osm": 2
+          }
+        ]
+      },
+      "from": {
+        "lat_e7": -177799000,
+        "lon_e7": -631794700
+      },
+      "id": "atajo-mismo-tramo-astar",
+      "kind": "route_points",
+      "max_snap_cm": 3000,
+      "restrictions": [],
+      "t": 0,
+      "to": {
+        "lat_e7": -177800000,
+        "lon_e7": -631775300
+      }
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 26447,
+        "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800102,
+            "lon_e7": -631775255
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177798943,
+            "lon_e7": -631794713
+          }
+        ],
+        "length_cm": 22039,
+        "nodes_osm": [],
+        "segments": [
+          7
+        ],
+        "start": {
+          "cost_ms": 26447,
+          "length_cm": 22039,
+          "segment_id": 7
+        },
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 2,
+            "segment_id": 7,
+            "to_osm": 1
+          }
+        ]
+      },
+      "from": {
+        "lat_e7": -177800000,
+        "lon_e7": -631775300
+      },
+      "id": "atajo-mismo-tramo-reves-astar",
+      "kind": "route_points",
+      "max_snap_cm": 3000,
+      "restrictions": [],
+      "t": 0,
+      "to": {
+        "lat_e7": -177799000,
+        "lon_e7": -631794700
+      }
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 26777,
+        "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          }
+        ],
+        "length_cm": 22314,
+        "nodes_osm": [],
+        "segments": [
+          7
+        ],
+        "start": {
+          "cost_ms": 26777,
+          "length_cm": 22314,
+          "segment_id": 7
+        },
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 1,
+            "segment_id": 7,
+            "to_osm": 2
+          }
+        ]
+      },
+      "from": {
+        "lat_e7": -177802000,
+        "lon_e7": -631780000
+      },
+      "id": "sobre-vertice-y-nodo",
+      "kind": "route_points",
+      "max_snap_cm": 3000,
+      "restrictions": [],
+      "t": 0,
+      "to": {
+        "lat_e7": -177800000,
+        "lon_e7": -631760000
+      }
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "cost_ms": 140952,
+        "end": {
+          "cost_ms": 20205,
+          "length_cm": 16837,
+          "segment_id": 8
+        },
+        "geometry": [
+          {
+            "lat_e7": -177809873,
+            "lon_e7": -631802962
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177802000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177798000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631758000
+          },
+          {
+            "lat_e7": -177814947,
+            "lon_e7": -631758989
+          }
+        ],
+        "length_cm": 72830,
+        "nodes_osm": [
+          1,
+          2
+        ],
+        "segments": [
+          9,
+          7,
+          8
+        ],
+        "start": {
+          "cost_ms": 13639,
+          "length_cm": 11365,
+          "segment_id": 9
+        },
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 4,
+            "segment_id": 9,
+            "to_osm": 1
+          },
+          {
+            "from_osm": 1,
+            "segment_id": 7,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 8,
+            "to_osm": 3
+          }
+        ]
+      },
+      "from": {
+        "lat_e7": -177810000,
+        "lon_e7": -631802500
+      },
+      "id": "penalizado-por-geometria",
+      "kind": "route_points",
+      "max_snap_cm": 3000,
+      "restrictions": [
+        {
+          "desde": 0,
+          "factor_permille": 2000,
+          "hasta": 10,
+          "kind": "Penalizacion",
+          "segment_id": 7
+        }
+      ],
+      "t": 5,
+      "to": {
+        "lat_e7": -177815000,
+        "lon_e7": -631758700
+      }
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "status": "SinRuta"
+      },
+      "from": {
+        "lat_e7": -177800000,
+        "lon_e7": -631784700
+      },
+      "id": "acceso-bloqueado",
+      "kind": "route_points",
+      "max_snap_cm": 3000,
+      "restrictions": [
+        {
+          "desde": 0,
+          "hasta": 10,
+          "kind": "Bloqueo",
+          "segment_id": 8
+        }
+      ],
+      "t": 5,
+      "to": {
+        "lat_e7": -177815000,
+        "lon_e7": -631758700
+      }
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "nearest_cm": 52546,
+        "status": "DestinoFueraDeRed"
+      },
+      "from": {
+        "lat_e7": -177800000,
+        "lon_e7": -631784700
+      },
+      "id": "geometria-fuera",
+      "kind": "route_points",
+      "max_snap_cm": 3000,
+      "restrictions": [],
+      "t": 0,
+      "to": {
+        "lat_e7": -177815000,
+        "lon_e7": -631708700
+      }
+    }
+  ],
+  "schema": 1
+}

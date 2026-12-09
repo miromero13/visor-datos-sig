@@ -88,6 +88,10 @@ fn route_value(g: &Graph, r: Result<Route, RouteError>) -> Value {
             "end": leg(r.end),
             "cost_ms": r.cost_ms,
             "length_cm": r.length_cm,
+            "geometry": r.geometry.iter().map(|p| c(*p)).collect::<Vec<_>>(),
+            "traversed": r.traversed_segments(g).iter().map(|s| json!({
+                "segment_id": s.segment_id, "from_osm": s.from_osm, "to_osm": s.to_osm,
+            })).collect::<Vec<_>>(),
         }),
         Err(RouteError::SinRuta) => json!({ "status": "SinRuta" }),
         Err(e) => panic!("{e}"),
@@ -126,8 +130,20 @@ fn run(g: &Graph, q: &Value) -> Value {
         }
         "route_points" => {
             let max = q["max_snap_cm"].as_u64().unwrap() as u32;
-            let so = idx.snap(g, parse_coord(&q["from"]), max).unwrap();
-            let sd = idx.snap(g, parse_coord(&q["to"]), max).unwrap();
+            let off = |status: &str, e: SnapError| match e {
+                SnapError::FueraDeRed { nearest_cm } => {
+                    json!({ "status": status, "nearest_cm": nearest_cm })
+                }
+                e => panic!("{e}"),
+            };
+            let so = match idx.snap(g, parse_coord(&q["from"]), max) {
+                Ok(s) => s,
+                Err(e) => return off("OrigenFueraDeRed", e),
+            };
+            let sd = match idx.snap(g, parse_coord(&q["to"]), max) {
+                Ok(s) => s,
+                Err(e) => return off("DestinoFueraDeRed", e),
+            };
             route_value(g, route_snapped(g, &so, &sd, &r, algorithm(q)))
         }
         "snap" => snap_value(
@@ -327,6 +343,11 @@ fn cases() -> Vec<(&'static str, Graph, Vec<Value>)> {
         q.push(json!({ "id": format!("puntos-mismo-tramo-reves-{alg}"), "kind": "route_points", "algorithm": alg, "from": c(same2), "to": c(same1), "max_snap_cm": 5_000, "t": 0, "restrictions": [] }));
         q.push(route_q(&format!("esquinas-{alg}"), alg, 1, 36, 0, vec![]));
     }
+    // Sobre un vértice y un nodo de la grilla (sin vértices repetidos), y fuera de la red.
+    let far = Coord::new(-170_000_000, -630_000_000);
+    q.push(json!({ "id": "puntos-sobre-nodos", "kind": "route_points", "algorithm": "dijkstra", "from": c(coord(1, 1)), "to": c(coord(3, 4)), "max_snap_cm": 5_000, "t": 0, "restrictions": [] }));
+    q.push(json!({ "id": "puntos-origen-fuera", "kind": "route_points", "algorithm": "dijkstra", "from": c(far), "to": c(b), "max_snap_cm": 5_000, "t": 0, "restrictions": [] }));
+    q.push(json!({ "id": "puntos-destino-fuera", "kind": "route_points", "algorithm": "astar", "from": c(a), "to": c(far), "max_snap_cm": 5_000, "t": 0, "restrictions": [] }));
     q.push(json!({ "id": "snap-grilla", "kind": "snap", "point": c(a), "max_distance_cm": 5_000 }));
     q.push(json!({ "id": "accesibilidad-base", "kind": "accessibility", "resolution": 9, "origins_osm": [1, 36], "t": 0, "restrictions": [] }));
     q.push(json!({ "id": "accesibilidad-actual", "kind": "accessibility", "resolution": 9, "origins_osm": [1], "origin_points": [c(b)], "max_snap_cm": 5_000, "t": 5,
@@ -348,6 +369,72 @@ fn cases() -> Vec<(&'static str, Graph, Vec<Value>)> {
         json!({ "id": "dbscan", "kind": "dbscan", "points": pts, "eps_m": 15.0, "min_points": 3 }),
     );
     out.push(("grilla", g, q));
+
+    // Geometría de la ruta (L11): tramos con vértices intermedios en zigzag, recorridos
+    // a favor y en contra, tramos de acceso cortados y atajo por el mismo tramo.
+    let v1 = offset(coord(0, 1), 2_000, 0);
+    let v2 = offset(coord(0, 2), -2_000, 0);
+    let v3 = offset(coord(0, 3), 2_000, 0);
+    let w1 = offset(coord(1, 4), 0, 2_000);
+    let mid = |a: Coord, b: Coord| Coord::new((a.lat_e7 + b.lat_e7) / 2, (a.lon_e7 + b.lon_e7) / 2);
+    let zig = Net::new()
+        .node(1, 0, 0)
+        .node(2, 0, 4)
+        .node(3, 2, 4)
+        .node(4, 2, 0)
+        .seg_via(7, 1, 2, Direction::Both, 30, &[v1, v2, v3])
+        .seg_via(8, 3, 2, Direction::Both, 30, &[w1])
+        .seg_via(
+            9,
+            4,
+            1,
+            Direction::Forward,
+            30,
+            &[offset(coord(1, 0), 0, -3_000)],
+        )
+        .build();
+    let o = offset(mid(v1, v2), 0, 300);
+    let d = offset(mid(w1, coord(2, 4)), 0, 300);
+    let sa = offset(mid(coord(0, 0), v1), 0, 300);
+    let sb = offset(mid(v2, v3), 0, -300);
+    let mut q = Vec::new();
+    for alg in ["dijkstra", "astar"] {
+        q.push(route_q(
+            &format!("nodos-a-favor-{alg}"),
+            alg,
+            1,
+            3,
+            0,
+            vec![],
+        ));
+        q.push(route_q(
+            &format!("nodos-en-contra-{alg}"),
+            alg,
+            3,
+            1,
+            0,
+            vec![],
+        ));
+        q.push(route_q(
+            &format!("nodos-sentido-unico-{alg}"),
+            alg,
+            4,
+            3,
+            0,
+            vec![],
+        ));
+        q.push(json!({ "id": format!("acceso-cortado-{alg}"), "kind": "route_points", "algorithm": alg, "from": c(o), "to": c(d), "max_snap_cm": 3_000, "t": 0, "restrictions": [] }));
+        q.push(json!({ "id": format!("acceso-cortado-reves-{alg}"), "kind": "route_points", "algorithm": alg, "from": c(d), "to": c(o), "max_snap_cm": 3_000, "t": 0, "restrictions": [] }));
+        q.push(json!({ "id": format!("atajo-mismo-tramo-{alg}"), "kind": "route_points", "algorithm": alg, "from": c(sa), "to": c(sb), "max_snap_cm": 3_000, "t": 0, "restrictions": [] }));
+        q.push(json!({ "id": format!("atajo-mismo-tramo-reves-{alg}"), "kind": "route_points", "algorithm": alg, "from": c(sb), "to": c(sa), "max_snap_cm": 3_000, "t": 0, "restrictions": [] }));
+    }
+    q.push(json!({ "id": "sobre-vertice-y-nodo", "kind": "route_points", "algorithm": "dijkstra", "from": c(v2), "to": c(coord(0, 4)), "max_snap_cm": 3_000, "t": 0, "restrictions": [] }));
+    q.push(json!({ "id": "penalizado-por-geometria", "kind": "route_points", "algorithm": "astar", "from": c(offset(coord(1, 0), 0, -2_500)), "to": c(d), "max_snap_cm": 3_000, "t": 5,
+        "restrictions": [penalty(7, 2_000, 0, 10)] }));
+    q.push(json!({ "id": "acceso-bloqueado", "kind": "route_points", "algorithm": "dijkstra", "from": c(o), "to": c(d), "max_snap_cm": 3_000, "t": 5,
+        "restrictions": [block(8, 0, 10)] }));
+    q.push(json!({ "id": "geometria-fuera", "kind": "route_points", "algorithm": "dijkstra", "from": c(o), "to": c(offset(d, 0, 50_000)), "max_snap_cm": 3_000, "t": 0, "restrictions": [] }));
+    out.push(("geometria", zig, q));
     out
 }
 

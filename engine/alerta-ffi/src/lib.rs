@@ -33,7 +33,7 @@ use alerta_core::stats::{DbscanError, dbscan};
 use alerta_core::{
     AccessLeg, AccessOrigin, ActiveRestrictions, Algorithm, CellAccess, Coord, FORMAT_VERSION,
     Graph, Restriction, RestrictionKind, Route, RouteError, Snap, SnapError, SnapIndex,
-    multi_source_costs, route_nodes, route_snapped,
+    TraversedSegment, multi_source_costs, route_nodes, route_snapped,
 };
 
 /// Algoritmo Dijkstra.
@@ -139,6 +139,30 @@ pub struct AlertaLeg {
     pub cost_ms: u64,
 }
 
+/// Tramo recorrido por una ruta con su sentido: la arista va de `from_osm` a
+/// `to_osm` (en un tramo de acceso o directo se recorre solo una parte).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AlertaTraversedSegment {
+    /// `IdTramo`.
+    pub segment_id: i64,
+    /// ID OSM del nodo de origen de la arista recorrida.
+    pub from_osm: i64,
+    /// ID OSM del nodo de destino de la arista recorrida.
+    pub to_osm: i64,
+}
+
+/// Distancia a la red de un punto de ruta que no se pudo ajustar
+/// (`OrigenFueraDeRed`/`DestinoFueraDeRed`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AlertaOffNetwork {
+    /// 1 si hay un tramo más cercano (`nearest_cm` válido).
+    pub has_nearest: u8,
+    /// Distancia al tramo más cercano en cm.
+    pub nearest_cm: u32,
+}
+
 /// Ruta calculada. La libera [`alerta_route_free`].
 #[repr(C)]
 #[derive(Debug)]
@@ -159,6 +183,16 @@ pub struct AlertaRoute {
     pub cost_ms: u64,
     /// Longitud total en cm.
     pub length_cm: u64,
+    /// Polilínea completa en el orden de recorrido (grados × 10⁷): desde el punto de
+    /// origen ajustado (o el nodo de origen) hasta el punto de destino ajustado (o el
+    /// nodo de destino), sin vértices consecutivos repetidos.
+    pub geometry: *mut AlertaCoord,
+    /// Cantidad de vértices.
+    pub geometry_len: usize,
+    /// Tramos recorridos en orden con su sentido (mismos `IdTramo` que `segments`).
+    pub traversed: *mut AlertaTraversedSegment,
+    /// Cantidad de tramos recorridos.
+    pub traversed_len: usize,
 }
 
 /// Resultado del ajuste a la red.
@@ -389,6 +423,31 @@ fn snap_point(
     }
 }
 
+/// Ajusta un extremo de ruta: `Ok(Err(nearest_cm))` si queda fuera de la red.
+fn snap_route_point(
+    e: &Engine,
+    point: AlertaCoord,
+    max_cm: u32,
+    what: &str,
+) -> Result<Result<Snap, Option<u32>>, Failure> {
+    match e.snap.snap(&e.graph, coord(point), max_cm) {
+        Ok(s) => Ok(Ok(s)),
+        Err(SnapError::FueraDeRed { nearest_cm }) => Ok(Err(nearest_cm)),
+        Err(SnapError::InvalidCoord) => fail(
+            AlertaStatus::InvalidCoord,
+            format!("{what}: coordenada inválida"),
+        ),
+    }
+}
+
+fn traversed(t: TraversedSegment) -> AlertaTraversedSegment {
+    AlertaTraversedSegment {
+        segment_id: t.segment_id,
+        from_osm: t.from_osm,
+        to_osm: t.to_osm,
+    }
+}
+
 fn leg(l: Option<AccessLeg>) -> AlertaLeg {
     l.map_or_else(AlertaLeg::default, |l| AlertaLeg {
         present: 1,
@@ -427,6 +486,21 @@ unsafe fn deliver_route(
         Ok(r) => {
             let (nodes_osm, nodes_len) = boxed(r.node_osm_ids(graph));
             let (segments, segments_len) = boxed(r.segment_ids(graph));
+            let (geometry, geometry_len) = boxed(
+                r.geometry
+                    .iter()
+                    .map(|c| AlertaCoord {
+                        lat_e7: c.lat_e7,
+                        lon_e7: c.lon_e7,
+                    })
+                    .collect(),
+            );
+            let (traversed, traversed_len) = boxed(
+                r.traversed_segments(graph)
+                    .into_iter()
+                    .map(traversed)
+                    .collect(),
+            );
             let route = Box::into_raw(Box::new(AlertaRoute {
                 nodes_osm,
                 nodes_len,
@@ -436,6 +510,10 @@ unsafe fn deliver_route(
                 end: leg(r.end),
                 cost_ms: r.cost_ms,
                 length_cm: r.length_cm,
+                geometry,
+                geometry_len,
+                traversed,
+                traversed_len,
             }));
             // SAFETY: `out` es nulo o válido por contrato de esta función.
             if let Err(e) = unsafe { write_out(out, route, "out") } {
@@ -713,10 +791,16 @@ pub unsafe extern "C" fn alerta_route_nodes(
 /// los tramos de acceso. Devuelve `Ok`, `SinRuta`, `OrigenFueraDeRed`,
 /// `DestinoFueraDeRed`, `InvalidCoord`, …
 ///
+/// Si `out_off_network` no es nulo, siempre se escribe: con `OrigenFueraDeRed` o
+/// `DestinoFueraDeRed` lleva la distancia del punto rechazado al tramo más cercano
+/// (`has_nearest = 0` si no hay ninguno); con cualquier otro estado queda en cero.
+///
 /// # Safety
 ///
-/// Igual que [`alerta_route_nodes`].
+/// Igual que [`alerta_route_nodes`]; además `out_off_network` debe ser nulo o válido
+/// para escribir un [`AlertaOffNetwork`].
 #[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn alerta_route_points(
     graph: *const AlertaGraph,
     from: AlertaCoord,
@@ -725,28 +809,38 @@ pub unsafe extern "C" fn alerta_route_points(
     restrictions: *const AlertaRestrictions,
     algorithm_id: u32,
     out: *mut *mut AlertaRoute,
+    out_off_network: *mut AlertaOffNetwork,
 ) -> AlertaStatus {
     guard(|| {
+        if !out_off_network.is_null() {
+            // SAFETY: no es nulo y por contrato es válido para escribir.
+            unsafe { out_off_network.write(AlertaOffNetwork::default()) };
+        }
         // SAFETY: por contrato `graph` es un grafo vivo.
         let e = unsafe { graph_ref(graph) }?;
         let none = ActiveRestrictions::none();
         // SAFETY: por contrato `restrictions` es nulo o vivo.
         let r = unsafe { restrictions_for(e, restrictions, &none) }?;
         let alg = algorithm(algorithm_id)?;
-        let so = snap_point(
-            e,
-            from,
-            max_snap_cm,
-            AlertaStatus::OrigenFueraDeRed,
-            "origen",
-        )?;
-        let sd = snap_point(
-            e,
-            to,
-            max_snap_cm,
-            AlertaStatus::DestinoFueraDeRed,
-            "destino",
-        )?;
+        let off_network = |status: AlertaStatus, nearest_cm: Option<u32>| -> Outcome {
+            if !out_off_network.is_null() {
+                let value = AlertaOffNetwork {
+                    has_nearest: u8::from(nearest_cm.is_some()),
+                    nearest_cm: nearest_cm.unwrap_or(0),
+                };
+                // SAFETY: no es nulo y por contrato es válido para escribir.
+                unsafe { out_off_network.write(value) };
+            }
+            Ok(status)
+        };
+        let so = match snap_route_point(e, from, max_snap_cm, "origen")? {
+            Ok(s) => s,
+            Err(nearest) => return off_network(AlertaStatus::OrigenFueraDeRed, nearest),
+        };
+        let sd = match snap_route_point(e, to, max_snap_cm, "destino")? {
+            Ok(s) => s,
+            Err(nearest) => return off_network(AlertaStatus::DestinoFueraDeRed, nearest),
+        };
         let result = route_snapped(&e.graph, &so, &sd, r, alg);
         // SAFETY: por contrato `out` es válido para escribir un puntero.
         unsafe { deliver_route(&e.graph, result, out) }
@@ -770,6 +864,10 @@ pub unsafe extern "C" fn alerta_route_free(route: *mut AlertaRoute) {
         unsafe { unboxed(r.nodes_osm, r.nodes_len) };
         // SAFETY: ídem.
         unsafe { unboxed(r.segments, r.segments_len) };
+        // SAFETY: ídem.
+        unsafe { unboxed(r.geometry, r.geometry_len) };
+        // SAFETY: ídem.
+        unsafe { unboxed(r.traversed, r.traversed_len) };
     }));
 }
 
@@ -979,5 +1077,76 @@ mod tests {
         // SAFETY: grafo nulo; debe devolver `NullArgument`.
         let status = unsafe { alerta_graph_info(ptr::null(), info.as_mut_ptr()) };
         assert_eq!(status, AlertaStatus::NullArgument);
+    }
+
+    #[test]
+    fn route_points_reports_geometry_and_off_network_distance() {
+        let bytes = include_bytes!("../../fixtures/equivalence/geometria.graph");
+        let mut g = ptr::null_mut();
+        // SAFETY: `bytes` es un arreglo estático y `g` una variable local.
+        let status = unsafe { alerta_graph_load(bytes.as_ptr(), bytes.len(), &mut g) };
+        assert_eq!(status, AlertaStatus::Ok);
+        let node2 = AlertaCoord {
+            lat_e7: -177_800_000,
+            lon_e7: -631_760_000,
+        };
+        let far = AlertaCoord {
+            lat_e7: -170_000_000,
+            lon_e7: -630_000_000,
+        };
+        let mut route = ptr::null_mut();
+        let mut off = AlertaOffNetwork {
+            has_nearest: 7,
+            nearest_cm: 7,
+        };
+        // SAFETY: grafo vivo, restricciones nulas y salidas locales válidas.
+        let status = unsafe {
+            alerta_route_points(g, node2, far, 3_000, ptr::null(), 0, &mut route, &mut off)
+        };
+        assert_eq!(status, AlertaStatus::DestinoFueraDeRed);
+        assert!(route.is_null());
+        assert_eq!(off.has_nearest, 1);
+        assert!(off.nearest_cm > 3_000);
+
+        // Con `out_off_network` nulo se acepta y se devuelve la ruta con su geometría.
+        let origin = AlertaCoord {
+            lat_e7: -177_800_000,
+            lon_e7: -631_800_000,
+        };
+        // SAFETY: ídem; `out_off_network` nulo es válido.
+        let status = unsafe {
+            alerta_route_points(
+                g,
+                origin,
+                node2,
+                3_000,
+                ptr::null(),
+                1,
+                &mut route,
+                ptr::null_mut(),
+            )
+        };
+        assert_eq!(status, AlertaStatus::Ok);
+        // SAFETY: `route` se acaba de entregar con estado `Ok`.
+        let r = unsafe { &*route };
+        // SAFETY: arreglos de la ruta con sus longitudes.
+        let geometry = unsafe { std::slice::from_raw_parts(r.geometry, r.geometry_len) };
+        // SAFETY: ídem.
+        let traversed = unsafe { std::slice::from_raw_parts(r.traversed, r.traversed_len) };
+        assert_eq!(geometry.first(), Some(&origin));
+        assert_eq!(geometry.last(), Some(&node2));
+        assert_eq!(geometry.len(), 5);
+        assert_eq!(
+            traversed,
+            [AlertaTraversedSegment {
+                segment_id: 7,
+                from_osm: 1,
+                to_osm: 2,
+            }]
+        );
+        // SAFETY: `route` viene de esta biblioteca y no se liberó.
+        unsafe { alerta_route_free(route) };
+        // SAFETY: `g` viene de esta biblioteca y no se liberó.
+        unsafe { alerta_graph_free(g) };
     }
 }

@@ -221,7 +221,8 @@ public sealed unsafe class AlertaGraph : IDisposable
 
     /// <summary>
     /// Ruta entre dos puntos ajustados a la red a <paramref name="maxSnapCm"/> o menos,
-    /// con los tramos de acceso.
+    /// con los tramos de acceso. Si un extremo queda fuera de la red,
+    /// <see cref="RouteResult.NearestCm"/> da su distancia al tramo más cercano.
     /// </summary>
     public RouteResult RoutePoints(
         Coord from,
@@ -233,6 +234,7 @@ public sealed unsafe class AlertaGraph : IDisposable
         using var g = new Lease(_handle);
         using var r = new Lease(restrictions?.Handle);
         N.AlertaRoute* route = null;
+        N.AlertaOffNetwork off;
         var status = N.NativeMethods.alerta_route_points(
             (N.AlertaGraph*)g.Pointer,
             Interop.ToNative(from),
@@ -240,8 +242,9 @@ public sealed unsafe class AlertaGraph : IDisposable
             maxSnapCm,
             (N.AlertaRestrictions*)r.Pointer,
             (uint)algorithm,
-            &route);
-        return TakeRoute(status, route);
+            &route,
+            &off);
+        return TakeRoute(status, route, off.has_nearest != 0 ? off.nearest_cm : null);
     }
 
     /// <summary>Ajusta <paramref name="point"/> al tramo más cercano a <paramref name="maxDistanceCm"/> o menos.</summary>
@@ -344,7 +347,7 @@ public sealed unsafe class AlertaGraph : IDisposable
     /// <inheritdoc/>
     public void Dispose() => _handle.Dispose();
 
-    private static RouteResult TakeRoute(N.AlertaStatus status, N.AlertaRoute* route)
+    private static RouteResult TakeRoute(N.AlertaStatus status, N.AlertaRoute* route, uint? nearestCm = null)
     {
         switch (status)
         {
@@ -361,9 +364,9 @@ public sealed unsafe class AlertaGraph : IDisposable
             case N.AlertaStatus.SinRuta:
                 return new RouteResult(RouteStatus.SinRuta, null);
             case N.AlertaStatus.OrigenFueraDeRed:
-                return new RouteResult(RouteStatus.OrigenFueraDeRed, null);
+                return new RouteResult(RouteStatus.OrigenFueraDeRed, null, nearestCm);
             case N.AlertaStatus.DestinoFueraDeRed:
-                return new RouteResult(RouteStatus.DestinoFueraDeRed, null);
+                return new RouteResult(RouteStatus.DestinoFueraDeRed, null, nearestCm);
             default:
                 throw Interop.Error(status);
         }
@@ -373,7 +376,21 @@ public sealed unsafe class AlertaGraph : IDisposable
     {
         var nodes = new ReadOnlySpan<long>(r->nodes_osm, checked((int)r->nodes_len)).ToArray();
         var segments = new ReadOnlySpan<long>(r->segments, checked((int)r->segments_len)).ToArray();
-        return new Route(nodes, segments, Leg(r->start), Leg(r->end), r->cost_ms, r->length_cm);
+        var geometry = new Coord[checked((int)r->geometry_len)];
+        for (var i = 0; i < geometry.Length; i++)
+        {
+            geometry[i] = new Coord(r->geometry[i].lat_e7, r->geometry[i].lon_e7);
+        }
+
+        var traversed = new TraversedSegment[checked((int)r->traversed_len)];
+        for (var i = 0; i < traversed.Length; i++)
+        {
+            var t = r->traversed[i];
+            traversed[i] = new TraversedSegment(t.segment_id, t.from_osm, t.to_osm);
+        }
+
+        return new Route(
+            nodes, segments, Leg(r->start), Leg(r->end), r->cost_ms, r->length_cm, geometry, traversed);
     }
 
     private static AccessLeg? Leg(N.AlertaLeg l) =>

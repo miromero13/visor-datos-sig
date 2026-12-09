@@ -110,6 +110,18 @@ pub struct AccessLeg {
     pub cost_ms: u64,
 }
 
+/// Tramo recorrido por una ruta con su sentido: la arista va de `from_osm` a
+/// `to_osm` (en un tramo de acceso o directo se recorre solo una parte).
+#[derive(uniffi::Record, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TraversedSegment {
+    /// `IdTramo`.
+    pub segment_id: i64,
+    /// ID OSM del nodo de origen de la arista recorrida.
+    pub from_osm: i64,
+    /// ID OSM del nodo de destino de la arista recorrida.
+    pub to_osm: i64,
+}
+
 /// Ruta calculada.
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
 pub struct Route {
@@ -125,6 +137,12 @@ pub struct Route {
     pub cost_ms: u64,
     /// Longitud total en cm.
     pub length_cm: u64,
+    /// Polilínea completa en el orden de recorrido: desde el punto de origen ajustado
+    /// (o el nodo de origen) hasta el punto de destino ajustado (o el nodo de
+    /// destino), sin vértices consecutivos repetidos.
+    pub geometry: Vec<Coord>,
+    /// Tramos recorridos en orden con su sentido (mismos `IdTramo` que `segments`).
+    pub traversed: Vec<TraversedSegment>,
 }
 
 /// Resultado de una consulta de ruta.
@@ -137,10 +155,16 @@ pub enum RouteOutcome {
     },
     /// No existe camino con las restricciones vigentes.
     SinRuta,
-    /// El origen no se pudo ajustar a la red (ver [`Graph::snap`] para la distancia).
-    OrigenFueraDeRed,
+    /// El origen no se pudo ajustar a la red.
+    OrigenFueraDeRed {
+        /// Distancia del origen al tramo más cercano en cm, si hay alguno.
+        nearest_cm: Option<u32>,
+    },
     /// El destino no se pudo ajustar a la red.
-    DestinoFueraDeRed,
+    DestinoFueraDeRed {
+        /// Distancia del destino al tramo más cercano en cm, si hay alguno.
+        nearest_cm: Option<u32>,
+    },
 }
 
 /// Punto ajustado a la red.
@@ -325,6 +349,16 @@ impl Graph {
                     end: leg(r.end),
                     cost_ms: r.cost_ms,
                     length_cm: r.length_cm,
+                    geometry: r.geometry.iter().map(|c| Coord::from(*c)).collect(),
+                    traversed: r
+                        .traversed_segments(&self.graph)
+                        .into_iter()
+                        .map(|t| TraversedSegment {
+                            segment_id: t.segment_id,
+                            from_osm: t.from_osm,
+                            to_osm: t.to_osm,
+                        })
+                        .collect(),
                 },
             }),
             Err(RouteError::SinRuta) => Ok(RouteOutcome::SinRuta),
@@ -441,11 +475,11 @@ impl Graph {
         let r = self.active(&restrictions, &none)?;
         let so = match self.snap_point(from, max_snap_cm)? {
             Ok(s) => s,
-            Err(_) => return Ok(RouteOutcome::OrigenFueraDeRed),
+            Err(nearest_cm) => return Ok(RouteOutcome::OrigenFueraDeRed { nearest_cm }),
         };
         let sd = match self.snap_point(to, max_snap_cm)? {
             Ok(s) => s,
-            Err(_) => return Ok(RouteOutcome::DestinoFueraDeRed),
+            Err(nearest_cm) => return Ok(RouteOutcome::DestinoFueraDeRed { nearest_cm }),
         };
         self.outcome(route_snapped(
             &self.graph,

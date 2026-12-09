@@ -18,7 +18,7 @@ class ContractTest {
     @Test
     fun suiteCoversAllCommittedFixtures() {
         val docs = EquivalenceTest.documents()
-        assertEquals(3, docs.size)
+        assertEquals(4, docs.size)
         assertTrue(EquivalenceTest.cases().size >= 40)
         for ((_, doc) in docs) {
             val bytes = File(EquivalenceTest.fixturesDir, doc["graph"]!!.jsonPrimitive.content).readBytes()
@@ -74,11 +74,15 @@ class ContractTest {
         load("grilla.graph").use { g ->
             val far = Coord(-170_000_000, -630_000_000)
             val near = Coord(-177_800_200, -631_796_000)
-            assertEquals(RouteOutcome.OrigenFueraDeRed, g.routePoints(far, near, 5_000u, Algorithm.DIJKSTRA, null))
-            assertEquals(RouteOutcome.DestinoFueraDeRed, g.routePoints(near, far, 5_000u, Algorithm.DIJKSTRA, null))
             val s = g.snap(far, 5_000u)
             assertTrue(s is SnapOutcome.FueraDeRed)
-            assertNotNull((s as SnapOutcome.FueraDeRed).nearestCm)
+            val nearest = (s as SnapOutcome.FueraDeRed).nearestCm
+            assertNotNull(nearest)
+            assertEquals(RouteOutcome.OrigenFueraDeRed(nearest), g.routePoints(far, near, 5_000u, Algorithm.DIJKSTRA, null))
+            assertEquals(RouteOutcome.DestinoFueraDeRed(nearest), g.routePoints(near, far, 5_000u, Algorithm.DIJKSTRA, null))
+            val same = g.routePoints(near, near, 5_000u, Algorithm.A_STAR, null) as RouteOutcome.Found
+            val snapped = (g.snap(near, 5_000u) as SnapOutcome.Found).snap.snapped
+            assertEquals(listOf(snapped), same.route.geometry)
             assertThrows(AlertaException.InvalidCoord::class.java) { g.snap(Coord(950_000_000, 0), 5_000u) }
             assertThrows(AlertaException.FueraDeRed::class.java) {
                 g.accessibility(emptyList(), listOf(far), 5_000u, 9u, null)

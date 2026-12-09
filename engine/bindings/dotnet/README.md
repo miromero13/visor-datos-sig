@@ -10,7 +10,8 @@
 using var graph = AlertaGraph.Load(bytes);                  // AlertaException(FormatError) si es inválido
 using var rs = graph.Restrictions([Restriction.Bloqueo(60, desde, hasta)], t);
 var r = graph.RoutePoints(origen, destino, 5_000, RoutingAlgorithm.AStar, rs);
-if (r.Status == RouteStatus.Ok) { /* r.Route!.Segments, CostMs, LengthCm */ }
+if (r.Status == RouteStatus.Ok) { /* r.Route!.Geometry, Traversed, Segments, CostMs, LengthCm */ }
+// Origen/DestinoFueraDeRed: r.NearestCm = distancia al tramo más cercano (si hay)
 var s = graph.Snap(punto, 2_000);                           // SnapStatus.Ok | FueraDeRed (NearestCm)
 var celdas = graph.Accessibility(origenesOsm, puntos, 5_000, rs);   // resolución H3 9
 var grupos = AlertaGraph.Dbscan(puntos, 15.0, 3);           // null = ruido

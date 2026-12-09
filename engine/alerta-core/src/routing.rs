@@ -28,7 +28,7 @@ use std::fmt;
 use crate::graph::{Graph, NO_EDGE};
 use crate::restrictions::ActiveRestrictions;
 use crate::snap::Snap;
-use crate::units::distance;
+use crate::units::{Coord, distance};
 
 /// Algoritmo de búsqueda.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -91,6 +91,28 @@ pub struct Route {
     pub cost_ms: u64,
     /// Longitud total en cm, incluidos los tramos de acceso.
     pub length_cm: u64,
+    /// Polilínea completa en el orden de recorrido: desde el punto de origen
+    /// ajustado (o el nodo de origen), por la geometría de cada arista en su sentido
+    /// de recorrido, hasta el punto de destino ajustado (o el nodo de destino). Los
+    /// tramos de acceso se cortan en los puntos ajustados. Nunca tiene dos vértices
+    /// consecutivos iguales; tiene un solo vértice si origen y destino coinciden.
+    pub geometry: Vec<Coord>,
+}
+
+/// Tramo recorrido por una ruta, con su sentido de recorrido.
+///
+/// El sentido se da con los nodos OSM de la arista recorrida (`from_osm → to_osm`):
+/// comparándolos con `IdNodoOrigen`/`IdNodoDestino` de `RedVialTramos` se sabe si se
+/// recorre a favor o en contra de la digitalización del tramo. En un tramo de acceso
+/// o directo solo se recorre una parte de la arista, pero el sentido es el mismo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TraversedSegment {
+    /// `IdTramo`.
+    pub segment_id: i64,
+    /// ID OSM del nodo de origen de la arista recorrida.
+    pub from_osm: i64,
+    /// ID OSM del nodo de destino de la arista recorrida.
+    pub to_osm: i64,
 }
 
 impl Route {
@@ -106,6 +128,22 @@ impl Route {
             .map(|l| l.segment_id)
             .chain(self.edges.iter().map(|e| graph.edge_segment_id(*e)))
             .chain(self.end.iter().map(|l| l.segment_id))
+            .collect()
+    }
+
+    /// Tramos recorridos en orden (acceso inicial, aristas y acceso final) con su
+    /// sentido; mismos `IdTramo` que [`Route::segment_ids`].
+    pub fn traversed_segments(&self, graph: &Graph) -> Vec<TraversedSegment> {
+        self.start
+            .iter()
+            .map(|l| l.edge)
+            .chain(self.edges.iter().copied())
+            .chain(self.end.iter().map(|l| l.edge))
+            .map(|e| TraversedSegment {
+                segment_id: graph.edge_segment_id(e),
+                from_osm: graph.node_osm_id(graph.edge_source(e)),
+                to_osm: graph.node_osm_id(graph.edge_target(e)),
+            })
             .collect()
     }
 }
@@ -266,6 +304,11 @@ pub fn route_nodes(
         .iter()
         .map(|e| u64::from(graph.edge_length_cm(*e)))
         .sum();
+    let mut line = Polyline::default();
+    line.push(graph.node_coord(from));
+    for e in &edges {
+        line.extend(graph.edge_polyline(*e));
+    }
     Ok(Route {
         nodes,
         edges,
@@ -273,6 +316,7 @@ pub fn route_nodes(
         end: None,
         cost_ms: cost,
         length_cm,
+        geometry: line.0,
     })
 }
 
@@ -409,8 +453,10 @@ pub fn route_snapped(
 
     match (res.sink, direct) {
         (None, None) => Err(RouteError::SinRuta),
-        (Some((cost, _, _)), Some(leg)) if leg.cost_ms <= cost => Ok(direct_route(leg)),
-        (None, Some(leg)) => Ok(direct_route(leg)),
+        (Some((cost, _, _)), Some(leg)) if leg.cost_ms <= cost => {
+            Ok(direct_route(graph, leg, origin, destination))
+        }
+        (None, Some(leg)) => Ok(direct_route(graph, leg, origin, destination)),
         (Some((cost, via, sink_i)), _) => {
             let (nodes, edges) = path_to(graph, &res.pred, via);
             let first = nodes[0];
@@ -426,6 +472,14 @@ pub fn route_snapped(
                     .map(|e| u64::from(graph.edge_length_cm(*e)))
                     .sum::<u64>()
                 + u64::from(end.length_cm);
+            let mut line = Polyline::default();
+            line.push(origin.snapped);
+            line.extend(after_snap(graph, origin, start.edge));
+            for e in &edges {
+                line.extend(graph.edge_polyline(*e));
+            }
+            line.extend(before_snap(graph, destination, end.edge));
+            line.push(destination.snapped);
             Ok(Route {
                 nodes,
                 edges,
@@ -433,12 +487,17 @@ pub fn route_snapped(
                 end: Some(end),
                 cost_ms: cost,
                 length_cm,
+                geometry: line.0,
             })
         }
     }
 }
 
-fn direct_route(leg: AccessLeg) -> Route {
+fn direct_route(graph: &Graph, leg: AccessLeg, origin: &Snap, destination: &Snap) -> Route {
+    let mut line = Polyline::default();
+    line.push(origin.snapped);
+    line.extend(between_snaps(graph, origin, destination, leg.edge));
+    line.push(destination.snapped);
     Route {
         nodes: Vec::new(),
         edges: Vec::new(),
@@ -446,5 +505,70 @@ fn direct_route(leg: AccessLeg) -> Route {
         end: None,
         cost_ms: leg.cost_ms,
         length_cm: u64::from(leg.length_cm),
+        geometry: line.0,
+    }
+}
+
+/// Polilínea que descarta vértices consecutivos repetidos.
+#[derive(Default)]
+struct Polyline(Vec<Coord>);
+
+impl Polyline {
+    fn push(&mut self, c: Coord) {
+        if self.0.last() != Some(&c) {
+            self.0.push(c);
+        }
+    }
+
+    fn extend(&mut self, points: impl IntoIterator<Item = Coord>) {
+        for c in points {
+            self.push(c);
+        }
+    }
+}
+
+/// Geometría de la arista representante del ajuste y su pieza (acotada al rango).
+fn snap_polyline(graph: &Graph, snap: &Snap) -> (Vec<Coord>, usize) {
+    let points = graph.edge_polyline(snap.edge);
+    let k = (snap.piece as usize).min(points.len().saturating_sub(2));
+    (points, k)
+}
+
+/// Vértices de `edge` (la representante del ajuste o su gemela) desde el punto
+/// ajustado, sin incluirlo, hasta el final de la arista, en el sentido de `edge`.
+fn after_snap(graph: &Graph, snap: &Snap, edge: u32) -> Vec<Coord> {
+    let (p, k) = snap_polyline(graph, snap);
+    if edge == snap.edge {
+        p[k + 1..].to_vec()
+    } else {
+        p[..=k].iter().rev().copied().collect()
+    }
+}
+
+/// Vértices de `edge` desde su inicio hasta el punto ajustado, sin incluirlo.
+fn before_snap(graph: &Graph, snap: &Snap, edge: u32) -> Vec<Coord> {
+    let (p, k) = snap_polyline(graph, snap);
+    if edge == snap.edge {
+        p[..=k].to_vec()
+    } else {
+        p[k + 1..].iter().rev().copied().collect()
+    }
+}
+
+/// Vértices de `edge` estrictamente entre dos puntos ajustados al mismo tramo, en el
+/// sentido de `edge`.
+fn between_snaps(graph: &Graph, from: &Snap, to: &Snap, edge: u32) -> Vec<Coord> {
+    let (p, ko) = snap_polyline(graph, from);
+    let (_, kd) = snap_polyline(graph, to);
+    if edge == from.edge {
+        if ko < kd {
+            p[ko + 1..=kd].to_vec()
+        } else {
+            Vec::new()
+        }
+    } else if kd < ko {
+        p[kd + 1..=ko].iter().rev().copied().collect()
+    } else {
+        Vec::new()
     }
 }

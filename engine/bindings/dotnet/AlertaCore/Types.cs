@@ -63,6 +63,15 @@ public sealed record GraphInfo(
 /// <param name="CostMs">Costo en ms.</param>
 public readonly record struct AccessLeg(long SegmentId, uint LengthCm, ulong CostMs);
 
+/// <summary>
+/// Tramo recorrido por una ruta con su sentido: la arista va de <paramref name="FromOsm"/>
+/// a <paramref name="ToOsm"/> (en un tramo de acceso o directo se recorre solo una parte).
+/// </summary>
+/// <param name="SegmentId"><c>IdTramo</c>.</param>
+/// <param name="FromOsm">ID OSM del nodo de origen de la arista recorrida.</param>
+/// <param name="ToOsm">ID OSM del nodo de destino de la arista recorrida.</param>
+public readonly record struct TraversedSegment(long SegmentId, long FromOsm, long ToOsm);
+
 /// <summary>Ruta calculada.</summary>
 /// <param name="NodesOsm">IDs OSM de los nodos recorridos.</param>
 /// <param name="Segments"><c>IdTramo</c> en orden: acceso inicial, cada arista y acceso final.</param>
@@ -70,13 +79,21 @@ public readonly record struct AccessLeg(long SegmentId, uint LengthCm, ulong Cos
 /// <param name="End">Acceso hasta el punto de destino.</param>
 /// <param name="CostMs">Costo total en ms.</param>
 /// <param name="LengthCm">Longitud total en cm.</param>
+/// <param name="Geometry">
+/// Polilínea completa en el orden de recorrido: desde el punto de origen ajustado (o el
+/// nodo de origen) hasta el punto de destino ajustado (o el nodo de destino), sin vértices
+/// consecutivos repetidos.
+/// </param>
+/// <param name="Traversed">Tramos recorridos en orden con su sentido (mismos <c>IdTramo</c> que <paramref name="Segments"/>).</param>
 public sealed record Route(
     IReadOnlyList<long> NodesOsm,
     IReadOnlyList<long> Segments,
     AccessLeg? Start,
     AccessLeg? End,
     ulong CostMs,
-    ulong LengthCm);
+    ulong LengthCm,
+    IReadOnlyList<Coord> Geometry,
+    IReadOnlyList<TraversedSegment> Traversed);
 
 /// <summary>Estado de una consulta de ruta.</summary>
 public enum RouteStatus
@@ -97,7 +114,11 @@ public enum RouteStatus
 /// <summary>Resultado de una consulta de ruta.</summary>
 /// <param name="Status">Estado.</param>
 /// <param name="Route">La ruta si <paramref name="Status"/> es <see cref="RouteStatus.Ok"/>.</param>
-public sealed record RouteResult(RouteStatus Status, Route? Route);
+/// <param name="NearestCm">
+/// Con <see cref="RouteStatus.OrigenFueraDeRed"/> o <see cref="RouteStatus.DestinoFueraDeRed"/>:
+/// distancia del punto rechazado al tramo más cercano, si hay alguno.
+/// </param>
+public sealed record RouteResult(RouteStatus Status, Route? Route, uint? NearestCm = null);
 
 /// <summary>Punto ajustado a la red.</summary>
 /// <param name="SegmentId"><c>IdTramo</c>.</param>

@@ -107,9 +107,28 @@ private fun routeValue(r: RouteOutcome): JsonElement = when (r) {
         put("end", leg(r.route.end))
         put("cost_ms", num(r.route.costMs))
         put("length_cm", num(r.route.lengthCm))
+        put("geometry", JsonArray(r.route.geometry.map(::coordValue)))
+        put(
+            "traversed",
+            JsonArray(
+                r.route.traversed.map { t ->
+                    buildJsonObject {
+                        put("segment_id", num(t.segmentId))
+                        put("from_osm", num(t.fromOsm))
+                        put("to_osm", num(t.toOsm))
+                    }
+                },
+            ),
+        )
     }
     RouteOutcome.SinRuta -> buildJsonObject { put("status", "SinRuta") }
-    else -> error("estado inesperado $r")
+    is RouteOutcome.OrigenFueraDeRed -> offNetwork("OrigenFueraDeRed", r.nearestCm)
+    is RouteOutcome.DestinoFueraDeRed -> offNetwork("DestinoFueraDeRed", r.nearestCm)
+}
+
+private fun offNetwork(status: String, nearestCm: UInt?): JsonElement = buildJsonObject {
+    put("status", status)
+    put("nearest_cm", nearestCm?.let { num(it.toLong()) } ?: JsonNull)
 }
 
 internal fun run(g: Graph, q: JsonObject): JsonElement {

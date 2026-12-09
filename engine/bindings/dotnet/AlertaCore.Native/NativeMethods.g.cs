@@ -150,12 +150,17 @@ namespace AlertaCore.Native
         ///  los tramos de acceso. Devuelve `Ok`, `SinRuta`, `OrigenFueraDeRed`,
         ///  `DestinoFueraDeRed`, `InvalidCoord`, …
         ///
+        ///  Si `out_off_network` no es nulo, siempre se escribe: con `OrigenFueraDeRed` o
+        ///  `DestinoFueraDeRed` lleva la distancia del punto rechazado al tramo más cercano
+        ///  (`has_nearest = 0` si no hay ninguno); con cualquier otro estado queda en cero.
+        ///
         ///  # Safety
         ///
-        ///  Igual que [`alerta_route_nodes`].
+        ///  Igual que [`alerta_route_nodes`]; además `out_off_network` debe ser nulo o válido
+        ///  para escribir un [`AlertaOffNetwork`].
         /// </summary>
         [DllImport(__DllName, EntryPoint = "alerta_route_points", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-        public static extern AlertaStatus alerta_route_points(AlertaGraph* graph, AlertaCoord from, AlertaCoord to, uint max_snap_cm, AlertaRestrictions* restrictions, uint algorithm_id, AlertaRoute** @out);
+        public static extern AlertaStatus alerta_route_points(AlertaGraph* graph, AlertaCoord from, AlertaCoord to, uint max_snap_cm, AlertaRestrictions* restrictions, uint algorithm_id, AlertaRoute** @out, AlertaOffNetwork* out_off_network);
 
         /// <summary>
         ///  Libera una ruta.
@@ -320,6 +325,44 @@ namespace AlertaCore.Native
     }
 
     /// <summary>
+    ///  Tramo recorrido por una ruta con su sentido: la arista va de `from_osm` a
+    ///  `to_osm` (en un tramo de acceso o directo se recorre solo una parte).
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe partial struct AlertaTraversedSegment
+    {
+        /// <summary>
+        ///  `IdTramo`.
+        /// </summary>
+        public long segment_id;
+        /// <summary>
+        ///  ID OSM del nodo de origen de la arista recorrida.
+        /// </summary>
+        public long from_osm;
+        /// <summary>
+        ///  ID OSM del nodo de destino de la arista recorrida.
+        /// </summary>
+        public long to_osm;
+    }
+
+    /// <summary>
+    ///  Distancia a la red de un punto de ruta que no se pudo ajustar
+    ///  (`OrigenFueraDeRed`/`DestinoFueraDeRed`).
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe partial struct AlertaOffNetwork
+    {
+        /// <summary>
+        ///  1 si hay un tramo más cercano (`nearest_cm` válido).
+        /// </summary>
+        public byte has_nearest;
+        /// <summary>
+        ///  Distancia al tramo más cercano en cm.
+        /// </summary>
+        public uint nearest_cm;
+    }
+
+    /// <summary>
     ///  Ruta calculada. La libera [`alerta_route_free`].
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -357,6 +400,24 @@ namespace AlertaCore.Native
         ///  Longitud total en cm.
         /// </summary>
         public ulong length_cm;
+        /// <summary>
+        ///  Polilínea completa en el orden de recorrido (grados × 10⁷): desde el punto de
+        ///  origen ajustado (o el nodo de origen) hasta el punto de destino ajustado (o el
+        ///  nodo de destino), sin vértices consecutivos repetidos.
+        /// </summary>
+        public AlertaCoord* geometry;
+        /// <summary>
+        ///  Cantidad de vértices.
+        /// </summary>
+        public nuint geometry_len;
+        /// <summary>
+        ///  Tramos recorridos en orden con su sentido (mismos `IdTramo` que `segments`).
+        /// </summary>
+        public AlertaTraversedSegment* traversed;
+        /// <summary>
+        ///  Cantidad de tramos recorridos.
+        /// </summary>
+        public nuint traversed_len;
     }
 
     /// <summary>

@@ -8,6 +8,16 @@
       "expected": {
         "cost_ms": 25439,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          }
+        ],
         "length_cm": 21199,
         "nodes_osm": [
           50,
@@ -17,7 +27,14 @@
           60
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 50,
+            "segment_id": 60,
+            "to_osm": 51
+          }
+        ]
       },
       "from_osm": 50,
       "id": "libre-dijkstra",
@@ -31,6 +48,20 @@
       "expected": {
         "cost_ms": 36772,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          }
+        ],
         "length_cm": 30642,
         "nodes_osm": [
           50,
@@ -42,7 +73,19 @@
           62
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 50,
+            "segment_id": 61,
+            "to_osm": 52
+          },
+          {
+            "from_osm": 52,
+            "segment_id": 62,
+            "to_osm": 51
+          }
+        ]
       },
       "from_osm": 50,
       "id": "bloqueo-vigente-dijkstra",
@@ -63,6 +106,16 @@
       "expected": {
         "cost_ms": 25439,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          }
+        ],
         "length_cm": 21199,
         "nodes_osm": [
           50,
@@ -72,7 +125,14 @@
           60
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 50,
+            "segment_id": 60,
+            "to_osm": 51
+          }
+        ]
       },
       "from_osm": 50,
       "id": "bloqueo-vencido-dijkstra",
@@ -93,6 +153,16 @@
       "expected": {
         "cost_ms": 25439,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          }
+        ],
         "length_cm": 21199,
         "nodes_osm": [
           50,
@@ -102,7 +172,14 @@
           60
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 50,
+            "segment_id": 60,
+            "to_osm": 51
+          }
+        ]
       },
       "from_osm": 50,
       "id": "bloqueo-futuro-dijkstra",
@@ -123,6 +200,16 @@
       "expected": {
         "cost_ms": 30527,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          }
+        ],
         "length_cm": 21199,
         "nodes_osm": [
           50,
@@ -132,7 +219,14 @@
           60
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 50,
+            "segment_id": 60,
+            "to_osm": 51
+          }
+        ]
       },
       "from_osm": 50,
       "id": "penalizacion-leve-dijkstra",
@@ -154,6 +248,20 @@
       "expected": {
         "cost_ms": 36772,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          }
+        ],
         "length_cm": 30642,
         "nodes_osm": [
           50,
@@ -165,7 +273,19 @@
           62
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 50,
+            "segment_id": 61,
+            "to_osm": 52
+          },
+          {
+            "from_osm": 52,
+            "segment_id": 62,
+            "to_osm": 51
+          }
+        ]
       },
       "from_osm": 50,
       "id": "penalizacion-fuerte-dijkstra",
@@ -187,6 +307,16 @@
       "expected": {
         "cost_ms": 25439000,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          }
+        ],
         "length_cm": 21199,
         "nodes_osm": [
           50,
@@ -196,7 +326,14 @@
           60
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 50,
+            "segment_id": 60,
+            "to_osm": 51
+          }
+        ]
       },
       "from_osm": 50,
       "id": "penalizacion-total-dijkstra",
@@ -257,6 +394,16 @@
       "expected": {
         "cost_ms": 25439,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          }
+        ],
         "length_cm": 21199,
         "nodes_osm": [
           50,
@@ -266,7 +413,14 @@
           60
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 50,
+            "segment_id": 60,
+            "to_osm": 51
+          }
+        ]
       },
       "from_osm": 50,
       "id": "libre-astar",
@@ -280,6 +434,20 @@
       "expected": {
         "cost_ms": 36772,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          }
+        ],
         "length_cm": 30642,
         "nodes_osm": [
           50,
@@ -291,7 +459,19 @@
           62
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 50,
+            "segment_id": 61,
+            "to_osm": 52
+          },
+          {
+            "from_osm": 52,
+            "segment_id": 62,
+            "to_osm": 51
+          }
+        ]
       },
       "from_osm": 50,
       "id": "bloqueo-vigente-astar",
@@ -312,6 +492,16 @@
       "expected": {
         "cost_ms": 25439,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          }
+        ],
         "length_cm": 21199,
         "nodes_osm": [
           50,
@@ -321,7 +511,14 @@
           60
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 50,
+            "segment_id": 60,
+            "to_osm": 51
+          }
+        ]
       },
       "from_osm": 50,
       "id": "bloqueo-vencido-astar",
@@ -342,6 +539,16 @@
       "expected": {
         "cost_ms": 25439,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          }
+        ],
         "length_cm": 21199,
         "nodes_osm": [
           50,
@@ -351,7 +558,14 @@
           60
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 50,
+            "segment_id": 60,
+            "to_osm": 51
+          }
+        ]
       },
       "from_osm": 50,
       "id": "bloqueo-futuro-astar",
@@ -372,6 +586,16 @@
       "expected": {
         "cost_ms": 30527,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          }
+        ],
         "length_cm": 21199,
         "nodes_osm": [
           50,
@@ -381,7 +605,14 @@
           60
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 50,
+            "segment_id": 60,
+            "to_osm": 51
+          }
+        ]
       },
       "from_osm": 50,
       "id": "penalizacion-leve-astar",
@@ -403,6 +634,20 @@
       "expected": {
         "cost_ms": 36772,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          }
+        ],
         "length_cm": 30642,
         "nodes_osm": [
           50,
@@ -414,7 +659,19 @@
           62
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 50,
+            "segment_id": 61,
+            "to_osm": 52
+          },
+          {
+            "from_osm": 52,
+            "segment_id": 62,
+            "to_osm": 51
+          }
+        ]
       },
       "from_osm": 50,
       "id": "penalizacion-fuerte-astar",
@@ -436,6 +693,16 @@
       "expected": {
         "cost_ms": 25439000,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          }
+        ],
         "length_cm": 21199,
         "nodes_osm": [
           50,
@@ -445,7 +712,14 @@
           60
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 50,
+            "segment_id": 60,
+            "to_osm": 51
+          }
+        ]
       },
       "from_osm": 50,
       "id": "penalizacion-total-astar",

@@ -12,6 +12,52 @@
           "length_cm": 6359,
           "segment_id": 30
         },
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631796000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177840000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177850000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177850000,
+            "lon_e7": -631754000
+          }
+        ],
         "length_cm": 99830,
         "nodes_osm": [
           2,
@@ -41,7 +87,59 @@
           "length_cm": 6359,
           "segment_id": 1
         },
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 1,
+            "segment_id": 1,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 2,
+            "to_osm": 3
+          },
+          {
+            "from_osm": 3,
+            "segment_id": 3,
+            "to_osm": 4
+          },
+          {
+            "from_osm": 4,
+            "segment_id": 4,
+            "to_osm": 5
+          },
+          {
+            "from_osm": 5,
+            "segment_id": 35,
+            "to_osm": 11
+          },
+          {
+            "from_osm": 11,
+            "segment_id": 41,
+            "to_osm": 17
+          },
+          {
+            "from_osm": 17,
+            "segment_id": 47,
+            "to_osm": 23
+          },
+          {
+            "from_osm": 23,
+            "segment_id": 53,
+            "to_osm": 29
+          },
+          {
+            "from_osm": 29,
+            "segment_id": 59,
+            "to_osm": 35
+          },
+          {
+            "from_osm": 35,
+            "segment_id": 30,
+            "to_osm": 36
+          }
+        ]
       },
       "from": {
         "lat_e7": -177800200,
@@ -66,6 +164,56 @@
           "length_cm": 6359,
           "segment_id": 30
         },
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631796000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177840000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177850000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177850000,
+            "lon_e7": -631754000
+          }
+        ],
         "length_cm": 108310,
         "nodes_osm": [
           1,
@@ -97,7 +245,64 @@
           "length_cm": 4240,
           "segment_id": 1
         },
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 2,
+            "segment_id": 1,
+            "to_osm": 1
+          },
+          {
+            "from_osm": 1,
+            "segment_id": 31,
+            "to_osm": 7
+          },
+          {
+            "from_osm": 7,
+            "segment_id": 6,
+            "to_osm": 8
+          },
+          {
+            "from_osm": 8,
+            "segment_id": 7,
+            "to_osm": 9
+          },
+          {
+            "from_osm": 9,
+            "segment_id": 39,
+            "to_osm": 15
+          },
+          {
+            "from_osm": 15,
+            "segment_id": 13,
+            "to_osm": 16
+          },
+          {
+            "from_osm": 16,
+            "segment_id": 14,
+            "to_osm": 17
+          },
+          {
+            "from_osm": 17,
+            "segment_id": 47,
+            "to_osm": 23
+          },
+          {
+            "from_osm": 23,
+            "segment_id": 53,
+            "to_osm": 29
+          },
+          {
+            "from_osm": 29,
+            "segment_id": 59,
+            "to_osm": 35
+          },
+          {
+            "from_osm": 35,
+            "segment_id": 30,
+            "to_osm": 36
+          }
+        ]
       },
       "from": {
         "lat_e7": -177800200,
@@ -138,6 +343,16 @@
       "expected": {
         "cost_ms": 7631,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631778000
+          },
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631772000
+          }
+        ],
         "length_cm": 6359,
         "nodes_osm": [],
         "segments": [
@@ -148,7 +363,14 @@
           "length_cm": 6359,
           "segment_id": 18
         },
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 21,
+            "segment_id": 18,
+            "to_osm": 22
+          }
+        ]
       },
       "from": {
         "lat_e7": -177829850,
@@ -169,6 +391,16 @@
       "expected": {
         "cost_ms": 7631,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631772000
+          },
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631778000
+          }
+        ],
         "length_cm": 6359,
         "nodes_osm": [],
         "segments": [
@@ -179,7 +411,14 @@
           "length_cm": 6359,
           "segment_id": 18
         },
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 22,
+            "segment_id": 18,
+            "to_osm": 21
+          }
+        ]
       },
       "from": {
         "lat_e7": -177829850,
@@ -200,6 +439,52 @@
       "expected": {
         "cost_ms": 129975,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631750000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631750000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631750000
+          },
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631750000
+          },
+          {
+            "lat_e7": -177840000,
+            "lon_e7": -631750000
+          },
+          {
+            "lat_e7": -177850000,
+            "lon_e7": -631750000
+          }
+        ],
         "length_cm": 108310,
         "nodes_osm": [
           1,
@@ -227,7 +512,59 @@
           60
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 1,
+            "segment_id": 1,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 2,
+            "to_osm": 3
+          },
+          {
+            "from_osm": 3,
+            "segment_id": 3,
+            "to_osm": 4
+          },
+          {
+            "from_osm": 4,
+            "segment_id": 4,
+            "to_osm": 5
+          },
+          {
+            "from_osm": 5,
+            "segment_id": 5,
+            "to_osm": 6
+          },
+          {
+            "from_osm": 6,
+            "segment_id": 36,
+            "to_osm": 12
+          },
+          {
+            "from_osm": 12,
+            "segment_id": 42,
+            "to_osm": 18
+          },
+          {
+            "from_osm": 18,
+            "segment_id": 48,
+            "to_osm": 24
+          },
+          {
+            "from_osm": 24,
+            "segment_id": 54,
+            "to_osm": 30
+          },
+          {
+            "from_osm": 30,
+            "segment_id": 60,
+            "to_osm": 36
+          }
+        ]
       },
       "from_osm": 1,
       "id": "esquinas-dijkstra",
@@ -245,6 +582,52 @@
           "length_cm": 6359,
           "segment_id": 30
         },
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631796000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177840000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177850000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177850000,
+            "lon_e7": -631754000
+          }
+        ],
         "length_cm": 99830,
         "nodes_osm": [
           2,
@@ -274,7 +657,59 @@
           "length_cm": 6359,
           "segment_id": 1
         },
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 1,
+            "segment_id": 1,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 2,
+            "to_osm": 3
+          },
+          {
+            "from_osm": 3,
+            "segment_id": 3,
+            "to_osm": 4
+          },
+          {
+            "from_osm": 4,
+            "segment_id": 4,
+            "to_osm": 5
+          },
+          {
+            "from_osm": 5,
+            "segment_id": 35,
+            "to_osm": 11
+          },
+          {
+            "from_osm": 11,
+            "segment_id": 41,
+            "to_osm": 17
+          },
+          {
+            "from_osm": 17,
+            "segment_id": 47,
+            "to_osm": 23
+          },
+          {
+            "from_osm": 23,
+            "segment_id": 53,
+            "to_osm": 29
+          },
+          {
+            "from_osm": 29,
+            "segment_id": 59,
+            "to_osm": 35
+          },
+          {
+            "from_osm": 35,
+            "segment_id": 30,
+            "to_osm": 36
+          }
+        ]
       },
       "from": {
         "lat_e7": -177800200,
@@ -299,6 +734,56 @@
           "length_cm": 6359,
           "segment_id": 30
         },
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631796000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177840000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177850000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177850000,
+            "lon_e7": -631754000
+          }
+        ],
         "length_cm": 108310,
         "nodes_osm": [
           1,
@@ -330,7 +815,64 @@
           "length_cm": 4240,
           "segment_id": 1
         },
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 2,
+            "segment_id": 1,
+            "to_osm": 1
+          },
+          {
+            "from_osm": 1,
+            "segment_id": 31,
+            "to_osm": 7
+          },
+          {
+            "from_osm": 7,
+            "segment_id": 6,
+            "to_osm": 8
+          },
+          {
+            "from_osm": 8,
+            "segment_id": 7,
+            "to_osm": 9
+          },
+          {
+            "from_osm": 9,
+            "segment_id": 39,
+            "to_osm": 15
+          },
+          {
+            "from_osm": 15,
+            "segment_id": 13,
+            "to_osm": 16
+          },
+          {
+            "from_osm": 16,
+            "segment_id": 14,
+            "to_osm": 17
+          },
+          {
+            "from_osm": 17,
+            "segment_id": 47,
+            "to_osm": 23
+          },
+          {
+            "from_osm": 23,
+            "segment_id": 53,
+            "to_osm": 29
+          },
+          {
+            "from_osm": 29,
+            "segment_id": 59,
+            "to_osm": 35
+          },
+          {
+            "from_osm": 35,
+            "segment_id": 30,
+            "to_osm": 36
+          }
+        ]
       },
       "from": {
         "lat_e7": -177800200,
@@ -371,6 +913,16 @@
       "expected": {
         "cost_ms": 7631,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631778000
+          },
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631772000
+          }
+        ],
         "length_cm": 6359,
         "nodes_osm": [],
         "segments": [
@@ -381,7 +933,14 @@
           "length_cm": 6359,
           "segment_id": 18
         },
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 21,
+            "segment_id": 18,
+            "to_osm": 22
+          }
+        ]
       },
       "from": {
         "lat_e7": -177829850,
@@ -402,6 +961,16 @@
       "expected": {
         "cost_ms": 7631,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631772000
+          },
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631778000
+          }
+        ],
         "length_cm": 6359,
         "nodes_osm": [],
         "segments": [
@@ -412,7 +981,14 @@
           "length_cm": 6359,
           "segment_id": 18
         },
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 22,
+            "segment_id": 18,
+            "to_osm": 21
+          }
+        ]
       },
       "from": {
         "lat_e7": -177829850,
@@ -433,6 +1009,52 @@
       "expected": {
         "cost_ms": 129975,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177800000,
+            "lon_e7": -631750000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631750000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631750000
+          },
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631750000
+          },
+          {
+            "lat_e7": -177840000,
+            "lon_e7": -631750000
+          },
+          {
+            "lat_e7": -177850000,
+            "lon_e7": -631750000
+          }
+        ],
         "length_cm": 108310,
         "nodes_osm": [
           1,
@@ -460,7 +1082,59 @@
           60
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 1,
+            "segment_id": 1,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 2,
+            "to_osm": 3
+          },
+          {
+            "from_osm": 3,
+            "segment_id": 3,
+            "to_osm": 4
+          },
+          {
+            "from_osm": 4,
+            "segment_id": 4,
+            "to_osm": 5
+          },
+          {
+            "from_osm": 5,
+            "segment_id": 5,
+            "to_osm": 6
+          },
+          {
+            "from_osm": 6,
+            "segment_id": 36,
+            "to_osm": 12
+          },
+          {
+            "from_osm": 12,
+            "segment_id": 42,
+            "to_osm": 18
+          },
+          {
+            "from_osm": 18,
+            "segment_id": 48,
+            "to_osm": 24
+          },
+          {
+            "from_osm": 24,
+            "segment_id": 54,
+            "to_osm": 30
+          },
+          {
+            "from_osm": 30,
+            "segment_id": 60,
+            "to_osm": 36
+          }
+        ]
       },
       "from_osm": 1,
       "id": "esquinas-astar",
@@ -468,6 +1142,150 @@
       "restrictions": [],
       "t": 0,
       "to_osm": 36
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "cost_ms": 64709,
+        "end": {
+          "cost_ms": 13276,
+          "length_cm": 11063,
+          "segment_id": 47
+        },
+        "geometry": [
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631780000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631770000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631760000
+          },
+          {
+            "lat_e7": -177830000,
+            "lon_e7": -631760000
+          }
+        ],
+        "length_cm": 53923,
+        "nodes_osm": [
+          8,
+          9,
+          10,
+          11,
+          17
+        ],
+        "segments": [
+          32,
+          7,
+          8,
+          9,
+          41,
+          47
+        ],
+        "start": {
+          "cost_ms": 0,
+          "length_cm": 0,
+          "segment_id": 32
+        },
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 2,
+            "segment_id": 32,
+            "to_osm": 8
+          },
+          {
+            "from_osm": 8,
+            "segment_id": 7,
+            "to_osm": 9
+          },
+          {
+            "from_osm": 9,
+            "segment_id": 8,
+            "to_osm": 10
+          },
+          {
+            "from_osm": 10,
+            "segment_id": 9,
+            "to_osm": 11
+          },
+          {
+            "from_osm": 11,
+            "segment_id": 41,
+            "to_osm": 17
+          },
+          {
+            "from_osm": 17,
+            "segment_id": 47,
+            "to_osm": 23
+          }
+        ]
+      },
+      "from": {
+        "lat_e7": -177810000,
+        "lon_e7": -631790000
+      },
+      "id": "puntos-sobre-nodos",
+      "kind": "route_points",
+      "max_snap_cm": 5000,
+      "restrictions": [],
+      "t": 0,
+      "to": {
+        "lat_e7": -177830000,
+        "lon_e7": -631760000
+      }
+    },
+    {
+      "algorithm": "dijkstra",
+      "expected": {
+        "nearest_cm": 8827038,
+        "status": "OrigenFueraDeRed"
+      },
+      "from": {
+        "lat_e7": -170000000,
+        "lon_e7": -630000000
+      },
+      "id": "puntos-origen-fuera",
+      "kind": "route_points",
+      "max_snap_cm": 5000,
+      "restrictions": [],
+      "t": 0,
+      "to": {
+        "lat_e7": -177849700,
+        "lon_e7": -631754000
+      }
+    },
+    {
+      "algorithm": "astar",
+      "expected": {
+        "nearest_cm": 8827038,
+        "status": "DestinoFueraDeRed"
+      },
+      "from": {
+        "lat_e7": -177800200,
+        "lon_e7": -631796000
+      },
+      "id": "puntos-destino-fuera",
+      "kind": "route_points",
+      "max_snap_cm": 5000,
+      "restrictions": [],
+      "t": 0,
+      "to": {
+        "lat_e7": -170000000,
+        "lon_e7": -630000000
+      }
     },
     {
       "expected": {

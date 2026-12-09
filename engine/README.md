@@ -1,12 +1,13 @@
 # `engine/` — motor geoespacial en Rust (Etapa 4b, D43)
 
-Workspace de Cargo del motor de Alerta Cruceña: `alerta-core` y los crates de enlace
-`alerta-ffi` (.NET, `csbindgen`), `alerta-wasm` (`wasm-bindgen`) y `alerta-uniffi`
-(Android). `alerta-build` (PT-55) se agrega como miembro nuevo.
+Workspace de Cargo del motor de Alerta Cruceña: `alerta-core`, el importador
+`alerta-build` (PT-55) y los crates de enlace `alerta-ffi` (.NET, `csbindgen`),
+`alerta-wasm` (`wasm-bindgen`) y `alerta-uniffi` (Android).
 
 | Ruta | Contenido |
 |---|---|
 | `alerta-core/` | Biblioteca: grafo CSR, archivo de grafo v1 (`alerta-core/FORMAT.md`), Dijkstra/A* con `Bloqueo`/`Penalizacion` y `SinRuta`, ajuste a la red en UTM 20S, accesibilidad H3, Gi* y DBSCAN. `#![forbid(unsafe_code)]`, sin E/S salvo el archivo de grafo. |
+| `alerta-build/` | Importador (PT-55): `.osm.pbf` de Geofabrik → archivo de grafo v1 + manifiesto, y carga opcional en SQL Server (`ScriptDatabase/11_Red_Vial.sql`). Ver su `README.md`; el ejemplo `route` rutea sobre el grafo generado. |
 | `alerta-ffi/` | ABI C para .NET (PT-56): handles opacos, `AlertaStatus` explícito, funciones `*_free`, ningún pánico cruza el límite (`catch_unwind`), cada `unsafe` con su `SAFETY:`. `build.rs` genera `bindings/dotnet/AlertaCore.Native/NativeMethods.g.cs`. |
 | `alerta-wasm/` | Paquete WebAssembly (PT-57) para el panel; resultados con el mismo formato JSON que los casos de equivalencia. |
 | `alerta-uniffi/` | UniFFI (PT-58) para Kotlin; genera `bindings/android/…/alerta_uniffi.kt`. |
@@ -20,7 +21,7 @@ Workspace de Cargo del motor de Alerta Cruceña: `alerta-core` y los crates de e
 ```sh
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test                         # unitarias, reglas de E4.2, proptest, equivalencia
+cargo test                         # unitarias, reglas de E4.2, proptest, equivalencia, alerta-build
 cargo bench --bench routing        # criterion, grilla sintética 300×300
 cargo build -p alerta-core --target wasm32-unknown-unknown
 cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 build -p alerta-core
@@ -34,9 +35,10 @@ cargo tree -e features -i h3o      # no debe aparecer `h3o feature "std"` ni "de
 
 Los tres enlaces exponen la misma API: cargar el grafo desde bytes, resolver
 restricciones (`Bloqueo`/`Penalizacion` en un instante `t`), ruta entre nodos (ID OSM) o
-entre puntos (con tramos de acceso), ajuste a la red, accesibilidad por celda H3 y
-DBSCAN. `SinRuta`, `FueraDeRed`, `OrigenFueraDeRed` y `DestinoFueraDeRed` son estados
-explícitos; el resto son errores con código (`FormatError`, `InvalidRestriction`,
+entre puntos (con tramos de acceso, geometría y tramos recorridos), ajuste a la red,
+accesibilidad por celda H3 y DBSCAN. `SinRuta`, `FueraDeRed`, `OrigenFueraDeRed` y
+`DestinoFueraDeRed` son estados explícitos (los tres últimos con `nearest_cm`, la
+distancia al tramo más cercano si lo hay); el resto son errores con código (`FormatError`, `InvalidRestriction`,
 `UnknownNode`, `InvalidCoord`, `GraphMismatch`, …). La referencia es
 `alerta-core/tests/equivalence.rs`; cada enlace reproduce exactamente cada `expected`
 de `fixtures/equivalence/` (V38) y CI lo corre en `.github/workflows/rust.yml`.
@@ -55,6 +57,9 @@ cd ..
 
 # Kotlin (UniFFI + JNA en la JVM del host)
 cargo build --release --locked -p alerta-uniffi
+cargo run --locked -p alerta-uniffi --features cli --bin uniffi-bindgen -- generate \
+  --library target/release/libalerta_uniffi.dylib --language kotlin --no-format \
+  --out-dir bindings/android/alerta-core-android/src/main/kotlin      # .so en Linux
 cd bindings/android && ./gradlew :alerta-core-jvm-test:test
 ```
 
@@ -79,5 +84,17 @@ cd bindings/android && ./gradlew :alerta-core-jvm-test:test
 - `route_snapped` incluye los tramos de acceso: desde el punto ajustado hasta el primer
   nodo y desde el último nodo hasta el destino, con costo proporcional
   `⌈costo_efectivo × parte / longitud⌉`. Un tramo bloqueado no se recorre ni en parte.
+- Geometría de la ruta (decisión L11): `Route::geometry` es la polilínea completa en
+  el orden de recorrido, en grados × 10⁷ (`i32`): el tramo de acceso parcial desde el
+  punto de origen ajustado, la geometría de cada arista en su sentido de recorrido
+  (invertida si el tramo se recorre en contra de su digitalización) y el tramo de
+  acceso parcial hasta el punto de destino ajustado. Empieza y termina exactamente en
+  los puntos ajustados (en `route_nodes`, en los nodos), nunca repite dos vértices
+  seguidos y tiene un solo vértice si origen y destino coinciden. Si ambos puntos van
+  directo por el mismo tramo, solo lleva los vértices intermedios entre ellos.
+- `Route::traversed_segments` lista en orden cada tramo recorrido (acceso inicial,
+  aristas, acceso final; mismos `IdTramo` que `segment_ids`) con su sentido como
+  `from_osm → to_osm` de la arista recorrida; comparándolo con
+  `IdNodoOrigen`/`IdNodoDestino` de `RedVialTramos` se sabe si va a favor o en contra.
 - A* da siempre el mismo costo que Dijkstra (heurística admisible y reapertura de nodos);
   ante empates de costo el camino puede diferir.

@@ -6,10 +6,12 @@
 //! ```
 //!
 //! Imprime el tiempo de carga, el ajuste de cada punto y el costo/longitud de la ruta
-//! con Dijkstra y A* (sin restricciones).
+//! con Dijkstra y A* (sin restricciones), con la cantidad de vértices de la polilínea
+//! y si empieza y termina en los puntos ajustados.
 
 use std::time::Instant;
 
+use alerta_core::units::polyline_length_cm;
 use alerta_core::{ActiveRestrictions, Algorithm, Coord, Graph, SnapIndex, route_snapped};
 
 fn point(s: &str) -> Coord {
@@ -47,14 +49,26 @@ fn main() {
         let r = route_snapped(&graph, &sa, &sb, &ActiveRestrictions::none(), alg);
         let ms = t.elapsed().as_secs_f64() * 1000.0;
         match r {
-            Ok(r) => println!(
-                "{alg:?}: costo {} ms ({:.1} min), longitud {} cm ({:.3} km), {} aristas; {ms:.1} ms",
-                r.cost_ms,
-                r.cost_ms as f64 / 60_000.0,
-                r.length_cm,
-                r.length_cm as f64 / 100_000.0,
-                r.edges.len()
-            ),
+            Ok(r) => {
+                println!(
+                    "{alg:?}: costo {} ms ({:.1} min), longitud {} cm ({:.3} km), {} aristas; {ms:.1} ms",
+                    r.cost_ms,
+                    r.cost_ms as f64 / 60_000.0,
+                    r.length_cm,
+                    r.length_cm as f64 / 100_000.0,
+                    r.edges.len()
+                );
+                let line = &r.geometry;
+                println!(
+                    "  geometría: {} vértices ({:?} cm medidos), {} tramos recorridos; empieza en el origen ajustado: {}, termina en el destino ajustado: {}, vértices repetidos seguidos: {}",
+                    line.len(),
+                    polyline_length_cm(line),
+                    r.traversed_segments(&graph).len(),
+                    line.first() == Some(&sa.snapped),
+                    line.last() == Some(&sb.snapped),
+                    line.windows(2).filter(|w| w[0] == w[1]).count()
+                );
+            }
             Err(e) => println!("{alg:?}: {e}; {ms:.1} ms"),
         }
     }

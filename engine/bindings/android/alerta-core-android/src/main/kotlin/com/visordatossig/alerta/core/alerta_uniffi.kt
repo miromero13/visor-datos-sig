@@ -2342,6 +2342,18 @@ data class Route (
      * Longitud total en cm.
      */
     var `lengthCm`: kotlin.ULong
+    , 
+    /**
+     * Polilínea completa en el orden de recorrido: desde el punto de origen ajustado
+     * (o el nodo de origen) hasta el punto de destino ajustado (o el nodo de
+     * destino), sin vértices consecutivos repetidos.
+     */
+    var `geometry`: List<Coord>
+    , 
+    /**
+     * Tramos recorridos en orden con su sentido (mismos `IdTramo` que `segments`).
+     */
+    var `traversed`: List<TraversedSegment>
     
 ){
     
@@ -2364,6 +2376,8 @@ public object FfiConverterTypeRoute: FfiConverterRustBuffer<Route> {
             FfiConverterOptionalTypeAccessLeg.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterSequenceTypeCoord.read(buf),
+            FfiConverterSequenceTypeTraversedSegment.read(buf),
         )
     }
 
@@ -2373,7 +2387,9 @@ public object FfiConverterTypeRoute: FfiConverterRustBuffer<Route> {
             FfiConverterOptionalTypeAccessLeg.allocationSize(value.`start`) +
             FfiConverterOptionalTypeAccessLeg.allocationSize(value.`end`) +
             FfiConverterULong.allocationSize(value.`costMs`) +
-            FfiConverterULong.allocationSize(value.`lengthCm`)
+            FfiConverterULong.allocationSize(value.`lengthCm`) +
+            FfiConverterSequenceTypeCoord.allocationSize(value.`geometry`) +
+            FfiConverterSequenceTypeTraversedSegment.allocationSize(value.`traversed`)
     )
 
     override fun write(value: Route, buf: ByteBuffer) {
@@ -2383,6 +2399,8 @@ public object FfiConverterTypeRoute: FfiConverterRustBuffer<Route> {
             FfiConverterOptionalTypeAccessLeg.write(value.`end`, buf)
             FfiConverterULong.write(value.`costMs`, buf)
             FfiConverterULong.write(value.`lengthCm`, buf)
+            FfiConverterSequenceTypeCoord.write(value.`geometry`, buf)
+            FfiConverterSequenceTypeTraversedSegment.write(value.`traversed`, buf)
     }
 }
 
@@ -2462,6 +2480,62 @@ public object FfiConverterTypeSnap: FfiConverterRustBuffer<Snap> {
             FfiConverterUInt.write(value.`offsetCm`, buf)
             FfiConverterUInt.write(value.`distanceCm`, buf)
             FfiConverterTypeCoord.write(value.`snapped`, buf)
+    }
+}
+
+
+
+/**
+ * Tramo recorrido por una ruta con su sentido: la arista va de `from_osm` a
+ * `to_osm` (en un tramo de acceso o directo se recorre solo una parte).
+ */
+data class TraversedSegment (
+    /**
+     * `IdTramo`.
+     */
+    var `segmentId`: kotlin.Long
+    , 
+    /**
+     * ID OSM del nodo de origen de la arista recorrida.
+     */
+    var `fromOsm`: kotlin.Long
+    , 
+    /**
+     * ID OSM del nodo de destino de la arista recorrida.
+     */
+    var `toOsm`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTraversedSegment: FfiConverterRustBuffer<TraversedSegment> {
+    override fun read(buf: ByteBuffer): TraversedSegment {
+        return TraversedSegment(
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TraversedSegment) = (
+            FfiConverterLong.allocationSize(value.`segmentId`) +
+            FfiConverterLong.allocationSize(value.`fromOsm`) +
+            FfiConverterLong.allocationSize(value.`toOsm`)
+    )
+
+    override fun write(value: TraversedSegment, buf: ByteBuffer) {
+            FfiConverterLong.write(value.`segmentId`, buf)
+            FfiConverterLong.write(value.`fromOsm`, buf)
+            FfiConverterLong.write(value.`toOsm`, buf)
     }
 }
 
@@ -2846,16 +2920,34 @@ sealed class RouteOutcome {
     
     
     /**
-     * El origen no se pudo ajustar a la red (ver [`Graph::snap`] para la distancia).
+     * El origen no se pudo ajustar a la red.
      */
-    object OrigenFueraDeRed : RouteOutcome()
-    
+    data class OrigenFueraDeRed(
+        /**
+         * Distancia del origen al tramo más cercano en cm, si hay alguno.
+         */
+        val `nearestCm`: kotlin.UInt?) : RouteOutcome()
+        
+    {
+        
+
+        companion object
+    }
     
     /**
      * El destino no se pudo ajustar a la red.
      */
-    object DestinoFueraDeRed : RouteOutcome()
-    
+    data class DestinoFueraDeRed(
+        /**
+         * Distancia del destino al tramo más cercano en cm, si hay alguno.
+         */
+        val `nearestCm`: kotlin.UInt?) : RouteOutcome()
+        
+    {
+        
+
+        companion object
+    }
     
 
     
@@ -2877,8 +2969,12 @@ public object FfiConverterTypeRouteOutcome : FfiConverterRustBuffer<RouteOutcome
                 FfiConverterTypeRoute.read(buf),
                 )
             2 -> RouteOutcome.SinRuta
-            3 -> RouteOutcome.OrigenFueraDeRed
-            4 -> RouteOutcome.DestinoFueraDeRed
+            3 -> RouteOutcome.OrigenFueraDeRed(
+                FfiConverterOptionalUInt.read(buf),
+                )
+            4 -> RouteOutcome.DestinoFueraDeRed(
+                FfiConverterOptionalUInt.read(buf),
+                )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
     }
@@ -2901,12 +2997,14 @@ public object FfiConverterTypeRouteOutcome : FfiConverterRustBuffer<RouteOutcome
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
+                + FfiConverterOptionalUInt.allocationSize(value.`nearestCm`)
             )
         }
         is RouteOutcome.DestinoFueraDeRed -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
+                + FfiConverterOptionalUInt.allocationSize(value.`nearestCm`)
             )
         }
     }
@@ -2924,10 +3022,12 @@ public object FfiConverterTypeRouteOutcome : FfiConverterRustBuffer<RouteOutcome
             }
             is RouteOutcome.OrigenFueraDeRed -> {
                 buf.putInt(3)
+                FfiConverterOptionalUInt.write(value.`nearestCm`, buf)
                 Unit
             }
             is RouteOutcome.DestinoFueraDeRed -> {
                 buf.putInt(4)
+                FfiConverterOptionalUInt.write(value.`nearestCm`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -3270,6 +3370,34 @@ public object FfiConverterSequenceTypeRestriction: FfiConverterRustBuffer<List<R
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeRestriction.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeTraversedSegment: FfiConverterRustBuffer<List<TraversedSegment>> {
+    override fun read(buf: ByteBuffer): List<TraversedSegment> {
+        val len = buf.getInt()
+        return List<TraversedSegment>(len) {
+            FfiConverterTypeTraversedSegment.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<TraversedSegment>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeTraversedSegment.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<TraversedSegment>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeTraversedSegment.write(it, buf)
         }
     }
 }

@@ -195,6 +195,16 @@ proptest! {
                 for e in x.edges.iter().chain(x.start.iter().map(|l| &l.edge)).chain(x.end.iter().map(|l| &l.edge)) {
                     prop_assert!(!r.is_blocked(*e));
                 }
+                // Geometría: de punto ajustado a punto ajustado, sin vértices repetidos
+                // seguidos, y cada tramo recorrido empieza donde terminó el anterior.
+                prop_assert_eq!(x.geometry.first(), Some(&so.snapped));
+                prop_assert_eq!(x.geometry.last(), Some(&sd.snapped));
+                prop_assert!(x.geometry.windows(2).all(|w| w[0] != w[1]));
+                let tr = x.traversed_segments(&g);
+                prop_assert_eq!(tr.iter().map(|s| s.segment_id).collect::<Vec<_>>(), x.segment_ids(&g));
+                for w in tr.windows(2) {
+                    prop_assert_eq!(w[0].to_osm, w[1].from_osm);
+                }
             } else {
                 prop_assert_eq!(d, Err(RouteError::SinRuta));
             }

@@ -34,8 +34,9 @@ function graphFor(doc) {
   return graphs.get(doc.graph);
 }
 
+const routeStates = ["ok", "SinRuta", "OrigenFueraDeRed", "DestinoFueraDeRed"];
 function route(r) {
-  assert.ok(r.status === "ok" || r.status === "SinRuta", `estado inesperado ${r.status}`);
+  assert.ok(routeStates.includes(r.status), `estado inesperado ${r.status}`);
   return r;
 }
 
@@ -73,7 +74,7 @@ for (const [file, doc] of documents) {
 }
 
 test("la suite cubre todos los casos versionados", () => {
-  assert.equal(documents.length, 3);
+  assert.equal(documents.length, 4);
   const total = documents.reduce((n, [, d]) => n + d.queries.length, 0);
   assert.ok(total >= 40, `solo ${total} consultas`);
   for (const [, doc] of documents) {
@@ -120,8 +121,11 @@ test("contrato: errores explícitos y estados", () => {
   const far = { lat_e7: -170_000_000, lon_e7: -630_000_000 };
   const near = { lat_e7: -177_800_200, lon_e7: -631_796_000 };
   const gfree = gg.unrestricted();
-  assert.deepStrictEqual(gg.routePoints(far, near, 5000, "dijkstra", gfree), { status: "OrigenFueraDeRed" });
-  assert.deepStrictEqual(gg.routePoints(near, far, 5000, "dijkstra", gfree), { status: "DestinoFueraDeRed" });
+  const nearest = gg.snap(far, 5000).nearest_cm;
+  assert.equal(typeof nearest, "number");
+  assert.deepStrictEqual(gg.routePoints(far, near, 5000, "dijkstra", gfree), { status: "OrigenFueraDeRed", nearest_cm: nearest });
+  assert.deepStrictEqual(gg.routePoints(near, far, 5000, "dijkstra", gfree), { status: "DestinoFueraDeRed", nearest_cm: nearest });
+  assert.deepStrictEqual(gg.routePoints(near, near, 5000, "astar", gfree).geometry, [gg.snap(near, 5000).snapped]);
   assert.equal(gg.snap(far, 5000).status, "FueraDeRed");
   assert.throws(() => gg.snap({ lat_e7: 950_000_000, lon_e7: 0 }, 5000), { code: "InvalidCoord" });
   assert.throws(() => gg.accessibility([], [far], 5000, 9, gfree), { code: "FueraDeRed" });

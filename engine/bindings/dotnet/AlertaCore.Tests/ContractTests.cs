@@ -66,11 +66,19 @@ public sealed class ContractTests
         using var g = AlertaGraph.Load(Fixture("grilla.graph"));
         var far = new Coord(-170_000_000, -630_000_000);
         var near = new Coord(-177_800_200, -631_796_000);
-        Assert.Equal(RouteStatus.OrigenFueraDeRed, g.RoutePoints(far, near, 5_000).Status);
-        Assert.Equal(RouteStatus.DestinoFueraDeRed, g.RoutePoints(near, far, 5_000).Status);
+        var origin = g.RoutePoints(far, near, 5_000);
+        var destination = g.RoutePoints(near, far, 5_000);
+        Assert.Equal(RouteStatus.OrigenFueraDeRed, origin.Status);
+        Assert.Equal(RouteStatus.DestinoFueraDeRed, destination.Status);
         var snap = g.Snap(far, 5_000);
         Assert.Equal(SnapStatus.FueraDeRed, snap.Status);
         Assert.NotNull(snap.NearestCm);
+        Assert.Equal(snap.NearestCm, origin.NearestCm);
+        Assert.Equal(snap.NearestCm, destination.NearestCm);
+        var found = g.RoutePoints(near, near, 5_000);
+        Assert.Equal(RouteStatus.Ok, found.Status);
+        Assert.Null(found.NearestCm);
+        Assert.Equal(g.Snap(near, 5_000).Snap!.Value.Snapped, Assert.Single(found.Route!.Geometry));
 
         var invalid = Assert.Throws<AlertaException>(() => g.Snap(new Coord(950_000_000, 0), 5_000));
         Assert.Equal(AlertaErrorCode.InvalidCoord, invalid.Code);

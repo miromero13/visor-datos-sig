@@ -8,6 +8,20 @@
       "expected": {
         "cost_ms": 25995,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631790000
+          }
+        ],
         "length_cm": 21662,
         "nodes_osm": [
           1,
@@ -19,7 +33,19 @@
           4
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 1,
+            "segment_id": 1,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 4,
+            "to_osm": 5
+          }
+        ]
       },
       "from_osm": 1,
       "id": "cruce-dijkstra",
@@ -45,6 +71,16 @@
       "expected": {
         "cost_ms": 12719,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177860000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177860000,
+            "lon_e7": -631790000
+          }
+        ],
         "length_cm": 10599,
         "nodes_osm": [
           30,
@@ -54,7 +90,14 @@
           40
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 30,
+            "segment_id": 40,
+            "to_osm": 31
+          }
+        ]
       },
       "from_osm": 30,
       "id": "sentido-ok-dijkstra",
@@ -80,6 +123,20 @@
       "expected": {
         "cost_ms": 25995,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177810000,
+            "lon_e7": -631790000
+          },
+          {
+            "lat_e7": -177820000,
+            "lon_e7": -631790000
+          }
+        ],
         "length_cm": 21662,
         "nodes_osm": [
           1,
@@ -91,7 +148,19 @@
           4
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 1,
+            "segment_id": 1,
+            "to_osm": 2
+          },
+          {
+            "from_osm": 2,
+            "segment_id": 4,
+            "to_osm": 5
+          }
+        ]
       },
       "from_osm": 1,
       "id": "cruce-astar",
@@ -117,6 +186,16 @@
       "expected": {
         "cost_ms": 12719,
         "end": null,
+        "geometry": [
+          {
+            "lat_e7": -177860000,
+            "lon_e7": -631800000
+          },
+          {
+            "lat_e7": -177860000,
+            "lon_e7": -631790000
+          }
+        ],
         "length_cm": 10599,
         "nodes_osm": [
           30,
@@ -126,7 +205,14 @@
           40
         ],
         "start": null,
-        "status": "ok"
+        "status": "ok",
+        "traversed": [
+          {
+            "from_osm": 30,
+            "segment_id": 40,
+            "to_osm": 31
+          }
+        ]
       },
       "from_osm": 30,
       "id": "sentido-ok-astar",

@@ -47,7 +47,7 @@ public sealed class EquivalenceTests
     public void SuiteCoversAllCommittedFixtures()
     {
         var docs = Documents().ToList();
-        Assert.Equal(3, docs.Count);
+        Assert.Equal(4, docs.Count);
         Assert.True(Cases().Count >= 40, $"solo {Cases().Count} consultas");
         foreach (var (file, doc) in docs)
         {
@@ -147,8 +147,20 @@ public sealed class EquivalenceTests
             ["end"] = Leg(r.Route.End),
             ["cost_ms"] = r.Route.CostMs,
             ["length_cm"] = r.Route.LengthCm,
+            ["geometry"] = new JsonArray(r.Route.Geometry.Select(c => (JsonNode)CoordValue(c)).ToArray()),
+            ["traversed"] = new JsonArray(r.Route.Traversed.Select(t => (JsonNode)new JsonObject
+            {
+                ["segment_id"] = t.SegmentId,
+                ["from_osm"] = t.FromOsm,
+                ["to_osm"] = t.ToOsm,
+            }).ToArray()),
         },
         RouteStatus.SinRuta => new JsonObject { ["status"] = "SinRuta" },
+        RouteStatus.OrigenFueraDeRed or RouteStatus.DestinoFueraDeRed => new JsonObject
+        {
+            ["status"] = r.Status.ToString(),
+            ["nearest_cm"] = r.NearestCm,
+        },
         var s => throw new InvalidOperationException($"estado inesperado {s}"),
     };
 

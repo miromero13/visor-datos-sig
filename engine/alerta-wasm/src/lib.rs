@@ -47,10 +47,23 @@ export interface GraphInfo {
   engine_version: string;
 }
 export interface AccessLeg { segment_id: number; length_cm: number; cost_ms: number }
+/** Tramo recorrido con su sentido: la arista va de `from_osm` a `to_osm`. */
+export interface TraversedSegment { segment_id: number; from_osm: number; to_osm: number }
 export type RouteResult =
-  | { status: "ok"; nodes_osm: number[]; segments: number[]; start: AccessLeg | null; end: AccessLeg | null; cost_ms: number; length_cm: number }
+  | {
+      status: "ok";
+      nodes_osm: number[];
+      segments: number[];
+      start: AccessLeg | null;
+      end: AccessLeg | null;
+      cost_ms: number;
+      length_cm: number;
+      /** Polilínea en el orden de recorrido, de punto ajustado a punto ajustado (o de nodo a nodo). */
+      geometry: Coord[];
+      traversed: TraversedSegment[];
+    }
   | { status: "SinRuta" }
-  | { status: "OrigenFueraDeRed" | "DestinoFueraDeRed" };
+  | { status: "OrigenFueraDeRed" | "DestinoFueraDeRed"; nearest_cm: number | null };
 export type SnapResult =
   | { status: "ok"; segment_id: number; edge_from_osm: number; edge_to_osm: number; offset_cm: number; distance_cm: number; snapped: Coord }
   | { status: "FueraDeRed"; nearest_cm: number | null };
@@ -106,6 +119,13 @@ struct Leg {
 }
 
 #[derive(Serialize)]
+struct TraversedOut {
+    segment_id: i64,
+    from_osm: i64,
+    to_osm: i64,
+}
+
+#[derive(Serialize)]
 #[serde(tag = "status")]
 enum RouteOut {
     #[serde(rename = "ok")]
@@ -116,10 +136,16 @@ enum RouteOut {
         end: Option<Leg>,
         cost_ms: u64,
         length_cm: u64,
+        geometry: Vec<Coord>,
+        traversed: Vec<TraversedOut>,
     },
     SinRuta,
-    OrigenFueraDeRed,
-    DestinoFueraDeRed,
+    OrigenFueraDeRed {
+        nearest_cm: Option<u32>,
+    },
+    DestinoFueraDeRed {
+        nearest_cm: Option<u32>,
+    },
 }
 
 #[derive(Serialize)]
@@ -234,6 +260,16 @@ impl Engine {
                 end: leg(r.end),
                 cost_ms: r.cost_ms,
                 length_cm: r.length_cm,
+                geometry: r.geometry.iter().map(|c| Coord::from(*c)).collect(),
+                traversed: r
+                    .traversed_segments(&self.graph)
+                    .into_iter()
+                    .map(|t| TraversedOut {
+                        segment_id: t.segment_id,
+                        from_osm: t.from_osm,
+                        to_osm: t.to_osm,
+                    })
+                    .collect(),
             }),
             Err(RouteError::SinRuta) => Ok(RouteOut::SinRuta),
             Err(e) => Err(error("InvalidArgument", e.to_string())),
@@ -390,7 +426,9 @@ impl Graph {
         to_js(&e.route_out(route_nodes(&e.graph, from, to, r, alg))?)
     }
 
-    /// Ruta entre dos puntos ajustados a `maxSnapCm` o menos, con tramos de acceso.
+    /// Ruta entre dos puntos ajustados a `maxSnapCm` o menos, con tramos de acceso. Si
+    /// un extremo queda fuera de la red, `nearest_cm` da su distancia al tramo más
+    /// cercano.
     #[wasm_bindgen(js_name = routePoints, unchecked_return_type = "RouteResult")]
     pub fn route_points(
         &self,
@@ -408,11 +446,11 @@ impl Graph {
         let e = &self.engine;
         let so = match e.snap_point(from, max)? {
             Ok(s) => s,
-            Err(_) => return to_js(&RouteOut::OrigenFueraDeRed),
+            Err(nearest_cm) => return to_js(&RouteOut::OrigenFueraDeRed { nearest_cm }),
         };
         let sd = match e.snap_point(to, max)? {
             Ok(s) => s,
-            Err(_) => return to_js(&RouteOut::DestinoFueraDeRed),
+            Err(nearest_cm) => return to_js(&RouteOut::DestinoFueraDeRed { nearest_cm }),
         };
         to_js(&e.route_out(route_snapped(&e.graph, &so, &sd, r, alg))?)
     }

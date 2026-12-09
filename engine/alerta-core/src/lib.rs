@@ -32,7 +32,9 @@ pub use access::{AccessOrigin, CellAccess, accessibility_by_cell, multi_source_c
 pub use format::{FORMAT_VERSION, FormatError, GraphReadError, MAGIC};
 pub use graph::{BuildError, Direction, EdgeInput, Graph, GraphBuilder, GraphMeta};
 pub use restrictions::{ActiveRestrictions, Restriction, RestrictionError, RestrictionKind};
-pub use routing::{AccessLeg, Algorithm, Route, RouteError, route_nodes, route_snapped};
+pub use routing::{
+    AccessLeg, Algorithm, Route, RouteError, TraversedSegment, route_nodes, route_snapped,
+};
 pub use snap::{Snap, SnapError, SnapIndex};
 pub use units::Coord;
 

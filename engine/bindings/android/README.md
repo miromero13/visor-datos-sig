@@ -17,8 +17,10 @@ alineadas con `mobile/` (AGP 8.7.2, Kotlin 2.0.21, `minSdk` 26, Java 17).
 val graph = Graph.fromBytes(bytes)                     // AlertaException.Format si es inválido
 val rs = graph.restrictions(listOf(Restriction(60, RestrictionKind.Bloqueo, desde, hasta)), t)
 when (val r = graph.routePoints(origen, destino, 5_000u, Algorithm.A_STAR, rs)) {
-    is RouteOutcome.Found -> r.route.segments
-    RouteOutcome.SinRuta, RouteOutcome.OrigenFueraDeRed, RouteOutcome.DestinoFueraDeRed -> …
+    is RouteOutcome.Found -> r.route.geometry               // List<Coord> en orden de recorrido; también traversed, segments
+    RouteOutcome.SinRuta -> …
+    is RouteOutcome.OrigenFueraDeRed -> r.nearestCm         // UInt?: distancia al tramo más cercano
+    is RouteOutcome.DestinoFueraDeRed -> r.nearestCm
 }
 graph.snap(punto, 2_000u)                              // SnapOutcome.Found | FueraDeRed(nearestCm)
 graph.accessibility(origenesOsm, puntos, 5_000u, 9u, rs) // List<CellAccess>, ordenada por celda
