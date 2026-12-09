@@ -1,0 +1,212 @@
+using System.Threading.Channels;
+
+namespace VisorDatosSig.Api;
+
+/// <summary>Work queued by <see cref="NotificacionObservador"/> for <see cref="NotificacionHostedService"/>.</summary>
+public sealed record TrabajoNotificacion(string Tipo, Incidente Incidente, TipoIncidente? TipoIncidente);
+
+/// <summary>
+/// In-memory queue between the incident hook and the background sender, so that a report or a validation never waits
+/// for FCM. Bounded (10 000); when full, new work is dropped and logged. Work still queued when the API stops is lost
+/// (no outbox yet).
+/// </summary>
+public sealed class ColaNotificaciones(ILogger<ColaNotificaciones> logger)
+{
+    public const int Capacidad = 10_000;
+    private readonly Channel<TrabajoNotificacion> canal = Channel.CreateBounded<TrabajoNotificacion>(new BoundedChannelOptions(Capacidad)
+    {
+        SingleReader = true,
+        FullMode = BoundedChannelFullMode.Wait
+    });
+    private long procesados;
+
+    /// <summary>Jobs fully processed (successfully or not) by the background sender.</summary>
+    public long Procesados => Interlocked.Read(ref procesados);
+
+    public bool Encolar(TrabajoNotificacion trabajo)
+    {
+        if (canal.Writer.TryWrite(trabajo)) return true;
+        logger.LogWarning("Notificaciones: la cola está llena; se descarta el aviso {Tipo} del incidente {IdIncidente}.", trabajo.Tipo, trabajo.Incidente.IdIncidente);
+        return false;
+    }
+
+    internal IAsyncEnumerable<TrabajoNotificacion> LeerAsync(CancellationToken cancellationToken) => canal.Reader.ReadAllAsync(cancellationToken);
+
+    internal void MarcarProcesado() => Interlocked.Increment(ref procesados);
+}
+
+/// <summary>
+/// The incident hook of Etapa 8: a new report (Pendiente) queues the push to validators (PT-47); an incident that becomes
+/// Validado or Derivado queues the zone notice (PT-28). Every other transition notifies nobody.
+/// </summary>
+public sealed class NotificacionObservador(ColaNotificaciones cola) : IIncidenteObservador
+{
+    public Task ReportadoAsync(Incidente incidente, TipoIncidente tipo, CancellationToken cancellationToken)
+    {
+        if (incidente.Estado == EstadosIncidente.Pendiente) cola.Encolar(new TrabajoNotificacion(TiposNotificacion.ReportePendiente, incidente, tipo));
+        return Task.CompletedTask;
+    }
+
+    public Task EstadoCambiadoAsync(Incidente antes, Incidente despues, TipoIncidente? tipo, CancellationToken cancellationToken)
+    {
+        if (EstadosIncidente.Publicos.Contains(despues.Estado)) cola.Encolar(new TrabajoNotificacion(TiposNotificacion.IncidenteCerca, despues, tipo));
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>Drains <see cref="ColaNotificaciones"/> one job at a time. A failing job is logged and never stops the loop.</summary>
+internal sealed class NotificacionHostedService(ColaNotificaciones cola, NotificacionService servicio, ILogger<NotificacionHostedService> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await foreach (var trabajo in cola.LeerAsync(stoppingToken))
+            {
+                try
+                {
+                    _ = trabajo.Tipo == TiposNotificacion.ReportePendiente
+                        ? await servicio.AvisarReportePendienteAsync(trabajo.Incidente, trabajo.TipoIncidente, stoppingToken)
+                        : await servicio.AvisarIncidenteCercaAsync(trabajo.Incidente, trabajo.TipoIncidente, stoppingToken);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                {
+                    logger.LogError(exception, "Notificaciones: falló el aviso {Tipo} del incidente {IdIncidente}.", trabajo.Tipo, trabajo.Incidente.IdIncidente);
+                }
+                finally
+                {
+                    cola.MarcarProcesado();
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+    }
+}
+
+/// <summary>
+/// Zone notifications (PT-28, V17) and the push to validators (PT-47, V27). Each (type, account, incident) is claimed in
+/// <c>NotificacionesEnviadas</c> before sending, so an account is notified at most once per incident; the row then keeps
+/// the result. Copy in voseo (D21); the payload carries only the type, the incident id and, for zone notices, its type
+/// and category: no coordinates (with the recipient they would reveal where the saved place is), description, account
+/// or tracking code.
+/// </summary>
+public sealed class NotificacionService(
+    ILugarRepository lugares,
+    IDispositivoPushRepository dispositivos,
+    INotificacionRepository notificaciones,
+    IPushSender sender,
+    IH3Vecindad vecindad,
+    NotificacionOptions options,
+    TimeProvider time,
+    ILogger<NotificacionService> logger)
+{
+    public const string TituloIncidenteCerca = "Aviso cerca de tu lugar guardado";
+    public const string TituloReportePendiente = "Nuevo reporte para revisar";
+
+    public static MensajePush MensajeIncidenteCerca(Incidente incidente, TipoIncidente? tipo) => new(
+        TituloIncidenteCerca,
+        $"{tipo?.Nombre ?? "Incidente"} confirmado cerca de un lugar que guardaste. Mirá el mapa y, si podés, evitá la zona.",
+        new Dictionary<string, string>
+        {
+            ["tipo"] = TiposNotificacion.IncidenteCerca,
+            ["idIncidente"] = incidente.IdIncidente.ToString(),
+            ["idTipo"] = incidente.IdTipo.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["categoria"] = tipo?.Categoria ?? ""
+        });
+
+    public static MensajePush MensajeReportePendiente(Incidente incidente, TipoIncidente? tipo) => new(
+        TituloReportePendiente,
+        $"{tipo?.Nombre ?? "Reporte"}: revisalo en la bandeja de Alerta Cruceña.",
+        new Dictionary<string, string>
+        {
+            ["tipo"] = TiposNotificacion.ReportePendiente,
+            ["idIncidente"] = incidente.IdIncidente.ToString()
+        },
+        Urgente: true);
+
+    /// <summary>Accounts with a saved place (RecibirAvisos) within <c>Notificaciones:AnillosH3</c> rings of the incident cell. Returns the accounts claimed.</summary>
+    public async Task<int> AvisarIncidenteCercaAsync(Incidente incidente, TipoIncidente? tipo, CancellationToken cancellationToken)
+    {
+        var zona = Zona(incidente);
+        if (zona is null)
+        {
+            logger.LogWarning("Notificaciones: el incidente {IdIncidente} no tiene celda H3; no se avisa a la zona.", incidente.IdIncidente);
+            return 0;
+        }
+        var cuentas = await lugares.ListarCuentasConAvisosEnCeldasAsync(zona, cancellationToken);
+        var mensaje = MensajeIncidenteCerca(incidente, tipo);
+        var avisadas = 0;
+        foreach (var lote in cuentas.Chunk(options.LoteCuentas))
+        {
+            var activos = await dispositivos.ListarActivosDeCuentasAsync(lote, cancellationToken);
+            var porCuenta = lote.ToDictionary(c => c, c => (IReadOnlyList<DispositivoPush>)activos.Where(d => d.IdCuenta == c).ToList());
+            avisadas += await EnviarAsync(TiposNotificacion.IncidenteCerca, incidente.IdIncidente, porCuenta, mensaje, cancellationToken);
+        }
+        logger.LogInformation("Notificaciones: incidente {IdIncidente} ({Estado}) avisado a {Cuentas} cuentas de la zona ({Celdas} celdas).", incidente.IdIncidente, incidente.Estado, avisadas, zona.Count);
+        return avisadas;
+    }
+
+    /// <summary>Validators (role Validador, active account) with a device that opted in (<c>AvisosPendientes</c>). Returns the accounts claimed.</summary>
+    public async Task<int> AvisarReportePendienteAsync(Incidente incidente, TipoIncidente? tipo, CancellationToken cancellationToken)
+    {
+        var porCuenta = (await dispositivos.ListarActivosDeValidadoresAsync(cancellationToken))
+            .GroupBy(d => d.IdCuenta)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<DispositivoPush>)g.ToList());
+        if (porCuenta.Count == 0) return 0;
+        var avisadas = await EnviarAsync(TiposNotificacion.ReportePendiente, incidente.IdIncidente, porCuenta, MensajeReportePendiente(incidente, tipo), cancellationToken);
+        logger.LogInformation("Notificaciones: reporte pendiente {IdIncidente} avisado a {Cuentas} validadores.", incidente.IdIncidente, avisadas);
+        return avisadas;
+    }
+
+    private IReadOnlyCollection<long>? Zona(Incidente incidente)
+    {
+        var k = options.AnillosH3;
+        IReadOnlySet<ulong> celdas;
+        if (vecindad is IH3VecindadPorPunto porPunto) celdas = porPunto.Disk(incidente.Lat, incidente.Lon, k);
+        else if (incidente.CeldaH3 is { } celda) celdas = vecindad.Disk(unchecked((ulong)celda), k);
+        else return null;
+        return celdas.Count == 0 ? null : celdas.Select(c => unchecked((long)c)).ToList();
+    }
+
+    private async Task<int> EnviarAsync(string tipo, Guid idIncidente, IReadOnlyDictionary<Guid, IReadOnlyList<DispositivoPush>> porCuenta, MensajePush mensaje, CancellationToken cancellationToken)
+    {
+        var ahora = time.GetUtcNow();
+        var reclamadas = new List<(Guid Cuenta, long IdNotificacion, IReadOnlyList<DispositivoPush> Dispositivos)>();
+        foreach (var (cuenta, propios) in porCuenta)
+            if (await notificaciones.ReclamarAsync(tipo, cuenta, idIncidente, ahora, cancellationToken) is { } id)
+                reclamadas.Add((cuenta, id, propios));
+        if (reclamadas.Count == 0) return 0;
+
+        var envios = reclamadas.SelectMany(r => r.Dispositivos).ToList();
+        IReadOnlyList<EstadoEnvioPush> estados;
+        try
+        {
+            estados = envios.Count == 0 ? [] : await sender.EnviarAsync(envios.Select(d => d.TokenFcm).ToList(), mensaje, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(exception, "Notificaciones: falló el envío de {Tipo} del incidente {IdIncidente}.", tipo, idIncidente);
+            estados = envios.Select(_ => EstadoEnvioPush.Fallido).ToList();
+        }
+        var porDispositivo = envios.Select((d, i) => (d.IdDispositivo, Estado: i < estados.Count ? estados[i] : EstadoEnvioPush.Fallido)).ToDictionary(x => x.IdDispositivo, x => x.Estado);
+
+        // §14.2: tokens FCM reports as unregistered are deactivated as soon as they are detected.
+        var invalidos = porDispositivo.Where(p => p.Value == EstadoEnvioPush.TokenInvalido).Select(p => p.Key).ToList();
+        if (invalidos.Count > 0) await dispositivos.DesactivarAsync(invalidos, cancellationToken);
+        var usados = porDispositivo.Where(p => p.Value == EstadoEnvioPush.Enviado).Select(p => p.Key).ToList();
+        if (usados.Count > 0) await dispositivos.MarcarUsoAsync(usados, time.GetUtcNow(), cancellationToken);
+
+        foreach (var (_, id, propios) in reclamadas)
+        {
+            var resultados = propios.Select(d => porDispositivo[d.IdDispositivo]).ToList();
+            var resultado = resultados.Count == 0 ? ResultadosNotificacion.SinDispositivos
+                : resultados.Contains(EstadoEnvioPush.Enviado) ? ResultadosNotificacion.Enviado
+                : resultados.All(r => r == EstadoEnvioPush.NoConfigurado) ? ResultadosNotificacion.NoConfigurado
+                : ResultadosNotificacion.Fallido;
+            await notificaciones.RegistrarResultadoAsync(id, resultado, cancellationToken);
+        }
+        return reclamadas.Count;
+    }
+}

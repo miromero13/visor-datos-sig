@@ -143,9 +143,30 @@ internal sealed class InMemoryIncidentes : IIncidenteRepository
                 CuentaDesvinculadaEn = actual.CuentaDesvinculadaEn,
                 Lat = actual.Lat,
                 Lon = actual.Lon,
-                FotoClave = actual.FotoClave
+                FotoClave = actual.FotoClave,
+                // Written only by the retention job (MarcarFotoEliminadaAsync), never by a transition.
+                FotoEliminadaEn = actual.FotoEliminadaEn
             };
             return Task.FromResult(true);
+        }
+    }
+
+    /// <summary>Like SqlIncidenteFotosRepository.ListarVencidasAsync.</summary>
+    public IReadOnlyList<FotoVencida> FotosVencidas(DateTimeOffset limite, int maximo)
+    {
+        lock (sync)
+            return Filas.Values.Where(i => i.FotoClave is not null && i.FotoEliminadaEn is null && i.FechaReporte <= limite)
+                .OrderBy(i => i.FechaReporte).Take(maximo).Select(i => new FotoVencida(i.IdIncidente, i.FotoClave!)).ToList();
+    }
+
+    /// <summary>Like SqlIncidenteFotosRepository.MarcarFotoEliminadaAsync: only FotoEliminadaEn, only once.</summary>
+    public bool MarcarFotoEliminada(Guid id, DateTimeOffset ahora)
+    {
+        lock (sync)
+        {
+            if (!Filas.TryGetValue(id, out var actual) || actual.FotoEliminadaEn is not null) return false;
+            Filas[id] = actual with { FotoEliminadaEn = ahora };
+            return true;
         }
     }
 
@@ -179,7 +200,8 @@ internal sealed class IncidentesHost : IAsyncDisposable
     public IncidenteService Servicio => Host.App.Services.GetRequiredService<IncidenteService>();
     public Uri BaseAddress => Host.Client.BaseAddress!;
 
-    public static async Task<IncidentesHost> StartAsync(string? grafo = "dos_caminos", IReadOnlyDictionary<string, string?>? settings = null)
+    /// <param name="extra">Registrations after the defaults (a later registration of a service wins), e.g. Etapa 8.</param>
+    public static async Task<IncidentesHost> StartAsync(string? grafo = "dos_caminos", IReadOnlyDictionary<string, string?>? settings = null, Action<IServiceCollection, IConfiguration>? extra = null, Action<WebApplication>? extraMap = null)
     {
         var fuente = new FakeArchivoGrafo { Actual = grafo is null ? null : Fixtures.Archivo(grafo) };
         var restricciones = new InMemoryRestricciones();
@@ -208,12 +230,14 @@ internal sealed class IncidentesHost : IAsyncDisposable
                 s.AddSingleton<IIncidenteRepository>(incidentes);
                 s.AddAlertaRuteo(configuration);
                 s.AddAlertaIncidentes(configuration);
+                extra?.Invoke(s, configuration);
             },
             map: app =>
             {
                 app.UseWebSockets();
                 app.MapAlertaRuteo();
                 app.MapAlertaIncidentes();
+                extraMap?.Invoke(app);
             });
         return new IncidentesHost { Host = host, Incidentes = incidentes, Restricciones = restricciones, Reloj = reloj, FotosPath = fotos };
     }

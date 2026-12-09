@@ -6,7 +6,7 @@ de agua (`dbo.Usuarios`). Plan: secciones 5.3, 7.2, 8 y 14 de
 
 ## Tablas (`ScriptDatabase/13_cuentas.sql`)
 
-Idempotente; `--migrate-database` lo ejecuta después de `11_Red_Vial.sql` y `12_Ruteo.sql` (ver `ruteo.md`) y antes de `14_Incidentes.sql` (ver `incidentes.md`).
+Idempotente; `--migrate-database` lo ejecuta después de `11_Red_Vial.sql` y `12_Ruteo.sql` (ver `ruteo.md`) y antes de `14_Incidentes.sql` (ver `incidentes.md`) y `15_Notificaciones.sql` (ver `notificaciones.md`).
 
 | Tabla | Notas |
 |---|---|
@@ -14,7 +14,7 @@ Idempotente; `--migrate-database` lo ejecuta después de `11_Red_Vial.sql` y `12
 | `CuentaRoles` | `Ciudadano`, `Validador`, `Cuadrilla`, `Administrador`. `AsignadoPor` es la cuenta administradora (NULL para el `Ciudadano` inicial y para el `Administrador` asignado por configuración; el historial dice cuál). |
 | `CuentaRolesHistorial` | Auditoría: una fila por cada rol asignado o retirado (`Accion` = `Asignado` o `Retirado`), con `AsignadoPor` = `IdCuenta` de la administradora, `configuracion` (administradores iniciales) o `sistema` (`Ciudadano` inicial; retiro de todos los roles al eliminar la cuenta) y `Fecha` (UTC). Se conserva al eliminar la cuenta. |
 | `LugaresGuardados` | `Geom` es `geometry` POINT en SRID 4326 (X = longitud, Y = latitud), como todas las columnas espaciales del plan (§7); `CK_LugaresGuardados_Srid` exige SRID 4326. `CeldaH3` es el índice H3 como `BIGINT`. |
-| `DispositivosPush`, `SuscripcionesZona`, `NotificacionesEnviadas` | Se borran al eliminar la cuenta. `14_Incidentes.sql` agrega `FK_NotificacionesEnviadas_Incidente`. |
+| `DispositivosPush`, `SuscripcionesZona`, `NotificacionesEnviadas` | Se borran al eliminar la cuenta. `14_Incidentes.sql` agrega `FK_NotificacionesEnviadas_Incidente`; `15_Notificaciones.sql` agrega `DispositivosPush.AvisosPendientes` y la unicidad por tipo, cuenta e incidente de `NotificacionesEnviadas`. Uso y endpoints en `notificaciones.md`. |
 
 ### Migración de `LugaresGuardados.Geom` (geography → geometry)
 
@@ -152,8 +152,10 @@ después `MarcarEliminadaAsync` (quita roles con su fila `Retirado`/`sistema` en
 nombre; `Estado = Eliminada`, `FechaEliminacion`), y revoca todas las sesiones.
 Cada paso es idempotente.
 
-- Hoy: `SqlDatosDeCuenta` borra `SuscripcionesZona`, `LugaresGuardados`,
-  `DispositivosPush` y `NotificacionesEnviadas` de la cuenta.
+- `SqlDatosDeCuenta` borra `SuscripcionesZona`, `LugaresGuardados`,
+  `DispositivosPush` y `NotificacionesEnviadas` de la cuenta. Cubre también lo que
+  escribe la Etapa 8 (`notificaciones.md`); probado en CI
+  (`SqlNotificacionRepositoryTests`).
 - `IncidentesDeCuenta` (Etapa 5) pone `IdCuentaReportante = NULL` y
   `CuentaDesvinculadaEn` en los incidentes de la cuenta; los incidentes se
   conservan, anónimos (ver `incidentes.md`).

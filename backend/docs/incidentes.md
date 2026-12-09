@@ -6,7 +6,7 @@ y mapa público. Plan: secciones 3.1, 5.1 (principios 7 y 8), Etapa 5, 7.3, 8 y 
 
 ## Tablas (`ScriptDatabase/14_Incidentes.sql`)
 
-Idempotente; `--migrate-database` lo ejecuta al final, después de `13_cuentas.sql`.
+Idempotente; `--migrate-database` lo ejecuta después de `13_cuentas.sql` y antes de `15_Notificaciones.sql` (ver `notificaciones.md`).
 
 | Tabla | Notas |
 |---|---|
@@ -67,8 +67,9 @@ incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intent
 - **Fotos** (PT-19): JPEG, PNG o WebP reconocidos por su estructura, máximo 20 MB,
   reescritos sin EXIF/GPS, XMP ni comentarios (`EvidenceImage`, S2). Se guardan en
   `Incidentes__FotosPath` (por defecto `{ContentRoot}/uploads/incidentes`, dentro del
-  volumen de `/app/uploads`), modo 0640, nunca servidas como estáticos. El borrado a los
-  90 días (`FotoEliminadaEn`) es del trabajo de retención (PT-29, Etapa 8).
+  volumen de `/app/uploads`), modo 0640, nunca servidas como estáticos. El trabajo de
+  retención (PT-29, Etapa 8, ver `notificaciones.md`) borra el archivo a los 90 días y
+  marca `FotoEliminadaEn`; el incidente y su cuenta se conservan (D19, V16).
 - **Eliminación de cuenta** (D19, V21): el paso `IncidentesDeCuenta`
   (`ICuentaDatosEliminables`) pone `IdCuentaReportante = NULL` y `CuentaDesvinculadaEn`;
   los incidentes se conservan, anónimos.
@@ -100,6 +101,13 @@ Transiciones, reportes y cambios de catálogo quedan en el log de auditoría
 (`AlertaIncidenteReportado`, `AlertaIncidenteValidado`, `AlertaIncidenteDerivado`,
 `AlertaIncidenteRechazado`, `AlertaIncidenteFusionado`, `AlertaIncidenteResuelto`,
 `AlertaIncidenteExpirado`), con la cuenta del equipo que actuó.
+
+## Gancho para otros módulos (`IIncidenteObservador`)
+
+Después de guardar un reporte y después de cada transición guardada, `IncidenteService`
+llama a cada `IIncidenteObservador` registrado (Etapa 8: avisos por zona y push a
+validadores, ver `notificaciones.md`). Un observador que falla queda en el log y nunca hace
+fallar el reporte ni la transición.
 
 ## Tiempo real: `/hubs/operacion` (SignalR)
 

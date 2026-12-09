@@ -43,7 +43,8 @@ public sealed class IncidenteService(
     IncidenteOptions options,
     TimeProvider time,
     AuthAuditService audit,
-    ILogger<IncidenteService> logger)
+    ILogger<IncidenteService> logger,
+    IEnumerable<IIncidenteObservador> observadores)
 {
     public const double MaxVigenciaHoras = 8760;
     internal const string Concurrente = "El incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intentar.";
@@ -91,7 +92,24 @@ public sealed class IncidenteService(
             incidente = IncidenteDtos.Equipo(incidente, tipo, null),
             sugerenciaFusion = sugerencia
         }, EventosOperacion.Revisores, cancellationToken);
+        await ObservarAsync(o => o.ReportadoAsync(incidente, tipo, cancellationToken));
         return (incidente, sugerencia);
+    }
+
+    /// <summary>Runs the <see cref="IIncidenteObservador"/> hook; a failing observer is logged and never fails the caller.</summary>
+    private async Task ObservarAsync(Func<IIncidenteObservador, Task> llamada)
+    {
+        foreach (var observador in observadores)
+        {
+            try
+            {
+                await llamada(observador);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogError(exception, "AlertaIncidentes: falló el observador {Observador}.", observador.GetType().Name);
+            }
+        }
     }
 
     /// <summary>The closest pending incident of the same type within <c>Incidentes:FusionDistanciaMetros</c> reported in the last <c>Incidentes:FusionVentanaMinutos</c>.</summary>
@@ -404,8 +422,9 @@ public sealed class IncidenteService(
         return ResultadoIncidente.Bien(cerrado, levantadas);
     }
 
-    private Task CambioDeEstadoAsync(Incidente antes, Incidente despues, TipoIncidente? tipo, CancellationToken cancellationToken, EntidadResponsable? entidad = null) =>
-        eventos.PublicarAsync(EventosOperacion.IncidenteEstadoCambiado, new
+    private async Task CambioDeEstadoAsync(Incidente antes, Incidente despues, TipoIncidente? tipo, CancellationToken cancellationToken, EntidadResponsable? entidad = null)
+    {
+        await eventos.PublicarAsync(EventosOperacion.IncidenteEstadoCambiado, new
         {
             id = despues.IdIncidente,
             codigoSeguimiento = despues.CodigoSeguimiento,
@@ -420,6 +439,8 @@ public sealed class IncidenteService(
             idIncidenteFusion = despues.IdIncidenteFusion,
             derivadoA = entidad is null ? null : IncidenteDtos.Derivacion(entidad)
         }, EventosOperacion.Equipo, cancellationToken);
+        await ObservarAsync(o => o.EstadoCambiadoAsync(antes, despues, tipo, cancellationToken));
+    }
 
     private Task RestriccionesActivadasAsync(Guid idIncidente, IReadOnlyList<RestriccionTramo> creadas, CancellationToken cancellationToken) =>
         eventos.PublicarAsync(EventosOperacion.RestriccionActivada, new { idIncidente, restricciones = creadas.Select(IncidenteDtos.Restriccion) }, EventosOperacion.Equipo, cancellationToken);

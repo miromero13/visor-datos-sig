@@ -24,7 +24,8 @@ public sealed class DatabaseScriptRunner(IConfiguration configuration)
         "11_Red_Vial.sql",
         "12_Ruteo.sql",
         "13_cuentas.sql",
-        "14_Incidentes.sql"
+        "14_Incidentes.sql",
+        "15_Notificaciones.sql"
     ];
 
     internal static IReadOnlyList<string> Scripts => ScriptFiles;

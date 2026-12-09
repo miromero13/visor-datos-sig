@@ -17,8 +17,8 @@ public sealed class RuteoScriptTests
     public void Road_network_and_routing_scripts_run_after_assignments_and_before_accounts()
     {
         Assert.Equal(
-            ["10_Asignaciones_Tracking.sql", "11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql"],
-            DatabaseScriptRunner.Scripts.TakeLast(5).ToArray());
+            ["10_Asignaciones_Tracking.sql", "11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql", "15_Notificaciones.sql"],
+            DatabaseScriptRunner.Scripts.TakeLast(6).ToArray());
         Assert.All(DatabaseScriptRunner.Scripts, s => Assert.True(File.Exists(Path.Combine(ScriptsDirectory, s)), s));
     }
 

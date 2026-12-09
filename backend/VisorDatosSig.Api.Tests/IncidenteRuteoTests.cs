@@ -279,4 +279,23 @@ public sealed class IncidenteRuteoTests
         var bandeja = await IncidentesHost.Data(await host.Get(validador, "/api/incidentes"));
         Assert.Equal(1, bandeja.GetProperty("restriccionesSinRemapear").GetInt32());
     }
+    [Fact]
+    public async Task Two_concurrent_resolutions_of_the_same_incident_let_exactly_one_win_and_the_other_gets_409()
+    {
+        await using var host = await IncidentesHost.StartAsync();
+        var (ciudadano, _) = await host.Ciudadano();
+        var (validador, _) = await host.ConRoles(RolesAlerta.Validador);
+        var (cuadrilla, _) = await host.ConRoles(RolesAlerta.Cuadrilla);
+        var id = await host.ReportarOk(ciudadano, CalleAnegada, Punto);
+        Assert.Equal(HttpStatusCode.OK, (await host.Accion(validador, id, "validar")).StatusCode);
+
+        var respuestas = await Task.WhenAll(host.Accion(validador, id, "resolver"), host.Accion(cuadrilla, id, "resolver"));
+
+        Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }, respuestas.Select(r => r.StatusCode).Order());
+        var perdedora = respuestas.Single(r => r.StatusCode == HttpStatusCode.Conflict);
+        var detalle = await AlertaHost.Detail(perdedora);
+        Assert.True(detalle is "El incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intentar." or "No se puede resolver un incidente en estado Resuelto.", detalle);
+        Assert.Equal(EstadosIncidente.Resuelto, host.Incidentes.Get(id)!.Estado);
+        Assert.DoesNotContain(host.Restricciones.Filas, r => r.Activa);
+    }
 }

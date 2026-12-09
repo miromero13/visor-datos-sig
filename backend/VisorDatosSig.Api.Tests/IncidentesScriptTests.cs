@@ -14,10 +14,11 @@ public sealed class IncidentesScriptTests
         Regex.Match(Script, $@"CREATE TABLE dbo\.{tabla} \((?<body>.*?)\n    \);", RegexOptions.Singleline).Groups["body"].Value;
 
     [Fact]
-    public void The_incidents_script_runs_last_after_the_accounts_script()
+    public void The_incidents_script_runs_after_the_accounts_script_and_before_notifications()
     {
-        Assert.Equal("14_Incidentes.sql", DatabaseScriptRunner.Scripts[^1]);
-        Assert.Equal("13_cuentas.sql", DatabaseScriptRunner.Scripts[^2]);
+        Assert.Equal("15_Notificaciones.sql", DatabaseScriptRunner.Scripts[^1]);
+        Assert.Equal("14_Incidentes.sql", DatabaseScriptRunner.Scripts[^2]);
+        Assert.Equal("13_cuentas.sql", DatabaseScriptRunner.Scripts[^3]);
         Assert.True(File.Exists(Path.Combine(ScriptsDirectory, "14_Incidentes.sql")));
     }
 

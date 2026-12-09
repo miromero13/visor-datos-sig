@@ -1,0 +1,207 @@
+# Notificaciones y retención de Alerta Cruceña (Etapa 8: PT-28, PT-29, PT-47)
+
+Lugares guardados, dispositivos push, avisos por zona al validar un incidente, push a
+validadores por cada reporte pendiente y el trabajo de retención de fotos a los 90 días.
+Plan: Etapa 8, secciones 7.2, 8 y 14 de `docs/fair/PLAN_IMPLEMENTACION_FERIA.md`
+(D18, D19, D21, D25; V16, V17, V21, V27).
+
+## Tablas
+
+Las tablas son de `ScriptDatabase/13_cuentas.sql` (ver `cuentas.md`).
+`ScriptDatabase/15_Notificaciones.sql` (idempotente; `--migrate-database` lo ejecuta al
+final, después de `14_Incidentes.sql`) solo agrega:
+
+| Objeto | Para qué |
+|---|---|
+| `DispositivosPush.AvisosPendientes` (`BIT`, por defecto 0) | Aviso opcional de la persona validadora por cada reporte pendiente nuevo (PT-47). |
+| `UX_NotificacionesEnviadas_TipoCuentaIncidente` (único, filtrado) | Una sola notificación por tipo, cuenta e incidente. |
+| `IX_Incidentes_FotoVigente` (filtrado) | El trabajo de retención encuentra las fotos vencidas sin recorrer la tabla. |
+
+`SuscripcionesZona` no se usa para los avisos de incidentes: la zona se calcula con
+`LugaresGuardados.CeldaH3`. Queda para las alertas de lluvia (Etapa 9). Al borrar un lugar
+también se borran sus suscripciones.
+
+## Lugares guardados (`/api/lugares`)
+
+- `Geom` es `geometry` POINT en SRID 4326 (X = longitud, Y = latitud). `CeldaH3` es la
+  celda H3 de resolución 9 del punto, calculada con `NativeH3Indexer` (h3o de
+  `alerta-ffi`, las mismas celdas que el motor). La API nunca devuelve la celda.
+- `recibirAvisos` es `true` si no se indica.
+- Límite por cuenta: `Lugares__MaxPorCuenta` (10). Se verifica dentro de una transacción
+  (`UPDLOCK, HOLDLOCK`), así dos altas a la vez no lo pasan.
+
+## Dispositivos push (`/api/push/dispositivos`)
+
+- `TokenFcm` es único. Si el token ya existe, aunque sea de otra cuenta, pasa a la
+  cuenta actual: queda activo, conserva su `id` y responde `200` (el alta nueva responde
+  `201`). Así un teléfono que cambia de persona deja de recibir los avisos de la anterior.
+- La API nunca devuelve el token.
+- **Al cerrar sesión la app llama `DELETE /api/push/dispositivos/{id}` antes de
+  `POST /api/auth/alerta/logout`.** La fila se borra y el dispositivo deja de recibir
+  avisos (aceptación de la Etapa 8).
+- Cuando FCM responde `UNREGISTERED` (o 404) a un envío, el dispositivo queda con
+  `Activo = 0` (§14.2). Si la app lo registra otra vez, vuelve a quedar activo.
+- **Decisión: el aviso de reportes pendientes es por dispositivo**
+  (`avisosPendientes`), no por cuenta. Una persona validadora puede activarlo en el
+  teléfono de guardia y no en el personal, y el dato desaparece con el dispositivo al
+  cerrar sesión. Solo cuenta mientras la cuenta esté activa y tenga el rol `Validador`.
+  Quitarle el rol corta los avisos sin tocar el dispositivo.
+
+## Avisos por zona (PT-28, V17)
+
+- **Disparador:** un incidente pasa a `Validado` o a `Derivado`.
+- **Destinatarios:** las cuentas activas con al menos un lugar con `RecibirAvisos` cuya
+  celda esté a `Notificaciones__AnillosH3` (k, 1; de 0 a 5) anillos H3 o menos de la
+  celda del incidente.
+- Nadie fuera de esa zona recibe el aviso. Las transiciones a `Rechazado`, `Fusionado`,
+  `Resuelto` o `Expirado` no avisan a nadie.
+- **Deduplicación:** antes de enviar se reserva la fila (`Tipo`, `IdCuenta`,
+  `IdIncidente`) en `NotificacionesEnviadas` con `Resultado = Pendiente`. Si ya existe,
+  no se envía, aunque la cuenta tenga dos lugares en la zona o el incidente pase de
+  `Validado` a `Derivado`. Una cuenta que guarda su lugar después de la validación recibe
+  el aviso al derivarse el incidente.
+- `Resultado` final: `Enviado` (al menos un dispositivo), `SinDispositivos`, `Fallido`
+  o `NoConfigurado` (FCM sin configurar).
+- **Copia** (voseo, D21):
+  - título: «Aviso cerca de tu lugar guardado»;
+  - cuerpo: «<Tipo> confirmado cerca de un lugar que guardaste. Mirá el mapa y, si podés,
+    evitá la zona.»
+- **Datos del mensaje:** `tipo = IncidenteCerca`, `idIncidente`, `idTipo`, `categoria`.
+  No lleva coordenadas: junto con quien lo recibe, revelarían a FCM dónde queda su lugar
+  guardado. Tampoco lleva descripción, cuenta ni código de seguimiento. La app ubica el
+  incidente en el mapa público por su `id`.
+
+### Vecindad H3: implementación TEMPORAL
+
+`IH3Vecindad.Disk(cell, k)` es la interfaz del disco de k anillos (`gridDisk`). Mientras
+no exista la función nativa `alerta_h3_grid_disk` (se agrega en `engine/` en paralelo y
+después se conecta un `NativeH3Vecindad`), la API registra `VecindadH3AproximadaTemporal`:
+
+- mide distancia, no anillos exactos. Muestrea puntos en un círculo de radio
+  `k × 349 m` alrededor del incidente (349 m ≈ separación entre centros de res 9,
+  calculada con el área media de 0,105 km²) y toma sus celdas de res 9 con h3o;
+- en el borde puede incluir o dejar afuera alguna celda que un `gridDisk` exacto trataría
+  distinto.
+
+Cuando se conecte `NativeH3Vecindad`, hay que borrar `VecindadH3AproximadaTemporal` e
+`IH3VecindadPorPunto`.
+
+## Push a validadores (PT-47, V27)
+
+- **Disparador:** llega un reporte nuevo (`Pendiente`).
+- **Destinatarios:** los dispositivos activos con `AvisosPendientes = 1` de cuentas
+  activas con el rol `Validador`.
+- El reporte no se publica hasta que alguien lo valida (D25).
+- **Copia:**
+  - título: «Nuevo reporte para revisar»;
+  - cuerpo: «<Tipo>: revisalo en la bandeja de Alerta Cruceña.»;
+  - prioridad Android `HIGH`.
+- **Datos del mensaje:** `tipo = ReportePendiente` y `idIncidente`. Sin ubicación,
+  descripción ni cuenta.
+- Se deduplica igual que los avisos por zona (`Tipo = ReportePendiente`).
+
+## Cómo se engancha con los incidentes
+
+`IncidenteService` llama a cada `IIncidenteObservador` registrado después de guardar un
+reporte (`ReportadoAsync`) y después de cada transición guardada (`EstadoCambiadoAsync`).
+Un observador que falla queda en el log y nunca hace fallar el reporte ni la transición.
+
+`NotificacionObservador` solo encola el trabajo en `ColaNotificaciones` (en memoria,
+10 000 trabajos). `NotificacionHostedService` lo procesa en segundo plano, de a uno, así
+FCM nunca demora una validación. Lo que siga en la cola cuando la API se detiene se pierde
+(todavía no hay outbox).
+
+## FCM HTTP v1 (`FcmHttpV1Sender`, detrás de `IPushSender`)
+
+- Hace un `POST https://fcm.googleapis.com/v1/projects/{Fcm__ProjectId}/messages:send`
+  por token (la v1 no tiene multicast).
+- **Credencial:** el JSON de la cuenta de servicio se lee de un **archivo**
+  (`Fcm__CredentialsFile`, montado como secreto), nunca de una variable con el contenido.
+  - Se firma un JWT RS256 (`iss = client_email`, `scope =
+    https://www.googleapis.com/auth/firebase.messaging`, `aud = token_uri` https, 1 h) y
+    se canjea por un token de acceso.
+  - El token se guarda en memoria hasta 5 minutos antes de vencer. Un `401` de FCM lo
+    renueva y reintenta.
+- **Lotes:** de `Fcm__TamanoLote` (500) tokens, con hasta `Fcm__MaxParalelo` (10)
+  solicitudes a la vez, cada una con `Fcm__TimeoutSegundos` (10).
+- **Reintentos:**
+  - `429`, `5xx`, tiempo agotado y errores de red se reintentan `Fcm__Reintentos` (2)
+    veces con espera exponencial desde `Fcm__RetrasoBaseMilisegundos` (1000), o el
+    `Retry-After` (máximo 30 s);
+  - otro `4xx` falla sin reintentar;
+  - `UNREGISTERED` da de baja el dispositivo.
+- **Sin configuración** (falta `Fcm__CredentialsFile` o `Fcm__ProjectId`): no envía
+  nada, lo avisa una vez en el log y registra `NoConfigurado`. El proyecto de Firebase
+  todavía no existe (T3, a cargo de una persona). Si falta el archivo o es inválido, los
+  envíos quedan `Fallido` y el log dice el tipo de error (nunca el contenido).
+- Nunca registra en el log tokens, la credencial ni el texto de los mensajes.
+
+## Retención de fotos (PT-29, V16)
+
+`RetencionFotosHostedService` ejecuta `RetencionFotosService` cada
+`Retencion__IntervaloSegundos` (3600). La primera pasada corre un intervalo después del
+arranque. Cada pasada:
+
+- busca las fotos con `FechaReporte` de **más de 90 días** (`RetencionOptions.DiasFotos`,
+  fijo por D19), de a `Retencion__LoteMaximo` (200), hasta terminar;
+- borra el archivo del almacenamiento privado (`Incidentes__FotosPath`). Un archivo que
+  ya no existe no es error;
+- después marca `FotoEliminadaEn` (solo si sigue NULL) y no toca ninguna otra columna:
+  el incidente se conserva y sigue vinculado a su cuenta (D19). Desde ahí
+  `GET /api/incidentes/{id}/foto` responde 404 «El incidente no tiene foto.» y
+  `tieneFoto` es `false`;
+- si una foto falla (por ejemplo, sin permiso para borrarla), queda en el log y se
+  reintenta en la próxima pasada. Las demás siguen.
+
+El trabajo es idempotente y registra en el log cuántas fotos borró. Cada tipo de foto es
+una `IFuenteFotosVencidas`: hoy solo `FotosDeIncidentes`. Las fotos de ejecuciones de
+cuadrilla se agregan con su propia fuente cuando la Etapa 7 cree la tabla.
+
+## Eliminación de cuenta (D19, V21)
+
+`SqlDatosDeCuenta` (registrado por `AddAlertaCuentas`, T10) borra, en una sola
+transacción, las filas de la cuenta en `SuscripcionesZona`, `LugaresGuardados`,
+`DispositivosPush` (con o sin `AvisosPendientes`) y `NotificacionesEnviadas`. Esta etapa
+no agrega otro paso: las tablas son las mismas. Los incidentes quedan anónimos por el
+paso `IncidentesDeCuenta` (ver `incidentes.md`). Hay una prueba de SQL en CI.
+
+## Endpoints
+
+| Método y ruta | Acceso | Respuestas |
+|---|---|---|
+| `GET /api/lugares` | Cuenta (`AlertaCuenta`) | `{ items: [{ id, nombre, lat, lon, recibirAvisos, fechaAlta }], maximo }`, del más antiguo al más nuevo. |
+| `POST /api/lugares` | Cuenta; límite `por-cuenta` | `{ nombre, lat, lon, recibirAvisos? }` → 201 `{ id, nombre, lat, lon, recibirAvisos, fechaAlta }`; 400 «Poné un nombre para el lugar (hasta 100 caracteres).», «Indicá la ubicación del lugar con lat y lon.»; 409 «Ya guardaste N lugares, el máximo. Borrá uno para guardar otro.» |
+| `DELETE /api/lugares/{id}` | Cuenta | 204; 404 «El lugar no existe.» (también si es de otra cuenta). |
+| `POST /api/push/dispositivos` | Cuenta; límite `por-cuenta` | `{ token, plataforma? (Android \| Web; Android por defecto), avisosPendientes? }` → 201 alta o 200 token ya conocido: `{ id, plataforma, activo, avisosPendientes, fechaRegistro }`; 400 «Falta el token de notificaciones del dispositivo.», «El token de notificaciones no es válido.» (más de 512 caracteres), «Plataforma no válida. Usá Android o Web.» |
+| `DELETE /api/push/dispositivos/{id}` | Cuenta | 204; 404 «El dispositivo no existe.» (también si es de otra cuenta). |
+
+Sin sesión de Alerta: 401. Si falla el almacenamiento: 503 «Las notificaciones no están
+disponibles. Volvé a intentar en unos minutos.»
+
+## Configuración en producción (solo nombres)
+
+- FCM (sin ellas, avisos en no-op con log):
+  - `Fcm__CredentialsFile`: ruta del archivo JSON de la cuenta de servicio, montado como
+    secreto;
+  - `Fcm__ProjectId`.
+- FCM, opcionales: `Fcm__TimeoutSegundos` (10), `Fcm__Reintentos` (2),
+  `Fcm__MaxParalelo` (10), `Fcm__TamanoLote` (500), `Fcm__RetrasoBaseMilisegundos` (1000).
+- Lugares y avisos, opcionales: `Lugares__MaxPorCuenta` (10), `Notificaciones__AnillosH3`
+  (1), `Notificaciones__LoteCuentas` (500).
+- Retención, opcionales: `Retencion__IntervaloSegundos` (3600), `Retencion__LoteMaximo`
+  (200).
+- Son valores de partida configurables, no cifras medidas.
+
+## Pruebas
+
+- **Sin SQL Server:**
+  - `LugarDispositivoEndpointTests`;
+  - `NotificacionZonaTests` (V17, V27, deduplicación, tokens dados de baja, aislamiento
+    de fallas, no-op sin configuración);
+  - `FcmSenderTests` (OAuth con una clave generada en la prueba, lotes, tiempo agotado,
+    reintentos, `UNREGISTERED`, con un `HttpMessageHandler` falso);
+  - `RetencionFotosTests` (V16);
+  - `VecindadH3Tests` (aproximación temporal con h3o real);
+  - `NotificacionesScriptTests`.
+- **Con SQL Server en contenedor (solo CI):** `SqlNotificacionRepositoryTests`
+  (repositorios, deduplicación, fotos vencidas y `SqlDatosDeCuenta`, V21).
