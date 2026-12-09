@@ -28,12 +28,22 @@ export interface IncidenteEquipo {
 }
 export interface SugerenciaFusion { id: string; codigoSeguimiento: string; distanciaM: number; fechaReporte: string }
 export interface RestriccionIncidente { idRestriccion: number; idTramo: number; idInstantanea: number; tipo: string; factor: number | null; desde: string; hasta: string | null; activa: boolean }
-export interface DetalleIncidente { incidente: IncidenteEquipo; tramosSugeridos: number[]; sugerenciaFusion: SugerenciaFusion | null; restricciones: RestriccionIncidente[] }
+/** GeoJSON of segments of the loaded graph (`GET /api/tramos`, `tramosSugeridosGeometria`): one LineString per IdTramo. */
+export type TramosGeoJson = GeoJSON.FeatureCollection<GeoJSON.LineString, { idTramo: number }>;
+/** `GET /api/tramos?ids=`: the requested segments that exist, in order, plus the ids the loaded snapshot does not have. */
+export type TramosConsulta = TramosGeoJson & { desconocidos: number[] };
+export interface DetalleIncidente { incidente: IncidenteEquipo; tramosSugeridos: number[]; tramosSugeridosGeometria: TramosGeoJson; sugerenciaFusion: SugerenciaFusion | null; restricciones: RestriccionIncidente[] }
 export interface Bandeja { items: IncidenteEquipo[]; total: number; page: number; pageSize: number; restriccionesSinRemapear: number | null }
 export interface FiltroBandeja { estados: string[]; categoria?: string | null; idTipo?: number | null; page?: number; pageSize?: number }
-export interface Entidad { idEntidad: number; nombre: string; canalOficialUrl: string | null; canalOficialTexto: string | null; verificado: boolean; activa: boolean }
-export interface RestriccionSinRemapear { idRestriccion: number; idTramo: number; idInstantanea: number; tipo: string; factor: number | null; desde: string; hasta: string | null; incidente: IncidenteEquipo | null }
-export interface RestriccionVigente { idTramo: number; tipo: string; factor: number | null; desde: string; hasta: string | null }
+/** `GET /api/entidades/activas`: only active entities and what the public label shows. */
+export interface EntidadActiva { idEntidad: number; nombre: string; canalOficialUrl: string | null; canalOficialTexto: string | null; verificado: boolean }
+/** Incident summary of `GET /api/restricciones/sin-remapear`. */
+export interface IncidenteDeRestriccion { id: string; codigoSeguimiento: string; estado: string; tipo: string | null; lat: number; lon: number }
+export interface RestriccionSinRemapear { idRestriccion: number; idTramo: number; idInstantanea: number; tipo: string; factor: number | null; desde: string; hasta: string | null; incidente: IncidenteDeRestriccion | null }
+/** `geometria` comes only with `?geometria=1`; null when the loaded graph has no such segment. */
+export interface RestriccionVigente { idTramo: number; tipo: string; factor: number | null; desde: string; hasta: string | null; geometria?: GeoJSON.LineString | null }
+export type SolicitudRevalidacion = { accion: "remapear"; tramos: number[] } | { accion: "expirar" };
+export interface ResultadoRevalidacion { restriccion: RestriccionIncidente; nuevas: RestriccionIncidente[] }
 export interface SolicitudValidacion { idTipo?: number; vigenciaHoras?: number; hastaResolver?: boolean; tramos?: number[] }
 
 /** Error with the HTTP status, so the panel can tell a refusal (403) from other failures. */
@@ -58,7 +68,12 @@ export function listarBandeja(filtro: FiltroBandeja): Promise<Bandeja> {
   return leer<Bandeja>(`/api/incidentes?${params}`);
 }
 
-export const obtenerDetalle = (id: string) => leer<DetalleIncidente>(`/api/incidentes/${encodeURIComponent(id)}`);
+const sinTramos = (): TramosGeoJson => ({ type: "FeatureCollection", features: [] });
+
+export async function obtenerDetalle(id: string): Promise<DetalleIncidente> {
+  const detalle = await leer<DetalleIncidente>(`/api/incidentes/${encodeURIComponent(id)}`);
+  return { ...detalle, tramosSugeridosGeometria: detalle.tramosSugeridosGeometria ?? sinTramos() };
+}
 
 /** The private photo (team only); it is never a public URL. */
 export async function obtenerFoto(fotoUrl: string): Promise<Blob> {
@@ -75,17 +90,39 @@ export const rechazar = (id: string, motivo?: string) => post<Resultado>(accion(
 export const fusionar = (id: string, idIncidenteDestino: string) => post<Resultado>(accion(id, "fusionar"), { idIncidenteDestino });
 export const resolver = (id: string) => post<Resultado>(accion(id, "resolver"), {});
 
-export async function listarEntidades(): Promise<Entidad[]> {
-  return (await leer<{ items: Entidad[] }>("/api/admin/entidades")).items;
+/** Active entities to derive to (Validador or Administrador; 403 for anyone else). */
+export async function listarEntidadesActivas(): Promise<EntidadActiva[]> {
+  return (await leer<{ items: EntidadActiva[] }>("/api/entidades/activas")).items ?? [];
 }
 
 export async function restriccionesSinRemapear(): Promise<RestriccionSinRemapear[]> {
   return (await leer<{ restricciones: RestriccionSinRemapear[] }>("/api/restricciones/sin-remapear")).restricciones;
 }
 
+/** Active restrictions of the loaded snapshot, each with the LineString of its segment. */
 export async function restriccionesVigentes(): Promise<RestriccionVigente[]> {
-  return (await leer<{ restricciones: RestriccionVigente[] }>("/api/restricciones/vigentes")).restricciones;
+  return (await leer<{ restricciones: RestriccionVigente[] }>("/api/restricciones/vigentes?geometria=1")).restricciones;
 }
+
+/** Default of `Ruteo__MaxTramosPorConsulta`: ids per `GET /api/tramos` call. */
+export const TRAMOS_MAX_POR_CONSULTA = 200;
+
+/** Geometry of segments of the loaded graph by id, in batches of the API maximum; `desconocidos` = ids it does not have. */
+export async function obtenerTramos(ids: number[]): Promise<TramosConsulta> {
+  const unicos = [...new Set(ids)];
+  const resultado: TramosConsulta = { type: "FeatureCollection", features: [], desconocidos: [] };
+  for (let i = 0; i < unicos.length; i += TRAMOS_MAX_POR_CONSULTA) {
+    const lote = unicos.slice(i, i + TRAMOS_MAX_POR_CONSULTA);
+    const parte = await leer<TramosConsulta>(`/api/tramos?${new URLSearchParams({ ids: lote.join(",") })}`);
+    resultado.features.push(...(parte.features ?? []));
+    resultado.desconocidos.push(...(parte.desconocidos ?? []));
+  }
+  return resultado;
+}
+
+/** Re-validate a restriction the reload could not re-map: move it to segments of the loaded graph or expire it. */
+export const revalidarRestriccion = (idRestriccion: number, solicitud: SolicitudRevalidacion) =>
+  post<ResultadoRevalidacion>(`/api/restricciones/${encodeURIComponent(String(idRestriccion))}/revalidar`, solicitud);
 
 /** States the Sala de situación offers as filters, in the order of the state machine. */
 export const ESTADOS_INCIDENTE = ["Pendiente", "Validado", "Derivado", "Resuelto", "Expirado", "Rechazado", "Fusionado"] as const;

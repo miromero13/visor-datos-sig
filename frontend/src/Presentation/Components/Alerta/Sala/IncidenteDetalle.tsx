@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
-import { ROLES_REVISORES, obtenerDetalle, obtenerFoto, rechazar, resolver, type DetalleIncidente, type IncidenteEquipo } from "@/Application/Services/alertaEquipo";
+import { ROLES_REVISORES, obtenerDetalle, obtenerFoto, rechazar, resolver, type DetalleIncidente, type IncidenteEquipo, type TramosGeoJson } from "@/Application/Services/alertaEquipo";
 import { enlaceOficial, type CatalogoIncidentes } from "@/Application/Services/alertaPublic";
 import { fechaHora } from "@/Application/Services/alertaRutas";
 import { DerivarForm } from "./DerivarForm";
@@ -16,10 +16,12 @@ interface IncidenteDetalleProps {
   /** Bumps when the hub says this incident changed. */
   cambio: number;
   onHecho: (mensaje: string) => void;
+  /** Geometry of the suggested segments (`tramosSugeridosGeometria`) to draw on the map; null while loading or closed. */
+  onTramosSugeridos?: (tramos: TramosGeoJson | null) => void;
 }
 
 /** Detail of one incident for the team: photo (team only), suggested segments, merge suggestion, restrictions and the actions its state allows. */
-export function IncidenteDetalle({ id, roles, catalogo, candidatos, cambio, onHecho }: IncidenteDetalleProps) {
+export function IncidenteDetalle({ id, roles, catalogo, candidatos, cambio, onHecho, onTramosSugeridos }: IncidenteDetalleProps) {
   const [detalle, setDetalle] = useState<DetalleIncidente | null>(null);
   const [error, setError] = useState("");
   const [foto, setFoto] = useState<{ url: string } | { error: string } | null>(null);
@@ -36,6 +38,12 @@ export function IncidenteDetalle({ id, roles, catalogo, candidatos, cambio, onHe
       .catch((cause) => { if (activo) setError(cause instanceof Error ? cause.message : "No pudimos cargar el incidente."); });
     return () => { activo = false; };
   }, [id, cambio, recarga]);
+
+  const sugeridosRef = useRef(onTramosSugeridos);
+  sugeridosRef.current = onTramosSugeridos;
+  const sugeridos = detalle?.incidente.id === id ? detalle.tramosSugeridosGeometria : null;
+  useEffect(() => { sugeridosRef.current?.(sugeridos); }, [sugeridos]);
+  useEffect(() => () => sugeridosRef.current?.(null), []);
 
   const fotoUrl = detalle?.incidente.id === id ? detalle.incidente.fotoUrl : null;
   useEffect(() => {

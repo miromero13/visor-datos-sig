@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SalaDeSituacion } from "./SalaDeSituacion";
 import { engine, resetEngine } from "@/test/maplibreMock";
 import { resetSignalr, signalr } from "@/test/signalrMock";
+import { alertaCoreMock, resetCore } from "@/test/alertaCoreMock";
+import { cacheEnMemoria } from "@/Infrastructure/Storage/grafoCache";
+import type { AlertaCoreModule } from "@/Infrastructure/Engine/motorEscenarios";
 
 vi.mock("maplibre-gl", async () => (await import("@/test/maplibreMock")).maplibreMock);
 vi.mock("@microsoft/signalr", async () => (await import("@/test/signalrMock")).signalrMock);
@@ -28,22 +31,47 @@ const p1 = incidente("p1", "AC-PEND1-00001", "Pendiente", { tieneFoto: true, fot
 const v1 = incidente("v1", "AC-VALI1-00001", "Validado", { vigenteHasta: "2026-12-10T02:00:00Z" });
 const sugerencia = { id: "p0", codigoSeguimiento: "AC-PREV0-00001", distanciaM: 35.2, fechaReporte: "2026-12-09T13:50:00Z" };
 
+const linea = (id: number, lon = -63.18): GeoJSON.Feature => ({ type: "Feature", id, geometry: { type: "LineString", coordinates: [[lon, -17.78], [lon + 0.01, -17.79]] }, properties: { idTramo: id } });
+const TRAMOS_GRAFO = new Set([1, 2, 11, 12, 13, 120001]);
+const grafoBytes = new TextEncoder().encode("grafo vigente");
+let grafoSha = "";
+
 let bandeja: unknown[] = [];
 let restriccionesStatus = 200;
 let entidades: { status: number; items: unknown[] } = { status: 200, items: [] };
 let accionStatus = 200;
+let sinRemapear: unknown[] = [];
+let revalidarStatus = 200;
 const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
   const url = String(input);
   const method = init?.method ?? "GET";
   if (url === "/api/public/tipos-incidente") return json(200, { data: catalogo });
   if (url.startsWith("/api/incidentes?") && url.includes("pageSize=200")) return json(200, { data: { items: [p1, v1], total: 2, page: 1, pageSize: 200, restriccionesSinRemapear: 1 } });
   if (url.startsWith("/api/incidentes?")) return json(200, { data: { items: bandeja, total: bandeja.length, page: 1, pageSize: 50, restriccionesSinRemapear: 1 } });
-  if (url === "/api/restricciones/vigentes") return restriccionesStatus === 200 ? json(200, { data: { restricciones: [{ idTramo: 1, tipo: "Bloqueo", factor: null }, { idTramo: 2, tipo: "Penalizacion", factor: 1500 }] } }) : json(restriccionesStatus, { detail: "sin grafo" });
-  if (url === "/api/restricciones/sin-remapear") return restriccionesStatus === 200 ? json(200, { data: { idInstantanea: 2, restricciones: [{ idRestriccion: 9, idTramo: 550001, idInstantanea: 1, tipo: "Bloqueo", factor: null, desde: "", hasta: null, incidente: v1 }] } }) : json(restriccionesStatus, {});
-  if (url === "/api/incidentes/p1") return json(200, { data: { incidente: p1, tramosSugeridos: [120001], sugerenciaFusion: sugerencia, restricciones: [] } });
-  if (url === "/api/incidentes/v1") return json(200, { data: { incidente: v1, tramosSugeridos: [], sugerenciaFusion: null, restricciones: [{ idRestriccion: 4, idTramo: 1, idInstantanea: 2, tipo: "Bloqueo", factor: null, desde: "", hasta: "2026-12-10T02:00:00Z", activa: true }] } });
+  if (url.startsWith("/api/restricciones/vigentes"))
+    return restriccionesStatus === 200
+      ? json(200, { data: { restricciones: [
+        { idTramo: 1, tipo: "Bloqueo", factor: null, desde: "", hasta: null, geometria: linea(1).geometry },
+        { idTramo: 2, tipo: "Penalizacion", factor: 1500, desde: "", hasta: null, geometria: linea(2, -63.17).geometry },
+        { idTramo: 3, tipo: "Bloqueo", factor: null, desde: "", hasta: null, geometria: null },
+      ] } })
+      : json(restriccionesStatus, { detail: "sin grafo" });
+  if (url === "/api/restricciones/sin-remapear") return restriccionesStatus === 200 ? json(200, { data: { idInstantanea: 2, restricciones: sinRemapear } }) : json(restriccionesStatus, {});
+  if (url.startsWith("/api/tramos?ids=")) {
+    const ids = new URL(url, "http://x").searchParams.get("ids")!.split(",").map(Number);
+    return json(200, { data: { type: "FeatureCollection", idInstantanea: 2, features: ids.filter((id) => TRAMOS_GRAFO.has(id)).map((id) => linea(id)), desconocidos: ids.filter((id) => !TRAMOS_GRAFO.has(id)) } });
+  }
+  if (method === "POST" && url === "/api/restricciones/9/revalidar") {
+    if (revalidarStatus !== 200) return json(revalidarStatus, { detail: "La restricción no existe o ya no está pendiente de re-validar." });
+    sinRemapear = [];
+    return json(200, { data: { restriccion: { idRestriccion: 9, activa: false }, nuevas: [] } });
+  }
+  if (url === "/api/grafo/vigente") return json(200, { data: { idArchivoGrafo: 7, idInstantanea: 2, versionFormato: 1, versionMotor: "0.1.0", sha256: grafoSha, tamanoBytes: grafoBytes.length, fechaInstantaneaOsm: null, fechaGeneracion: "2026-12-08T10:00:00Z" } });
+  if (url === "/api/grafo/vigente/archivo") return new Response(grafoBytes.slice(), { status: 200 });
+  if (url === "/api/incidentes/p1") return json(200, { data: { incidente: p1, tramosSugeridos: [120001], tramosSugeridosGeometria: { type: "FeatureCollection", features: [linea(120001)] }, sugerenciaFusion: sugerencia, restricciones: [] } });
+  if (url === "/api/incidentes/v1") return json(200, { data: { incidente: v1, tramosSugeridos: [], tramosSugeridosGeometria: { type: "FeatureCollection", features: [] }, sugerenciaFusion: null, restricciones: [{ idRestriccion: 4, idTramo: 1, idInstantanea: 2, tipo: "Bloqueo", factor: null, desde: "", hasta: "2026-12-10T02:00:00Z", activa: true }] } });
   if (url === "/api/incidentes/p1/foto") return new Response(new Blob(["jpeg"], { type: "image/jpeg" }), { status: 200 });
-  if (url === "/api/admin/entidades") return entidades.status === 200 ? json(200, { data: { items: entidades.items } }) : json(entidades.status, {});
+  if (url === "/api/entidades/activas") return entidades.status === 200 ? json(200, { data: { items: entidades.items } }) : json(entidades.status, {});
   if (method === "POST" && url.startsWith("/api/incidentes/")) {
     return accionStatus === 200 ? json(200, { data: { incidente: p1, restricciones: [] } }) : json(accionStatus, { detail: "El incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intentar." });
   }
@@ -54,8 +82,10 @@ const bandejaCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).st
 
 const cuenta = (roles: string[]) => ({ id: "c1", email: "luis@example.com", nombre: "Luis", roles, estado: "Activa", vinculadaLocal: true });
 
+const dependenciasMotor = () => ({ cargarMotor: async () => alertaCoreMock as unknown as AlertaCoreModule, cache: cacheEnMemoria() });
+
 async function abrirSala(roles = ["Ciudadano", "Validador"]) {
-  render(<MemoryRouter><SalaDeSituacion cuenta={cuenta(roles)}><p>Caja de la cuenta</p></SalaDeSituacion></MemoryRouter>);
+  render(<MemoryRouter><SalaDeSituacion cuenta={cuenta(roles)} dependenciasMotor={dependenciasMotor()}><p>Caja de la cuenta</p></SalaDeSituacion></MemoryRouter>);
   await waitFor(() => expect(engine.maps).toHaveLength(1));
   const map = engine.maps[0];
   await act(async () => { map.emit("style.load"); map.emit("load"); });
@@ -69,10 +99,16 @@ async function abrirIncidente(codigo: string) {
   return screen.findByRole("article", { name: `Incidente ${codigo}` });
 }
 
-beforeEach(() => {
+const restriccion9 = { idRestriccion: 9, idTramo: 550001, idInstantanea: 1, tipo: "Bloqueo", factor: null, desde: "", hasta: null, incidente: { id: "v1", codigoSeguimiento: "AC-VALI1-00001", estado: "Validado", tipo: "Calle anegada", lat: -17.78, lon: -63.18 } };
+
+beforeEach(async () => {
   resetEngine();
   resetSignalr();
+  resetCore();
   fetchMock.mockClear();
+  grafoSha ||= Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", grafoBytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+  sinRemapear = [restriccion9];
+  revalidarStatus = 200;
   bandeja = [p1];
   restriccionesStatus = 200;
   entidades = { status: 200, items: [] };
@@ -93,8 +129,7 @@ describe("Sala de situación (PT-21)", () => {
     expect(signalr.urls[0]).toEqual({ url: "/hubs/operacion", options: { withCredentials: true } });
     expect(await screen.findByText("En vivo")).toBeInTheDocument();
     await waitFor(() => expect(map.getSource("sala-incidentes")?.data.features).toHaveLength(2));
-    expect(map.getSource("sala-incidentes").data.features.map((f: { properties: { id: string; restringe: boolean } }) => [f.properties.id, f.properties.restringe])).toEqual([["p1", false], ["v1", true]]);
-    expect(await screen.findByText(/Tramos con restricción vigente: 2 \(Bloqueo 1 · Penalización 1\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/Tramos con restricción vigente: 3 \(Bloqueo 2 · Penalización 1\)/)).toBeInTheDocument();
     const alerta = screen.getByRole("alert");
     expect(alerta).toHaveTextContent("1 restricción no se pudo re-mapear a la red vial nueva. El ruteo no las aplica.");
     expect(within(alerta).getByText("550001")).toBeInTheDocument();
@@ -176,26 +211,43 @@ describe("Sala de situación (PT-21)", () => {
     expect(posts()).toEqual([["/api/incidentes/p1/fusionar", { idIncidenteDestino: "p0" }], ["/api/incidentes/p1/rechazar", { motivo: "Fuera del área" }]]);
   });
 
-  it("tells a validator that only an administrator can list the entities to derive", async () => {
+  const entidadesDePrueba = [
+    { idEntidad: 2, nombre: "Entidad de prueba", canalOficialUrl: null, canalOficialTexto: null, verificado: false },
+    { idEntidad: 5, nombre: "Otra entidad", canalOficialUrl: "https://example.org", canalOficialTexto: "Web", verificado: true },
+  ];
+
+  it.each([["Validador"], ["Administrador"]])("lets a %s derive to an active entity from /api/entidades/activas", async (rol) => {
+    entidades = { status: 200, items: entidadesDePrueba };
+    bandeja = [v1];
+    await abrirSala([rol]);
+    const detalle = await abrirIncidente("AC-VALI1-00001");
+    const form = await within(detalle).findByRole("form", { name: "Derivar" });
+    const select = within(form).getByRole("combobox", { name: "Entidad responsable" });
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Elegí una entidad", "Entidad de prueba (sin verificar)", "Otra entidad"]);
+    expect(within(detalle).queryByText(/Solo una persona administradora/)).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContain("/api/admin/entidades");
+    fireEvent.change(select, { target: { value: "2" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Derivar" }));
+    await waitFor(() => expect(posts()).toEqual([["/api/incidentes/v1/derivar", { idEntidad: 2 }]]));
+  });
+
+  it("says an administrator must load the entities when there is none active", async () => {
+    entidades = { status: 200, items: [] };
+    bandeja = [v1];
+    await abrirSala();
+    const detalle = await abrirIncidente("AC-VALI1-00001");
+    expect(await within(detalle).findByText("Todavía no hay entidades responsables cargadas. Una persona administradora tiene que cargarlas con su canal oficial.")).toBeInTheDocument();
+    expect(within(detalle).queryByRole("form", { name: "Derivar" })).not.toBeInTheDocument();
+    expect(within(detalle).getByText(/Bloqueo · tramo/)).toHaveTextContent("Bloqueo · tramo 1 · hasta 09/12/2026 22:00");
+  });
+
+  it("tells the person when their role cannot list the entities (403)", async () => {
     entidades = { status: 403, items: [] };
     bandeja = [v1];
     await abrirSala();
     const detalle = await abrirIncidente("AC-VALI1-00001");
-    expect(await within(detalle).findByText("Solo una persona administradora puede ver el catálogo de entidades por ahora. Pedile que derive este incidente.")).toBeInTheDocument();
-    expect(within(detalle).getByText(/Bloqueo · tramo/)).toHaveTextContent("Bloqueo · tramo 1 · hasta 09/12/2026 22:00");
-  });
-
-  it("lets an administrator derive to an active entity", async () => {
-    entidades = { status: 200, items: [{ idEntidad: 2, nombre: "Entidad de prueba", canalOficialUrl: null, canalOficialTexto: null, verificado: false, activa: true }, { idEntidad: 3, nombre: "Inactiva", verificado: true, activa: false }] };
-    bandeja = [v1];
-    await abrirSala(["Administrador"]);
-    const detalle = await abrirIncidente("AC-VALI1-00001");
-    const form = await within(detalle).findByRole("form", { name: "Derivar" });
-    const select = within(form).getByRole("combobox", { name: "Entidad responsable" });
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Elegí una entidad", "Entidad de prueba (sin verificar)"]);
-    fireEvent.change(select, { target: { value: "2" } });
-    fireEvent.click(within(form).getByRole("button", { name: "Derivar" }));
-    await waitFor(() => expect(posts()).toEqual([["/api/incidentes/v1/derivar", { idEntidad: 2 }]]));
+    expect(await within(detalle).findByText("Tu rol no tiene permiso para ver las entidades responsables. Pedile a una persona administradora que revise tus roles.")).toBeInTheDocument();
+    expect(within(detalle).queryByRole("form", { name: "Derivar" })).not.toBeInTheDocument();
   });
 
   it("lets a crew member resolve but not review", async () => {
@@ -224,5 +276,115 @@ describe("Sala de situación (PT-21)", () => {
     await abrirSala();
     expect(await screen.findByText("No hay reportes pendientes. Cuando llegue uno aparece acá en el momento.")).toBeInTheDocument();
     expect(await screen.findByText("El ruteo todavía no tiene un grafo vial cargado: no hay restricciones que revisar.")).toBeInTheDocument();
+  });
+
+  it("draws active restrictions as lines, blocked and penalized apart, instead of marking the incident point", async () => {
+    const { map } = await abrirSala();
+    await waitFor(() => expect(map.getSource("sala-restricciones")?.data.features).toHaveLength(2));
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain("/api/restricciones/vigentes?geometria=1");
+    const fuente = map.getSource("sala-restricciones").data;
+    expect(fuente.features.map((f: GeoJSON.Feature) => [f.geometry.type, f.properties!.idTramo, f.properties!.tipo])).toEqual([["LineString", 1, "Bloqueo"], ["LineString", 2, "Penalizacion"]]);
+    const capa = map.getLayer("sala-restricciones-line");
+    expect(capa.type).toBe("line");
+    expect(JSON.stringify(capa.paint["line-color"])).toContain("#ff6b6b");
+    expect(JSON.stringify(capa.paint["line-color"])).toContain("#f59e0b");
+    expect(map.getLayer("sala-restricciones-penalizadas-line").paint["line-dasharray"]).toBeDefined();
+    expect(map.getLayer("sala-restricciones-penalizadas-line").filter).toEqual(["==", ["get", "tipo"], "Penalizacion"]);
+    expect(map.getLayer("sala-restricciones-line").filter).toEqual(["==", ["get", "tipo"], "Bloqueo"]);
+    await waitFor(() => expect(map.getSource("sala-incidentes")?.data.features).toHaveLength(2));
+    for (const f of map.getSource("sala-incidentes").data.features) expect(f.properties).not.toHaveProperty("restringe");
+    expect(JSON.stringify(map.getLayer("sala-incidentes-circle").paint["circle-stroke-color"])).not.toContain("#ff6b6b");
+    const leyenda = screen.getByRole("list", { name: "Leyenda del mapa" });
+    expect(within(leyenda).getByText("Tramo bloqueado")).toBeInTheDocument();
+    expect(within(leyenda).getByText("Tramo penalizado")).toBeInTheDocument();
+    expect(within(leyenda).queryByText("Con restricción de ruteo")).not.toBeInTheDocument();
+    expect(screen.getByText(/1 tramo sin geometría en la red vial vigente/)).toBeInTheDocument();
+  });
+
+  it("draws the suggested segments of the open incident and clears them for another one", async () => {
+    bandeja = [p1, v1];
+    const { map } = await abrirSala();
+    await abrirIncidente("AC-PEND1-00001");
+    await waitFor(() => expect(map.getSource("sala-sugeridos")?.data.features.map((f: GeoJSON.Feature) => f.id)).toEqual([120001]));
+    expect(map.getLayer("sala-sugeridos-line").type).toBe("line");
+    await abrirIncidente("AC-VALI1-00001");
+    await waitFor(() => expect(map.getSource("sala-sugeridos").data.features).toEqual([]));
+  });
+
+  it("lets a validator give an un-remapped restriction up as expired", async () => {
+    await abrirSala();
+    const lista = await screen.findByRole("list", { name: "Restricciones sin re-mapear" });
+    fireEvent.click(within(lista).getByRole("button", { name: "Dar por vencida la restricción del tramo 550001" }));
+    expect(posts()).toEqual([]);
+    fireEvent.click(within(lista).getByRole("button", { name: "Sí, dar por vencida" }));
+    expect(await screen.findByText("La restricción del tramo 550001 quedó dada de baja.")).toBeInTheDocument();
+    expect(posts()).toEqual([["/api/restricciones/9/revalidar", { accion: "expirar" }]]);
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Restricciones sin re-mapear" })).not.toBeInTheDocument());
+  });
+
+  it("shows the API message when the restriction was already re-validated", async () => {
+    revalidarStatus = 404;
+    await abrirSala();
+    const lista = await screen.findByRole("list", { name: "Restricciones sin re-mapear" });
+    fireEvent.click(within(lista).getByRole("button", { name: "Dar por vencida la restricción del tramo 550001" }));
+    fireEvent.click(within(lista).getByRole("button", { name: "Sí, dar por vencida" }));
+    expect(await within(lista).findByRole("alert")).toHaveTextContent("La restricción no existe o ya no está pendiente de re-validar.");
+  });
+
+  it("re-maps a restriction to segments typed by id, telling which ones the current network does not have", async () => {
+    const { map } = await abrirSala();
+    const lista = await screen.findByRole("list", { name: "Restricciones sin re-mapear" });
+    fireEvent.click(within(lista).getByRole("button", { name: "Re-mapear la restricción del tramo 550001" }));
+    const form = await screen.findByRole("form", { name: "Re-mapear la restricción del tramo 550001" });
+    expect(await within(form).findByText("El tramo 550001 ya no está en la red vial vigente.")).toBeInTheDocument();
+    expect(within(form).getByRole("button", { name: "Re-mapear" })).toBeDisabled();
+    fireEvent.change(within(form).getByLabelText("ID de tramo"), { target: { value: "999, 120001" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Agregar" }));
+    expect(await within(form).findByText("Estos tramos no están en la red vial vigente: 999.")).toBeInTheDocument();
+    expect(await within(form).findByRole("checkbox", { name: "Tramo 120001" })).toBeChecked();
+    expect(within(form).queryByRole("checkbox", { name: "Tramo 999" })).not.toBeInTheDocument();
+    await waitFor(() => expect(map.getSource("sala-remapeo")?.data.features.map((f: GeoJSON.Feature) => f.id)).toEqual([120001]));
+    fireEvent.click(within(form).getByRole("button", { name: "Re-mapear" }));
+    expect(await screen.findByText("La restricción pasó a 1 tramo de la red vial vigente.")).toBeInTheDocument();
+    expect(posts()).toEqual([["/api/restricciones/9/revalidar", { accion: "remapear", tramos: [120001] }]]);
+    await waitFor(() => expect(screen.queryByRole("form", { name: /Re-mapear la restricción/ })).not.toBeInTheDocument());
+    expect(map.getSource("sala-remapeo").data.features).toEqual([]);
+  });
+
+  it("re-maps by accepting the segment nearest to the incident and picking another one on the map", async () => {
+    const { map } = await abrirSala();
+    const lista = await screen.findByRole("list", { name: "Restricciones sin re-mapear" });
+    fireEvent.click(within(lista).getByRole("button", { name: "Re-mapear la restricción del tramo 550001" }));
+    const form = await screen.findByRole("form", { name: "Re-mapear la restricción del tramo 550001" });
+    fireEvent.click(within(form).getByRole("button", { name: "Elegir en el mapa" }));
+    expect(await within(form).findByText("Sugerido: tramo 11, a 12 m del incidente.")).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole("button", { name: "Aceptar sugerencia" }));
+    expect(await within(form).findByRole("checkbox", { name: "Tramo 11" })).toBeChecked();
+    expect(screen.getByText("Tocá el mapa para marcar o desmarcar tramos.")).toBeInTheDocument();
+    act(() => map.emit("click", { lngLat: { lat: -17.77, lng: -63.16 }, point: { x: 5, y: 5 } }));
+    expect(await within(form).findByRole("checkbox", { name: "Tramo 13" })).toBeChecked();
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+    fireEvent.click(within(form).getByRole("button", { name: "Re-mapear" }));
+    await screen.findByText("La restricción pasó a 2 tramos de la red vial vigente.");
+    expect(posts()).toEqual([["/api/restricciones/9/revalidar", { accion: "remapear", tramos: [11, 13] }]]);
+  });
+
+  it("closes the re-mapping when someone else re-validates the restriction (hub)", async () => {
+    const { hub } = await abrirSala();
+    const lista = await screen.findByRole("list", { name: "Restricciones sin re-mapear" });
+    fireEvent.click(within(lista).getByRole("button", { name: "Re-mapear la restricción del tramo 550001" }));
+    await screen.findByRole("form", { name: "Re-mapear la restricción del tramo 550001" });
+    sinRemapear = [];
+    act(() => hub.emit("RestriccionLevantada", { idIncidente: "v1", idsRestriccion: [9] }));
+    expect(await screen.findByText("Otra persona ya re-validó la restricción del tramo 550001.")).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: /Re-mapear la restricción/ })).not.toBeInTheDocument();
+  });
+
+  it("does not offer re-validation to a crew member", async () => {
+    await abrirSala(["Cuadrilla"]);
+    const lista = await screen.findByRole("list", { name: "Restricciones sin re-mapear" });
+    expect(within(lista).queryByRole("button", { name: /Re-mapear/ })).not.toBeInTheDocument();
+    expect(within(lista).queryByRole("button", { name: /Dar por vencida/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Re-mapearlas o darlas por vencidas es tarea de las personas validadoras.")).toBeInTheDocument();
   });
 });

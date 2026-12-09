@@ -97,8 +97,15 @@ un subconjunto de Markdown propio (`markdown.ts`), sin HTML.
 - Bandeja: `GET /api/incidentes?estado=&categoria=&idTipo=&page=&pageSize=50`, filtros por
   estados (varios), categoría y tipo; «Cargar más» pide la página siguiente.
 - Mapa: `GET /api/incidentes?estado=Pendiente,Validado,Derivado&pageSize=200`; color por
-  estado y anillo rojo (bloqueo) o ámbar (penalización) cuando el tipo restringe el ruteo.
-  Tocar un punto abre el incidente.
+  estado. Tocar un punto abre el incidente.
+- Restricciones en el mapa: `GET /api/restricciones/vigentes?geometria=1` dibuja cada
+  restricción sobre su tramo (debajo de los puntos): **bloqueo** en línea continua roja
+  (`#ff6b6b`) y **penalización** en línea punteada ámbar (`#f59e0b`), los mismos colores de la
+  Sala. Una restricción sin geometría en el grafo cargado (`geometria: null`) no se dibuja y el
+  resumen lo cuenta («N tramos sin geometría en la red vial vigente»). El punto del incidente
+  ya no lleva anillo.
+- Tramos sugeridos: al abrir un incidente Pendiente se dibujan sus `tramosSugeridosGeometria`
+  (línea punteada cian); al abrir otro incidente o cerrar el detalle se borran.
 - Tiempo real: `@microsoft/signalr` contra `/hubs/operacion` con `withCredentials`. La web
   usa la cookie `alerta-crucena.access`, que el hub acepta en el negotiate y en el WebSocket;
   el token nunca queda en JavaScript. Si el primer intento falla se renueva la sesión una vez
@@ -113,11 +120,35 @@ un subconjunto de Markdown propio (`markdown.ts`), sin HTML.
     «otra duración» en horas o «hasta que se resuelva» solo en los tipos que lo permiten;
     tramos sugeridos para confirmar), **fusionar** (sugerencia de la API u otro incidente
     de la bandeja o del mapa) y **rechazar** (motivo opcional).
-  - Validado (Validador o Administrador): **derivar** a una entidad activa.
+  - Validado (Validador o Administrador): **derivar** a una entidad activa de
+    `GET /api/entidades/activas` (validadores y administradores por igual). Sin entidades:
+    «Todavía no hay entidades responsables cargadas. Una persona administradora tiene que
+    cargarlas con su canal oficial.»; con 403: «Tu rol no tiene permiso para ver las entidades
+    responsables. Pedile a una persona administradora que revise tus roles.» Nunca se inventan
+    entidades.
   - Validado o Derivado (todo el equipo, también Cuadrilla): **resolver**.
-- Restricciones: total vigente (`GET /api/restricciones/vigentes`) y las que no se pudieron
-  re-mapear (`GET /api/restricciones/sin-remapear`, L22), con acceso a su incidente. Sin
-  grafo cargado (503) se dice así.
+- Restricciones: total vigente (`GET /api/restricciones/vigentes?geometria=1`) y las que no se
+  pudieron re-mapear (`GET /api/restricciones/sin-remapear`, L22), con acceso a su incidente.
+  Sin grafo cargado (503) se dice así.
+- **Re-validar** una restricción sin re-mapear (Validador o Administrador; la cuadrilla solo
+  la ve), con `POST /api/restricciones/{id}/revalidar`:
+  - «Dar por vencida» pide confirmación y manda `{ "accion": "expirar" }`.
+  - «Re-mapear» abre un formulario: dice si el tramo viejo sigue en la red vigente
+    (`GET /api/tramos?ids=`, `desconocidos`); se agregan tramos por ID (se consultan con
+    `GET /api/tramos`; los `desconocidos` se avisan y no se agregan) o con «Elegir en el
+    mapa». Elegir en el mapa carga alerta-core en WebAssembly con el mismo grafo verificado y
+    en caché que la Mesa (`useMotorSala`, solo al tocar el botón): cada toque ajusta al tramo
+    más cercano a 50 m o menos y lo marca o desmarca, y se sugiere el tramo más cercano al
+    incidente («Aceptar sugerencia»). Los tramos elegidos se dibujan en cian con su geometría
+    de `GET /api/tramos`. Manda `{ "accion": "remapear", "tramos": [...] }`.
+  - `GET /api/tramos` acepta hasta 200 ids por consulta (`Ruteo__MaxTramosPorConsulta` por
+    defecto); `obtenerTramos` parte la lista en lotes de 200 y junta `features` y
+    `desconocidos`.
+  - Los errores de la API (400, 404 «La restricción no existe o ya no está pendiente de
+    re-validar.», 503) se muestran tal cual. Al terminar, la Sala recarga las listas.
+  - Tiempo real: `RestriccionActivada` y `RestriccionLevantada` recargan las restricciones
+    vigentes y sin re-mapear. Si otra persona re-validó la restricción que estás re-mapeando,
+    el formulario se cierra y se avisa «Otra persona ya re-validó la restricción del tramo N.».
 
 ## Mesa de escenarios (`/panel/escenarios`, PT-64, V40, diseño 02)
 
@@ -137,8 +168,9 @@ enlaza a la Mesa y la Mesa vuelve a la Sala. El guardia es el de `/panel` (`Pane
    cuota) se sigue sin caché.
 3. `GET /api/restricciones/vigentes`. Si falla, la Mesa sigue con la red libre y lo dice; si
    su `sha256` no es el del grafo cargado, avisa que son de otra versión.
-4. `import("alerta-wasm")` (`src/Infrastructure/Engine/alertaCore.ts`): solo este chunk
-   carga el paquete y su `.wasm`; el bundle público no lo incluye.
+4. `import("alerta-wasm")` (`src/Infrastructure/Engine/alertaCore.ts`): import dinámico, así
+   que el paquete y su `.wasm` quedan en su propio chunk y solo se descargan en la Mesa o al
+   «Elegir en el mapa» de la Sala; el mapa público nunca los pide.
 
 Un grafo sin aristas muestra «El grafo vigente no tiene calles cargadas…».
 
@@ -185,7 +217,9 @@ Un grafo sin aristas muestra «El grafo vigente no tiene calles cargadas…».
   paquete antes de `npm run build`; por eso el contexto de la imagen es la raíz del
   repositorio (ver `docs/deployment.md`).
 - Tamaños (build del 2026-12-09): el chunk principal pasó de 780,79 kB (229,87 kB gzip) a
-  781,77 kB (230,28 kB gzip). Solo en `/panel/escenarios`: `MesaDeEscenarios-*.js` 24,2 kB
+  781,77 kB (230,28 kB gzip); con la re-validación de la Sala (T21), que comparte la carga del
+  grafo y el adaptador del motor con la Mesa, quedó en 797,30 kB (235,04 kB gzip) y
+  `MesaDeEscenarios-*.js` en 19,7 kB (6,7 kB gzip). Solo en `/panel/escenarios`: `MesaDeEscenarios-*.js` 24,2 kB
   (8,4 kB gzip), `alerta_wasm-*.js` 10,6 kB (3,7 kB gzip) y `alerta_wasm_bg-*.wasm` 220,8 kB
   (96,6 kB gzip).
 - Medición real (Node 24, mismo paquete `--target web` y el mismo adaptador
@@ -199,8 +233,11 @@ Un grafo sin aristas muestra «El grafo vigente no tiene calles cargadas…».
 Vitest y Testing Library, con `fetch`, `maplibre-gl` (`src/test/maplibreMock.ts`), el script
 de Google (`src/test/googleIdentityMock.ts`) y `@microsoft/signalr`
 (`src/test/signalrMock.ts`) simulados: `alertaPublic.test.ts`, `alertaRutas.test.ts`,
-`alertaEquipo.test.ts`, `operacionHub.test.ts`, `AlertaMapPage.test.tsx`,
-`LegalPage.test.tsx` y `SalaDeSituacion.test.tsx`.
+`alertaEquipo.test.ts` (entidades activas con 403 y lista vacía, tramos por lotes con
+`desconocidos`, re-validación), `operacionHub.test.ts`, `AlertaMapPage.test.tsx`,
+`LegalPage.test.tsx` y `SalaDeSituacion.test.tsx` (líneas de restricciones y de tramos
+sugeridos, derivar, re-mapear por ID y en el mapa con `alerta-wasm` simulado, dar por vencida,
+evento del hub).
 
 - Ruteo por dominio: `AppHostRouting.test.tsx`.
 - Mesa de escenarios, con `alerta-wasm` simulado (`src/test/alertaCoreMock.ts`):
@@ -214,10 +251,6 @@ de Google (`src/test/googleIdentityMock.ts`) y `@microsoft/signalr`
 
 ## Pendientes y huecos de la API
 
-- **Cerrados en la API (9169c7a), falta conectarlos en la web:** `GET /api/entidades/activas`
-  (validadores eligen entidad para derivar), geometría de tramos (`GET /api/tramos?ids=`,
-  `tramosSugeridosGeometria` en el detalle y `?geometria=1` en restricciones vigentes) y
-  `POST /api/restricciones/{id}/revalidar`. La Sala todavía usa el comportamiento anterior.
 - **Servicios de emergencia:** no hay endpoint público de `Servicios` (hospitales, bomberos);
   la accesibilidad de la Mesa queda detrás de `FuenteServicios` hasta que exista.
 - **Guardar escenarios:** falta `POST /api/analisis/escenarios`; por ahora, exportación JSON
