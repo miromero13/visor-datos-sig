@@ -144,7 +144,7 @@ Revisado sobre `HEAD` (`9d611c6`). Las rutas son relativas a la raíz.
 |---|---|---|
 | Mapas web | Leaflet en `MapPage`, `AssignmentPage` y `MonitoringPage`; MapLibre solo en `Map3D.tsx` | Unificar en MapLibre GL JS con los estilos de `maps.devhooh.com`. |
 | Mapas base externos | `tile.openstreetmap.org` (`MapPage.tsx:57`, `AssignmentPage.tsx:143`, `MonitoringPage.tsx:326`), OpenTopoMap y Esri (`MapPage.tsx:58-59`), relieve de AWS (`map3dStyle.ts:17`) | Se reemplazan por `maps.devhooh.com`. OpenTopoMap, Esri y el relieve de AWS se quitan sin reemplazo. |
-| Android | App GeoIT Operaciones (`mobile/app`, cortes y reconexiones de San Ignacio); sin librería de mapas | No se modifica. Alerta Cruceña es un módulo nuevo (Etapa 6). |
+| Android | App GeoIT Operaciones (`mobile/app`, cortes y reconexiones de San Ignacio); sin librería de mapas | No se modifica. Alerta Cruceña es un proyecto Android aparte en `alerta-crusena/` (Etapa 6). |
 | Red vial | `dbo.Vias` de San Ignacio, sin sentido de circulación; nodos por coordenadas redondeadas | Grafo nuevo desde nodos OSM de Santa Cruz, en tablas propias. |
 | Asignaciones | `TipoAsignacion` restringido a `Corte` y `Reconexion` | Cuadrillas de drenaje en tablas nuevas. |
 | Tiempo real | No existe | Agregar SignalR. |
@@ -533,7 +533,7 @@ Depende de: E2, E3, E5.
 
 | Tema | Decisión |
 |---|---|
-| Ubicación | Módulo Gradle nuevo dentro de `mobile/` (por ejemplo `mobile/alerta-crucena/`), con su propio `applicationId`. `mobile/app` (GeoIT Operaciones) no cambia. |
+| Ubicación | Proyecto Gradle independiente en la raíz del repositorio, `alerta-crusena/` (módulo `app`, `applicationId` `com.visordatossig.alerta`). `mobile/` (GeoIT Operaciones) no cambia. |
 | Código compartido | Se puede reutilizar copiando o extrayendo a un módulo común; ninguna extracción puede cambiar el comportamiento de GeoIT Operaciones. |
 | Tecnología | Kotlin, Jetpack Compose, MapLibre Native con los estilos de `maps.devhooh.com`. |
 | Acceso | Inicio de sesión de Google obligatorio; el modo (Ciudadano, Validador, Cuadrilla, Administrador) depende de los roles de la cuenta. |
@@ -897,7 +897,7 @@ Sin frentes fijos ni responsables asignados: cualquiera toma el siguiente paquet
 | PT-19 | Fotos privadas sin EXIF | E5 | PT-18 |
 | PT-20 | SignalR y fusión sugerida | E5 | PT-18 |
 | PT-21 | Sala de situación: bandeja y editor de restricciones | E5 | PT-11, PT-20 |
-| PT-22 | Módulo Android nuevo, inicio de sesión y roles | E6 | PT-13 |
+| PT-22 | Proyecto Android `alerta-crusena/`, inicio de sesión y roles | E6 | PT-13 |
 | PT-23 | Modo Ciudadano: mapa, reporte y mis reportes | E6 | PT-18, PT-22 |
 | PT-24 | Modo Ciudadano: ruta segura y lugares guardados | E6 | PT-17, PT-23 |
 | PT-25 | Modo Validador en la app | E6 | PT-19, PT-22 |
