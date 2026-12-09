@@ -288,6 +288,30 @@ public sealed class SqlNotificacionRepository(IConfiguration configuration) : IN
         }
     }
 
+    public async Task<long?> ReclamarSinIncidenteAsync(string tipo, Guid idCuenta, DateTimeOffset ahora, CancellationToken cancellationToken)
+    {
+        await using var connection = await SqlNotificaciones.AbrirAsync(configuration, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT dbo.NotificacionesEnviadas (Tipo, IdCuenta, IdIncidente, FechaEnvio, Resultado)
+            OUTPUT INSERTED.IdNotificacion
+            SELECT @tipo, @cuenta, NULL, @ahora, 'Pendiente'
+            WHERE NOT EXISTS (SELECT 1 FROM dbo.NotificacionesEnviadas WITH (UPDLOCK, HOLDLOCK)
+                              WHERE Tipo = @tipo AND IdCuenta = @cuenta AND IdIncidente IS NULL);
+            """;
+        command.Parameters.Add("@tipo", SqlDbType.VarChar, 30).Value = tipo;
+        command.Parameters.Add("@cuenta", SqlDbType.UniqueIdentifier).Value = idCuenta;
+        command.Parameters.Add("@ahora", SqlDbType.DateTime2).Value = ahora.UtcDateTime;
+        try
+        {
+            return await command.ExecuteScalarAsync(cancellationToken) is long id ? id : null;
+        }
+        catch (SqlException exception) when (exception.Number is 2601 or 2627)
+        {
+            return null;
+        }
+    }
+
     public async Task RegistrarResultadoAsync(long idNotificacion, string resultado, CancellationToken cancellationToken)
     {
         await using var connection = await SqlNotificaciones.AbrirAsync(configuration, cancellationToken);

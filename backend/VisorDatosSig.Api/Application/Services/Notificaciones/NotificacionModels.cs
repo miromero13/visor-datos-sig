@@ -31,6 +31,8 @@ public static class TiposNotificacion
     public const string ReportePendiente = "ReportePendiente";
     /// <summary>A crew order assigned to the account (Etapa 7); once per (account, incident).</summary>
     public const string OrdenAsignada = "OrdenAsignada";
+    /// <summary>Rain alert level change, to accounts with saved places in affected H3 cells (Etapa 8 &amp; E9.4, T26).</summary>
+    public const string AlertaLluvia = "AlertaLluvia";
     /// <summary>Payload data["tipo"] for the "Cambio de estado de mi reporte" push (Etapa 8).</summary>
     public const string CambioEstadoReporte = "CambioEstadoReporte";
     /// <summary>Reporter notified that their incident became Validado (Etapa 8).</summary>
@@ -128,6 +130,12 @@ public interface INotificacionRepository
     /// or null when that triple was already recorded (never notify twice). Atomic.
     /// </summary>
     Task<long?> ReclamarAsync(string tipo, Guid idCuenta, Guid idIncidente, DateTimeOffset ahora, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Records (<paramref name="tipo"/>, account) with <c>IdIncidente = NULL</c> (e.g. <c>AlertaLluvia:&lt;id&gt;</c>)
+    /// and returns its id, or null when already claimed. Atomic.
+    /// </summary>
+    Task<long?> ReclamarSinIncidenteAsync(string tipo, Guid idCuenta, DateTimeOffset ahora, CancellationToken cancellationToken);
 
     Task RegistrarResultadoAsync(long idNotificacion, string resultado, CancellationToken cancellationToken);
 }

@@ -167,6 +167,9 @@ internal sealed class InMemoryNotificaciones(InMemoryCuentas cuentas) : ILugarRe
         }
     }
 
+    public Task<long?> ReclamarSinIncidenteAsync(string tipo, Guid idCuenta, DateTimeOffset ahora, CancellationToken cancellationToken) =>
+        ReclamarAsync(tipo, idCuenta, Guid.Empty, ahora, cancellationToken);
+
     public Task RegistrarResultadoAsync(long idNotificacion, string resultado, CancellationToken cancellationToken)
     {
         lock (sync)

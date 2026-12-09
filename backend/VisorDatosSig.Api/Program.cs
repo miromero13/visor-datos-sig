@@ -121,6 +121,7 @@ builder.Services.AddAlertaIncidentes(builder.Configuration);
 builder.Services.AddAlertaNotificaciones(builder.Configuration);
 builder.Services.AddAlertaCuadrillas();
 builder.Services.AddAlertaAnalisis(builder.Configuration);
+builder.Services.AddAlertaLluvia(builder.Configuration);
 var app = builder.Build();
 app.UseCors(ApiOrigins.CorsPolicy);
 app.UseCrossSiteRequestGuard();
@@ -140,6 +141,7 @@ app.MapAlertaIncidentes();
 app.MapAlertaNotificaciones();
 app.MapAlertaCuadrillas();
 app.MapAlertaAnalisis();
+app.MapAlertaLluvia();
 
 app.MapPost("/api/migrations/validate", async ([FromForm] IFormFileCollection files, ShapefileMigrationService migration, CancellationToken cancellationToken) =>
 {

@@ -216,6 +216,26 @@ export Analisis__MaxTramosSusceptibilidad=5000
 # Máximo de escenarios guardados que lista GET /api/analisis/escenarios. Opcional; por defecto 100. No es secreto.
 export Analisis__MaxEscenarios=100
 
+# --- Alerta de lluvia (Open-Meteo, E9.4; ver docs/alerta-lluvia.md) ---
+# URL base del endpoint de pronóstico horario de Open-Meteo (D35). Opcional; por defecto https://api.open-meteo.com/v1/forecast. No es secreto.
+export AlertaLluvia__BaseUrl=https://api.open-meteo.com/v1/forecast
+# Latitud del punto de referencia para Santa Cruz de la Sierra (-90 a 90). Opcional; por defecto -17.7833. No es secreto.
+export AlertaLluvia__Latitud=-17.7833
+# Longitud del punto de referencia para Santa Cruz de la Sierra (-180 a 180). Opcional; por defecto -63.1821. No es secreto.
+export AlertaLluvia__Longitud=-63.1821
+# Segundos entre sondeos programados a Open-Meteo (0 desactiva el sondeo; 0 a 86400). Opcional; por defecto 1800. No es secreto.
+export AlertaLluvia__IntervaloSondeoSegundos=1800
+# Horas pasadas que se suman como lluvia observada (1 a 72). Opcional; por defecto 24. No es secreto.
+export AlertaLluvia__HorasObservadas=24
+# Horas futuras que se suman como precipitación pronosticada y vigencia de la lectura (1 a 72). Opcional; por defecto 24. No es secreto.
+export AlertaLluvia__HorasPronostico=24
+# Segundos de espera por solicitud HTTP a Open-Meteo (1 a 120). Opcional; por defecto 15. No es secreto.
+export AlertaLluvia__TimeoutSegundos=15
+# Horas tras las cuales la lectura pública se marca como desactualizada (1 a 48). Opcional; por defecto 3. No es secreto.
+export AlertaLluvia__DesactualizadoHoras=3
+# Radio en metros para asociar sumideros/canales con tramos de alta susceptibilidad (10 a 2000). Opcional; por defecto 100. No es secreto.
+export AlertaLluvia__RadioDrenajeMetros=100
+
 # --- Retención de fotos ---
 # Segundos entre pasadas de borrado de fotos vencidas (1 a 604800). Opcional; por defecto 3600. No es secreto.
 export Retencion__IntervaloSegundos=3600

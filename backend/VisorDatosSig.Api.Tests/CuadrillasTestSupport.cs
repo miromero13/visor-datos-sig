@@ -174,7 +174,7 @@ internal sealed class CuadrillasHost : IAsyncDisposable
     public AlertaHost Host => Notificaciones.Host;
     public ManualTime Reloj => Incidentes.Reloj;
 
-    public static async Task<CuadrillasHost> StartAsync(string? grafo = "dos_caminos", Action<IServiceCollection>? services = null)
+    public static async Task<CuadrillasHost> StartAsync(string? grafo = "dos_caminos", Action<IServiceCollection>? services = null, Action<Microsoft.AspNetCore.Builder.WebApplication>? extraMap = null)
     {
         var n = await NotificacionesHost.StartAsync(grafo: grafo, services: s =>
         {
@@ -183,7 +183,11 @@ internal sealed class CuadrillasHost : IAsyncDisposable
                 (InMemoryCuentas)sp.GetRequiredService<ICuentaRepository>()));
             s.AddSingleton<ICuadrillaRepository>(sp => sp.GetRequiredService<InMemoryCuadrillas>());
             s.AddAlertaCuadrillas();
-        }, extraMap: app => app.MapAlertaCuadrillas());
+        }, extraMap: app =>
+        {
+            app.MapAlertaCuadrillas();
+            extraMap?.Invoke(app);
+        });
         var host = new CuadrillasHost { Notificaciones = n, Datos = n.Host.App.Services.GetRequiredService<InMemoryCuadrillas>() };
         if (grafo is not null)
         {

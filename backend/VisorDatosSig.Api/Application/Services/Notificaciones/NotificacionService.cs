@@ -122,6 +122,20 @@ public sealed class NotificacionService(
     public const string TituloReportePendiente = "Nuevo reporte para revisar";
     public const string TituloOrdenAsignada = "Nueva orden de cuadrilla";
     public const string TituloCambioEstadoReporte = "Cambio de estado de tu reporte";
+    public const string TituloAlertaLluvia = "Alerta de lluvia";
+
+    /// <summary>Rain alert level-change push (Etapa 8 &amp; E9.4, D23, D35): applies only to Agua y drenaje / anegamiento.</summary>
+    public static MensajePush MensajeAlertaLluvia(AlertaLluvia alerta) => new(
+        TituloAlertaLluvia,
+        $"Alerta {alerta.Nivel.ToLowerInvariant()} por lluvia en Santa Cruz ({alerta.PrecipitacionMm.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} mm pronosticados). Si podés, evitá zonas anegables.",
+        new Dictionary<string, string>
+        {
+            ["tipo"] = TiposNotificacion.AlertaLluvia,
+            ["idAlerta"] = alerta.IdAlerta.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["nivel"] = alerta.Nivel,
+            ["categoria"] = CategoriasIncidente.AguaDrenaje
+        },
+        Urgente: alerta.Nivel is NivelesAlertaLluvia.Naranja or NivelesAlertaLluvia.Roja);
 
     /// <summary>To the reporting account when its report becomes Validado, Rechazado, Fusionado, Derivado or Resuelto (Etapa 8).</summary>
     public static MensajePush MensajeCambioEstadoReporte(Incidente incidente, TipoIncidente? tipo)
@@ -247,6 +261,28 @@ public sealed class NotificacionService(
         return avisadas;
     }
 
+    /// <summary>
+    /// Rain alert push (Etapa 8 &amp; E9.4, T26): accounts with saved places (<c>RecibirAvisos</c>) in <paramref name="celdasAfectadas"/>.
+    /// Deduplicated per <c>AlertaLluvia:&lt;idAlerta&gt;</c> and account in <c>NotificacionesEnviadas</c>. Returns accounts claimed.
+    /// </summary>
+    public async Task<int> AvisarAlertaLluviaAsync(AlertaLluvia alerta, IReadOnlyCollection<long> celdasAfectadas, CancellationToken cancellationToken)
+    {
+        if (celdasAfectadas.Count == 0) return 0;
+        var cuentas = await lugares.ListarCuentasConAvisosEnCeldasAsync(celdasAfectadas, cancellationToken);
+        if (cuentas.Count == 0) return 0;
+        var tipoRegistro = $"{TiposNotificacion.AlertaLluvia}:{alerta.IdAlerta}";
+        var mensaje = MensajeAlertaLluvia(alerta);
+        var avisadas = 0;
+        foreach (var lote in cuentas.Chunk(options.LoteCuentas))
+        {
+            var activos = await dispositivos.ListarActivosDeCuentasAsync(lote, cancellationToken);
+            var porCuenta = lote.ToDictionary(c => c, c => (IReadOnlyList<DispositivoPush>)activos.Where(d => d.IdCuenta == c).ToList());
+            avisadas += await EnviarAsync(tipoRegistro, null, porCuenta, mensaje, cancellationToken);
+        }
+        logger.LogInformation("Notificaciones: alerta de lluvia {IdAlerta} ({Nivel}) avisada a {Cuentas} cuentas ({Celdas} celdas).", alerta.IdAlerta, alerta.Nivel, avisadas, celdasAfectadas.Count);
+        return avisadas;
+    }
+
     /// <summary>The k-ring of the incident's res-9 cell; an incident stored without its cell gets it from its point.</summary>
     private IReadOnlyCollection<long>? Zona(Incidente incidente)
     {
@@ -256,13 +292,18 @@ public sealed class NotificacionService(
         return celdas.Count == 0 ? null : celdas.Select(x => unchecked((long)x)).ToList();
     }
 
-    private async Task<int> EnviarAsync(string tipo, Guid idIncidente, IReadOnlyDictionary<Guid, IReadOnlyList<DispositivoPush>> porCuenta, MensajePush mensaje, CancellationToken cancellationToken)
+    private async Task<int> EnviarAsync(string tipo, Guid? idIncidente, IReadOnlyDictionary<Guid, IReadOnlyList<DispositivoPush>> porCuenta, MensajePush mensaje, CancellationToken cancellationToken)
     {
         var ahora = time.GetUtcNow();
         var reclamadas = new List<(Guid Cuenta, long IdNotificacion, IReadOnlyList<DispositivoPush> Dispositivos)>();
         foreach (var (cuenta, propios) in porCuenta)
-            if (await notificaciones.ReclamarAsync(tipo, cuenta, idIncidente, ahora, cancellationToken) is { } id)
-                reclamadas.Add((cuenta, id, propios));
+        {
+            var id = idIncidente is { } inc
+                ? await notificaciones.ReclamarAsync(tipo, cuenta, inc, ahora, cancellationToken)
+                : await notificaciones.ReclamarSinIncidenteAsync(tipo, cuenta, ahora, cancellationToken);
+            if (id is { } reclamada)
+                reclamadas.Add((cuenta, reclamada, propios));
+        }
         if (reclamadas.Count == 0) return 0;
 
         var envios = reclamadas.SelectMany(r => r.Dispositivos).ToList();

@@ -73,6 +73,17 @@ public sealed class CuadrillaService(
         return ResultadoOrden.Bien(orden, 201);
     }
 
+    /// <summary>Creates a preventive crew order (rain alert E9.4, T26) through the same repository, audit and hub path.</summary>
+    public async Task<ResultadoOrden> CrearPreventivaAsync(Guid idCuenta, string prioridad, string? indicaciones, Guid idValidador, CancellationToken cancellationToken)
+    {
+        if (!await EsCuadrillaActivaAsync(idCuenta, cancellationToken)) return ResultadoOrden.Falla(422, NoCuadrilla);
+        var orden = new OrdenCuadrilla(Guid.NewGuid(), null, idCuenta, TiposOrden.Preventiva, EstadosOrden.Asignada, prioridad, indicaciones, idValidador, time.GetUtcNow());
+        await repositorio.InsertarOrdenAsync(orden, cancellationToken);
+        audit.Record("AlertaOrdenCuadrillaPreventivaCreada", login: "cuenta:" + idValidador, reason: $"orden:{orden.IdOrden};cuadrilla:{idCuenta};prioridad:{prioridad}");
+        await AsignadaAsync(orden, null, null, cancellationToken);
+        return ResultadoOrden.Bien(orden, 201);
+    }
+
     public async Task<ResultadoOrden> CancelarAsync(Guid idOrden, Guid idValidador, string? motivo, CancellationToken cancellationToken)
     {
         var orden = await repositorio.ObtenerOrdenAsync(idOrden, cancellationToken);
