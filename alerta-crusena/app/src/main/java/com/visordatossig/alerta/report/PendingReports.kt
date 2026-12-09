@@ -8,6 +8,10 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.visordatossig.alerta.cuadrilla.PendingExecution
+import com.visordatossig.alerta.cuadrilla.PendingExecutionDao
 import kotlinx.coroutines.flow.Flow
 
 /** Estados de un reporte en la cola local (no son estados del incidente en la API). */
@@ -80,11 +84,39 @@ interface PendingReportDao {
     suspend fun pruneSent(before: Long): Int
 }
 
-@Database(entities = [PendingReport::class], version = 1, exportSchema = false)
+@Database(entities = [PendingReport::class, PendingExecution::class], version = 2, exportSchema = false)
 abstract class AlertaDatabase : RoomDatabase() {
     abstract fun pendingReports(): PendingReportDao
+    abstract fun pendingExecutions(): PendingExecutionDao
 
     companion object {
         const val NAME = "alerta-crucena.db"
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ejecuciones_pendientes` (
+                        `idempotencyKey` TEXT NOT NULL,
+                        `idOrden` TEXT NOT NULL,
+                        `ordenResumen` TEXT NOT NULL,
+                        `resultado` TEXT NOT NULL,
+                        `observacion` TEXT,
+                        `lat` REAL,
+                        `lon` REAL,
+                        `fechaDispositivo` TEXT NOT NULL,
+                        `fotoPath` TEXT,
+                        `creadoEn` INTEGER NOT NULL,
+                        `estado` TEXT NOT NULL,
+                        `intentos` INTEGER NOT NULL,
+                        `ultimoError` TEXT,
+                        `idEjecucion` TEXT,
+                        `enviadoEn` INTEGER,
+                        PRIMARY KEY(`idempotencyKey`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
     }
 }

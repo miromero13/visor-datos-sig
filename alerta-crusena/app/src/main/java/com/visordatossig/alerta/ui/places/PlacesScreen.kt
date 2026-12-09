@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.AlertDialog
@@ -98,6 +99,8 @@ fun PlacesScreen(mapStyleUrl: String, onBack: () -> Unit, viewModel: PlacesViewM
 @Composable
 private fun PlacesList(ui: PlacesUi, viewModel: PlacesViewModel) {
     var confirmDelete by remember { mutableStateOf<LugarGuardado?>(null) }
+    var editing by remember { mutableStateOf<LugarGuardado?>(null) }
+    var editName by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Spacer(Modifier.height(8.dp))
@@ -138,6 +141,7 @@ private fun PlacesList(ui: PlacesUi, viewModel: PlacesViewModel) {
                 lugar = lugar,
                 busy = lugar.id in ui.busy,
                 onNotices = { viewModel.setNotices(lugar, it) },
+                onRename = { editing = lugar; editName = lugar.nombre },
                 onDelete = { confirmDelete = lugar },
             )
         }
@@ -164,16 +168,41 @@ private fun PlacesList(ui: PlacesUi, viewModel: PlacesViewModel) {
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancelar") } },
         )
     }
+    editing?.let { lugar ->
+        val trimmed = editName.trim()
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Cambiar nombre") },
+            text = {
+                OutlinedTextField(
+                    value = editName,
+                    onValueChange = { editName = it.take(PlacesMessages.MAX_NOMBRE) },
+                    label = { Text("Nombre del lugar") },
+                    supportingText = { Text("${editName.length}/${PlacesMessages.MAX_NOMBRE}") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { editing = null; viewModel.rename(lugar, editName) },
+                    enabled = trimmed.isNotEmpty(),
+                ) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancelar") } },
+        )
+    }
 }
 
 @Composable
-private fun PlaceCard(lugar: LugarGuardado, busy: Boolean, onNotices: (Boolean) -> Unit, onDelete: () -> Unit) {
+private fun PlaceCard(lugar: LugarGuardado, busy: Boolean, onNotices: (Boolean) -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
     Surface(shape = RoundedCornerShape(12.dp), color = RutaSegura.Card, border = BorderStroke(1.dp, RutaSegura.Line), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.LocationOn, contentDescription = null, tint = RutaSegura.Sign)
                 Text(lugar.nombre, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 8.dp))
                 if (busy) CircularProgressIndicator(Modifier.size(20.dp).padding(end = 8.dp))
+                IconButton(onClick = onRename, enabled = !busy) { Icon(Icons.Filled.Edit, contentDescription = "Cambiar nombre de ${lugar.nombre}") }
                 IconButton(onClick = onDelete, enabled = !busy) { Icon(Icons.Filled.Delete, contentDescription = "Borrar ${lugar.nombre}") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

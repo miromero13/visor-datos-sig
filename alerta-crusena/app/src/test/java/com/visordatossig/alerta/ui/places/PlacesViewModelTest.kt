@@ -170,18 +170,30 @@ class PlacesViewModelTest {
     }
 
     @Test
-    fun turningNoticesOffReplacesThePlaceInTheList() {
+    fun turningNoticesOffPatchesThePlaceInPlace() {
         routes.on("GET", "/api/lugares", lista(lugar(CASA, "Casa"), lugar(TRABAJO, "Trabajo")))
-        routes.on("POST", "/api/lugares", creado(lugar(NUEVO, "Casa", recibir = false)))
-        routes.on("DELETE", "/api/lugares/$CASA", MockResponse().setResponseCode(204))
+        routes.on("PATCH", "/api/lugares/$CASA", MockResponse().setResponseCode(200).setBody("""{"data":${lugar(CASA, "Casa", recibir = false)},"meta":{}}"""))
         val vm = viewModel()
         val loaded = vm.ui.awaitValue { !it.loading }
 
         vm.setNotices(loaded.items.first(), false)
 
-        val ui = vm.ui.awaitValue { it.items.firstOrNull()?.id == NUEVO && it.busy.isEmpty() }
-        assertEquals(listOf(NUEVO to false, TRABAJO to true), ui.items.map { it.id to it.recibirAvisos })
+        val ui = vm.ui.awaitValue { it.items.firstOrNull()?.recibirAvisos == false && it.busy.isEmpty() }
+        assertEquals(listOf(CASA to false, TRABAJO to true), ui.items.map { it.id to it.recibirAvisos })
         assertNull(ui.message)
+    }
+
+    @Test
+    fun renamingPatchesThePlaceName() {
+        routes.on("GET", "/api/lugares", lista(lugar(CASA, "Casa")))
+        routes.on("PATCH", "/api/lugares/$CASA", MockResponse().setResponseCode(200).setBody("""{"data":${lugar(CASA, "Mi casa")},"meta":{}}"""))
+        val vm = viewModel()
+        val loaded = vm.ui.awaitValue { !it.loading }
+
+        vm.rename(loaded.items.first(), "Mi casa")
+
+        val ui = vm.ui.awaitValue { it.items.firstOrNull()?.nombre == "Mi casa" && it.busy.isEmpty() }
+        assertEquals("Cambiaste el nombre a «Mi casa».", ui.message)
     }
 
     @Test

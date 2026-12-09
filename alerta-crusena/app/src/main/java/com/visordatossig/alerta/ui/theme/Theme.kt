@@ -30,10 +30,16 @@ object ModoMision {
     val Surface = Color(0xFF171B18)
     val Surface2 = Color(0xFF222823)
     val Line = Color(0xFF3B443D)
+    val LineStrong = Color(0xFF5B665D)
     val Text = Color(0xFFF3F5F0)
     val Muted = Color(0xFFBCC4BB)
     val Accent = Color(0xFFFFB81C)
     val OnAccent = Color(0xFF111111)
+    val Red = Color(0xFFFF6B5E)
+    val OnRed = Color(0xFF111111)
+    val Ok = Color(0xFF5FD68A)
+    val OnOk = Color(0xFF08210F)
+    val Info = Color(0xFF86C8FF)
 }
 
 private val CiudadanoColors = lightColorScheme(

@@ -121,6 +121,19 @@ class PlacesViewModel @Inject constructor(
         }
     }
 
+    fun rename(lugar: LugarGuardado, nombre: String) = withBusy(lugar) {
+        when (val r = places.rename(lugar, nombre)) {
+            is ApiResult.Ok -> _ui.update { ui ->
+                ui.copy(
+                    items = ui.items.map { if (it.id == lugar.id) r.data else it },
+                    message = if (r.data.nombre != lugar.nombre) "Cambiaste el nombre a «${r.data.nombre}»." else null,
+                )
+            }
+            is ApiResult.Problem -> _ui.update { it.copy(message = r.message) }
+            is ApiResult.Network -> _ui.update { it.copy(message = r.message) }
+        }
+    }
+
     fun delete(lugar: LugarGuardado) = withBusy(lugar) {
         when (val r = places.delete(lugar.id)) {
             is ApiResult.Ok -> _ui.update { ui -> ui.copy(items = ui.items.filterNot { it.id == lugar.id }, message = "Borraste «${lugar.nombre}».") }

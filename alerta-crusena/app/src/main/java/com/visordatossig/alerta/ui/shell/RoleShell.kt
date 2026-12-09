@@ -59,9 +59,9 @@ import com.visordatossig.alerta.push.NotificationTarget
 import com.visordatossig.alerta.push.PushRegistrar
 import com.visordatossig.alerta.roles.Mode
 import com.visordatossig.alerta.roles.defaultMode
+import com.visordatossig.alerta.ui.cuadrilla.CuadrillaScreen
 import com.visordatossig.alerta.ui.modes.AdministradorPlaceholder
 import com.visordatossig.alerta.ui.modes.CiudadanoScreen
-import com.visordatossig.alerta.ui.modes.CuadrillaPlaceholder
 import com.visordatossig.alerta.ui.validador.ValidadorScreen
 import com.visordatossig.alerta.ui.theme.RutaSegura
 
@@ -169,7 +169,7 @@ fun RoleShell(
                             when (mode) {
                                 Mode.Ciudadano -> CiudadanoScreen(mapStyleUrl, onOwnsTopBar = { childOwnsTopBar = it })
                                 Mode.Validador -> ValidadorScreen()
-                                Mode.Cuadrilla -> CuadrillaPlaceholder()
+                                Mode.Cuadrilla -> CuadrillaScreen(mapStyleUrl, onOwnsTopBar = { childOwnsTopBar = it })
                                 Mode.Administrador -> AdministradorPlaceholder()
                             }
                         }

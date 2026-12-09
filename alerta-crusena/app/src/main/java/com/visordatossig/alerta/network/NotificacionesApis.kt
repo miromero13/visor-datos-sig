@@ -6,6 +6,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
 
@@ -16,6 +17,9 @@ interface LugaresApi {
 
     @POST("api/lugares")
     suspend fun agregar(@Body body: LugarRequest): Response<Envelope<LugarGuardado>>
+
+    @PATCH("api/lugares/{id}")
+    suspend fun actualizar(@Path("id") id: String, @Body body: LugarPatchRequest): Response<Envelope<LugarGuardado>>
 
     @DELETE("api/lugares/{id}")
     suspend fun eliminar(@Path("id") id: String): Response<ResponseBody>
@@ -46,6 +50,10 @@ data class LugaresData(val items: List<LugarGuardado> = emptyList(), val maximo:
 
 @Serializable
 data class LugarRequest(val nombre: String, val lat: Double, val lon: Double, val recibirAvisos: Boolean)
+
+/** `PATCH /api/lugares/{id}`: solo los campos no nulos viajan en el JSON (`explicitNulls = false`). */
+@Serializable
+data class LugarPatchRequest(val nombre: String? = null, val recibirAvisos: Boolean? = null)
 
 @Serializable
 data class DispositivoRequest(val token: String, val plataforma: String = "Android", val avisosPendientes: Boolean = false)

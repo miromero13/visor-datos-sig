@@ -47,8 +47,8 @@ ni publicar un AAR.
 ### Pruebas en el dispositivo
 
 `./gradlew :app:connectedDebugAndroidTest` (emulador x86_64/arm64 o teléfono) corre la equivalencia de abajo, la ruta sin
-conexión V39 (`OfflineRouteOnDeviceTest`, ver «Ruteo sin conexión del equipo»), la cola de reportes contra Room en memoria
-(`PendingReportDaoTest`) y el aviso de seguridad de Riesgo en Compose (`SafetyNoticeCardTest`).
+conexión V39 (`OfflineRouteOnDeviceTest`, ver «Ruteo sin conexión del equipo»), las colas de reportes y ejecuciones contra Room en memoria
+(`PendingReportDaoTest`, `PendingExecutionDaoTest`) y el aviso de seguridad de Riesgo en Compose (`SafetyNoticeCardTest`).
 
 ### Prueba de equivalencia en el dispositivo (V38)
 
@@ -131,16 +131,15 @@ export ANDROID_NDK_HOME=<ruta-al-ndk>
 |---|---|---|
 | `Ciudadano` | Mapa con incidentes validados, «¿A dónde vas?» (03 Ruta segura), botón «Reportar» siempre visible (01 Radar de calle), «Mis reportes» y «Mis lugares» | Listo (PT-23, PT-24) |
 | `Validador` | Bandeja de pendientes y validados, detalle con foto, acciones | Listo (PT-25) |
-| `Cuadrilla` | 01 Modo misión, con botones grandes de 03 Manos libres | Marcador (PT-27); el ruteo sin conexión ya está (PT-62) |
+| `Cuadrilla` | 01 Modo misión (órdenes propias, mapa y ruta segura con respaldo offline, ejecución con foto/GPS y cola offline idempotente) con botones grandes de 03 Manos libres como opción | Listo (PT-27, PT-62) |
 | `Administrador` | Administración | Marcador |
 
 Con más de un rol aparece la barra inferior para cambiar de modo. El menú de la cuenta tiene «Avisos en este teléfono»,
-«Copia sin conexión» (solo Validador, Cuadrilla o Administrador) y «Cerrar sesión». Las pantallas completas del modo Ciudadano (reporte, «Mis reportes», «Mis lugares») traen su propia barra
+«Copia sin conexión» (solo Validador, Cuadrilla o Administrador) y «Cerrar sesión». Las pantallas completas del modo Ciudadano (reporte, «Mis reportes», «Mis lugares») y del modo Cuadrilla (detalle, ejecución, cola) traen su propia barra
 superior y la de la carcasa se oculta mientras se muestran (antes el reporte mostraba dos barras). Sin sesión solo se ve la pantalla
 de ingreso: no se puede reportar sin iniciar sesión.
 
-Cuadrilla y Administrador siguen mostrando «Todavía no está disponible en esta versión de la app.» hasta sus
-tareas (PT-27 y administración).
+Administrador sigue mostrando «Todavía no está disponible en esta versión de la app.» hasta su tarea.
 
 ## Mapa
 
@@ -248,9 +247,7 @@ guarda lugares propios.
   inicial. «Recibir avisos» viene activado.
 - El límite por cuenta es del servidor: su 409 («Ya guardaste N lugares, el máximo. Borrá uno para guardar otro.») y
   los 400 se muestran tal cual.
-- **Cambiar «Recibir avisos» de un lugar guardado:** la API no tiene un endpoint para modificar un lugar. La app guarda
-  una copia con el valor nuevo y después borra el original (si la cuenta está en el máximo, borra primero y vuelve a
-  guardar; si ese alta falla, restaura el original). El lugar cambia de `id` y pasa al final de la lista.
+- **Editar un lugar guardado:** cambiar el nombre o «Recibir avisos» llama a `PATCH /api/lugares/{id}`, conservando el mismo `id`, la ubicación y el orden en la lista.
 
 ## Avisos push (PT-28, PT-47)
 
@@ -300,6 +297,14 @@ Con FCM:
 - Revisión manual: `./gradlew :app:dependencies --configuration releaseRuntimeClasspath | grep -i analytics` no devuelve
   nada, con y sin `google-services.json`.
 - El manifiesto de FCM apaga la exportación de métricas de entrega a BigQuery.
+
+## Cuadrilla (PT-27)
+
+Solo visible para cuentas con rol `Cuadrilla`. Dirección **01 Modo misión** (alto contraste oscuro, acento ámbar, objetivos ≥ 60 dp) con la opción **Botones grandes (manos libres)** de **03 Manos libres** (una orden por pantalla, tipografía grande, botones ≥ 88–112 dp).
+
+- **Órdenes propias:** `GET /api/cuadrillas/mis-ordenes` (abiertas: `Asignada` y `Observada`) y detalle `GET /api/cuadrillas/ordenes/{id}`. Un 403 o 404 (orden ajena, reasignada o eliminada) la quita de la lista y muestra el mensaje del servidor.
+- **Mapa y ruta segura:** reutiliza `AlertaMap`, `RouteRepository` y el respaldo sin conexión `TeamOfflineRouteFallback` (PT-62) mostrando la hora de la copia de restricciones («Restricciones al …»).
+- **Ejecución y cola sin conexión:** `POST /api/cuadrillas/ordenes/{id}/ejecutar` (`multipart/form-data` con `resultado` en `Resuelto`, `NoResuelto`, `Observado`, `observacion?`, `lat`/`lon`, `fechaDispositivo` ISO 8601 con zona horaria y `foto?` achicada sin EXIF). Cada ejecución se guarda primero en Room (`alerta-crucena.db`, tabla `ejecuciones_pendientes`, migración 1→2) con una sola clave UUID en `Idempotency-Key` que se repite en cada reintento de WorkManager (`alerta-envio-ejecuciones`, con red y espera exponencial). Tanto `201` como `200` (`Idempotent-Replayed: true`) la marcan enviada una sola vez y borran la foto local; `400`, `403`, `404`, `409` y `422` no se reintentan.
 
 ## Validador (PT-25)
 

@@ -3,11 +3,13 @@ package com.visordatossig.alerta
 import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import com.visordatossig.alerta.cuadrilla.CuadrillaRepository
 import com.visordatossig.alerta.offline.OfflineCopyCoordinator
 import com.visordatossig.alerta.push.AlertaNotifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import dagger.hilt.android.HiltAndroidApp
 import org.maplibre.android.MapLibre
 import javax.inject.Inject
@@ -21,6 +23,9 @@ class AlertaApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var offlineCopy: OfflineCopyCoordinator
 
+    @Inject
+    lateinit var cuadrillaRepository: CuadrillaRepository
+
     /** Vive lo que vive el proceso (sigue la sesión para la copia sin conexión del equipo). */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -32,6 +37,8 @@ class AlertaApplication : Application(), Configuration.Provider {
         if (BuildConfig.PUSH_FCM) AlertaNotifications.createChannel(this)
         // Ruteo sin conexión (D43, PT-62): solo las cuentas del equipo descargan la copia; al salir se borra.
         offlineCopy.start(appScope)
+        // Si quedaron ejecuciones de cuadrilla en cola sin enviar, las reprograma al abrir la app.
+        appScope.launch(Dispatchers.IO) { cuadrillaRepository.scheduleIfPending() }
     }
 
     override val workManagerConfiguration: Configuration

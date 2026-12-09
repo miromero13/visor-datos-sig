@@ -6,9 +6,14 @@ import com.visordatossig.alerta.auth.AuthRepository
 import com.visordatossig.alerta.auth.CredentialManagerGoogleIdTokenProvider
 import com.visordatossig.alerta.auth.GoogleIdTokenProvider
 import com.visordatossig.alerta.config.AppConfig
+import com.visordatossig.alerta.cuadrilla.CuadrillaRepository
+import com.visordatossig.alerta.cuadrilla.ExecutionSender
+import com.visordatossig.alerta.cuadrilla.PendingExecutionDao
+import com.visordatossig.alerta.cuadrilla.WorkManagerExecutionScheduler
 import com.visordatossig.alerta.network.AlertaAuthApi
 import com.visordatossig.alerta.network.ApiJson
 import com.visordatossig.alerta.network.AuthInterceptor
+import com.visordatossig.alerta.network.CuadrillasApi
 import com.visordatossig.alerta.network.IncidentesApi
 import com.visordatossig.alerta.network.MapServerApi
 import com.visordatossig.alerta.location.FusedLocationProvider
@@ -178,10 +183,34 @@ object AppModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AlertaDatabase =
-        Room.databaseBuilder(context, AlertaDatabase::class.java, AlertaDatabase.NAME).build()
+        Room.databaseBuilder(context, AlertaDatabase::class.java, AlertaDatabase.NAME)
+            .addMigrations(AlertaDatabase.MIGRATION_1_2)
+            .build()
 
     @Provides
     fun providePendingReportDao(database: AlertaDatabase): PendingReportDao = database.pendingReports()
+
+    @Provides
+    fun providePendingExecutionDao(database: AlertaDatabase): PendingExecutionDao = database.pendingExecutions()
+
+    @Provides
+    @Singleton
+    fun provideCuadrillasApi(@Named(AUTHED) client: OkHttpClient, config: AppConfig, json: Json): CuadrillasApi =
+        retrofit(client, config, json).create(CuadrillasApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideExecutionSender(dao: PendingExecutionDao, api: CuadrillasApi, clock: Clock): ExecutionSender =
+        ExecutionSender(dao, api, clock)
+
+    @Provides
+    @Singleton
+    fun provideCuadrillaRepository(
+        @ApplicationContext context: Context,
+        dao: PendingExecutionDao,
+        sender: ExecutionSender,
+        api: CuadrillasApi,
+    ): CuadrillaRepository = CuadrillaRepository(dao, sender, api, WorkManagerExecutionScheduler(context))
 
     @Provides
     @Singleton

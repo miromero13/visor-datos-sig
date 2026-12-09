@@ -125,64 +125,49 @@ class PlacesRepositoryTest {
     }
 
     @Test
-    fun changingNoticesSavesTheNewPlaceFirstAndThenDeletesTheOldOne() = runTest {
-        server.enqueue(creado(TRABAJO, recibir = false))
-        server.enqueue(MockResponse().setResponseCode(204))
+    fun changingNoticesUsesPatchAndKeepsTheSamePlaceId() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":${lugarJson(CASA, "Casa", recibir = false)},"meta":{}}"""))
 
         val result = repository.setRecibirAvisos(casa, enabled = false)
 
-        val post = server.takeRequest()
-        assertEquals("POST /api/lugares", "${post.method} ${post.path}")
-        val body = ApiJson.parseToJsonElement(post.body.readUtf8()).jsonObject
-        assertEquals("Casa", body["nombre"]!!.jsonPrimitive.content)
+        val patch = server.takeRequest()
+        assertEquals("PATCH /api/lugares/$CASA", "${patch.method} ${patch.path}")
+        val body = ApiJson.parseToJsonElement(patch.body.readUtf8()).jsonObject
         assertEquals(false, body["recibirAvisos"]!!.jsonPrimitive.boolean)
-        assertEquals("DELETE /api/lugares/$CASA", server.takeRequest().let { "${it.method} ${it.path}" })
-        assertEquals(TRABAJO, (result as ApiResult.Ok).data.id)
+        assertTrue("nombre" !in body)
+        assertTrue("lat" !in body)
+        assertTrue("lon" !in body)
+        assertEquals(CASA, (result as ApiResult.Ok).data.id)
         assertEquals(false, result.data.recibirAvisos)
+        assertEquals(1, server.requestCount)
     }
 
     @Test
-    fun atTheLimitChangingNoticesDeletesFirstAndSavesAgain() = runTest {
-        server.enqueue(problem(409, "Ya guardaste 10 lugares, el máximo. Borrá uno para guardar otro."))
-        server.enqueue(MockResponse().setResponseCode(204))
-        server.enqueue(creado(TRABAJO, recibir = false))
+    fun renameUsesPatchWithTrimmedNameAndValidatesLength() = runTest {
+        assertEquals(ApiResult.Problem(400, PlacesMessages.NOMBRE_INVALIDO), repository.rename(casa, "   "))
+        assertEquals(ApiResult.Problem(400, PlacesMessages.NOMBRE_INVALIDO), repository.rename(casa, "x".repeat(101)))
+        assertEquals(ApiResult.Ok(casa), repository.rename(casa, "  Casa  "))
+        assertEquals(0, server.requestCount)
 
-        val result = repository.setRecibirAvisos(casa, enabled = false)
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":${lugarJson(CASA, "Casa nueva", recibir = true)},"meta":{}}"""))
 
-        assertEquals("POST /api/lugares", server.takeRequest().let { "${it.method} ${it.path}" })
-        assertEquals("DELETE /api/lugares/$CASA", server.takeRequest().let { "${it.method} ${it.path}" })
-        assertEquals("POST /api/lugares", server.takeRequest().let { "${it.method} ${it.path}" })
-        assertEquals(false, (result as ApiResult.Ok).data.recibirAvisos)
+        val result = repository.rename(casa, "  Casa nueva  ")
+
+        val patch = server.takeRequest()
+        assertEquals("PATCH /api/lugares/$CASA", "${patch.method} ${patch.path}")
+        val body = ApiJson.parseToJsonElement(patch.body.readUtf8()).jsonObject
+        assertEquals("Casa nueva", body["nombre"]!!.jsonPrimitive.content)
+        assertTrue("recibirAvisos" !in body)
+        assertEquals("Casa nueva", (result as ApiResult.Ok).data.nombre)
     }
 
     @Test
-    fun ifTheSecondSaveFailsTheOriginalPlaceIsRestored() = runTest {
-        server.enqueue(problem(409, "Ya guardaste 10 lugares, el máximo. Borrá uno para guardar otro."))
-        server.enqueue(MockResponse().setResponseCode(204))
-        server.enqueue(problem(503, "Las notificaciones no están disponibles. Volvé a intentar en unos minutos."))
-        server.enqueue(creado(TRABAJO, recibir = true))
+    fun patchErrorsReturnTheServerProblemOrNetwork() = runTest {
+        server.enqueue(problem(404, "El lugar no existe."))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
 
-        val result = repository.setRecibirAvisos(casa, enabled = false)
-
-        repeat(3) { server.takeRequest() }
-        val restore = ApiJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
-        assertEquals("Casa", restore["nombre"]!!.jsonPrimitive.content)
-        assertEquals(true, restore["recibirAvisos"]!!.jsonPrimitive.boolean)
-        assertEquals(ApiResult.Problem(503, "Las notificaciones no están disponibles. Volvé a intentar en unos minutos."), result)
-    }
-
-    @Test
-    fun ifTheOldPlaceCannotBeDeletedTheNewCopyIsRemoved() = runTest {
-        server.enqueue(creado(TRABAJO, recibir = false))
-        server.enqueue(problem(503, "Las notificaciones no están disponibles. Volvé a intentar en unos minutos."))
-        server.enqueue(MockResponse().setResponseCode(204))
-
-        val result = repository.setRecibirAvisos(casa, enabled = false)
-
-        server.takeRequest()
-        server.takeRequest()
-        assertEquals("DELETE /api/lugares/$TRABAJO", server.takeRequest().let { "${it.method} ${it.path}" })
-        assertEquals(ApiResult.Problem(503, "Las notificaciones no están disponibles. Volvé a intentar en unos minutos."), result)
+        assertEquals(ApiResult.Problem(404, "El lugar no existe."), repository.setRecibirAvisos(casa, enabled = false))
+        assertTrue(repository.rename(casa, "Otro") is ApiResult.Network)
     }
 
     @Test
