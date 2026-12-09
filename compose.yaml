@@ -53,6 +53,9 @@ services:
         condition: service_healthy
     restart: "no"
   api:
+    # Coolify domains (D22), internal port 8080: https://api-alerta.devhooh.com:8080 (Alerta Cruceña, Android release)
+    # and https://api-sig.devhooh.com:8080 (water module). Coolify's Traefik terminates TLS and forwards the WebSocket
+    # upgrade of the SignalR hub /hubs/operacion without extra labels; keep a single replica (no sticky sessions).
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -62,29 +65,98 @@ services:
         condition: service_completed_successfully
     volumes:
       - sig-evidence-data:/app/uploads/evidencias
+      - alerta-fotos-data:/app/uploads/incidentes
       - alerta-grafo-data:/app/grafo:ro
+      - alerta-fcm-data:/app/fcm:ro
       - sig-sql-password:/run/secrets/sql:ro
       - sig-jwt-key:/run/secrets/jwt:ro
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://sig.devhooh.com}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://sig.devhooh.com,https://alerta.devhooh.com}
       MSSQL_SA_PASSWORD_FILE: /run/secrets/sql/password
       Jwt__SigningKey_FILE: /run/secrets/jwt/password
-      # Road graph (alerta-core): folder of the alerta-grafo-data volume. Optional tuning:
-      # Ruteo__ToleranciaMetros, Ruteo__MaxAjusteMetros, Ruteo__IntervaloRecargaSegundos.
+      # Every value below is optional: an empty value keeps the API default (backend/README.md, «Variables de
+      # entorno»). Set them in the Coolify resource; no secret goes here.
+      # Session and rate limits.
+      Auth__InactivityMinutes: ${Auth__InactivityMinutes:-}
+      Auth__RefreshDays: ${Auth__RefreshDays:-}
+      RateLimits__Login__MaxFallosPorUsuario: ${RateLimits__Login__MaxFallosPorUsuario:-}
+      RateLimits__Login__MaxFallosPorIp: ${RateLimits__Login__MaxFallosPorIp:-}
+      RateLimits__Login__VentanaSegundos: ${RateLimits__Login__VentanaSegundos:-}
+      RateLimits__PorCuenta__PermitLimit: ${RateLimits__PorCuenta__PermitLimit:-}
+      RateLimits__PorCuenta__WindowSeconds: ${RateLimits__PorCuenta__WindowSeconds:-}
+      RateLimits__Incidentes__PermitLimit: ${RateLimits__Incidentes__PermitLimit:-}
+      RateLimits__Incidentes__WindowSeconds: ${RateLimits__Incidentes__WindowSeconds:-}
+      # Alerta Cruceña accounts: Google OAuth client IDs (comma form; empty = POST /api/auth/google answers 503) and
+      # the e-mails of the first administrators (personal data: only in the deployment configuration).
+      GoogleAuth__ClientIds: ${GoogleAuth__ClientIds:-}
+      AlertaCrucena__AdministradoresIniciales: ${AlertaCrucena__AdministradoresIniciales:-}
+      # Road graph (alerta-core): folder of the alerta-grafo-data volume, plus tuning.
       Ruteo__DirectorioGrafo: /app/grafo
+      Ruteo__ToleranciaMetros: ${Ruteo__ToleranciaMetros:-}
+      Ruteo__MaxAjusteMetros: ${Ruteo__MaxAjusteMetros:-}
+      Ruteo__IntervaloRecargaSegundos: ${Ruteo__IntervaloRecargaSegundos:-}
+      Ruteo__MaxTramosPorConsulta: ${Ruteo__MaxTramosPorConsulta:-}
+      # Incidents: photos (reports and crew executions) on the alerta-fotos-data volume, plus tuning.
+      Incidentes__FotosPath: /app/uploads/incidentes
+      Incidentes__IntervaloExpiracionSegundos: ${Incidentes__IntervaloExpiracionSegundos:-}
+      Incidentes__FusionDistanciaMetros: ${Incidentes__FusionDistanciaMetros:-}
+      Incidentes__FusionVentanaMinutos: ${Incidentes__FusionVentanaMinutos:-}
+      Incidentes__MaxPublicos: ${Incidentes__MaxPublicos:-}
+      Incidentes__MaxAjusteMetros: ${Incidentes__MaxAjusteMetros:-}
+      Incidentes__IdempotenciaDias: ${Incidentes__IdempotenciaDias:-}
+      # Saved places, notifications and photo retention.
+      Lugares__MaxPorCuenta: ${Lugares__MaxPorCuenta:-}
+      Notificaciones__AnillosH3: ${Notificaciones__AnillosH3:-}
+      Notificaciones__LoteCuentas: ${Notificaciones__LoteCuentas:-}
+      Retencion__IntervaloSegundos: ${Retencion__IntervaloSegundos:-}
+      Retencion__LoteMaximo: ${Retencion__LoteMaximo:-}
+      # Firebase Cloud Messaging. The service-account JSON is a FILE in the alerta-fcm-data volume (mounted read-only
+      # at /app/fcm, readable by uid 10001), never a value: Fcm__CredentialsFile is only its path, for example
+      # /app/fcm/<archivo>.json. Without it or without Fcm__ProjectId pushes are logged, not sent.
+      Fcm__CredentialsFile: ${Fcm__CredentialsFile:-}
+      Fcm__ProjectId: ${Fcm__ProjectId:-}
+      Fcm__TimeoutSegundos: ${Fcm__TimeoutSegundos:-}
+      Fcm__Reintentos: ${Fcm__Reintentos:-}
+      Fcm__MaxParalelo: ${Fcm__MaxParalelo:-}
+      Fcm__TamanoLote: ${Fcm__TamanoLote:-}
+      Fcm__RetrasoBaseMilisegundos: ${Fcm__RetrasoBaseMilisegundos:-}
+      # Spatial analysis (E9). Without UmbralMinutos AND UmbralJustificacion the accessibility indicator is null.
+      Analisis__UmbralMinutos: ${Analisis__UmbralMinutos:-}
+      Analisis__UmbralJustificacion: ${Analisis__UmbralJustificacion:-}
+      Analisis__GiAnillos: ${Analisis__GiAnillos:-}
+      Analisis__GiAlfa: ${Analisis__GiAlfa:-}
+      Analisis__RecargaDatosSegundos: ${Analisis__RecargaDatosSegundos:-}
+      Analisis__MaxTramosSusceptibilidad: ${Analisis__MaxTramosSusceptibilidad:-}
+      Analisis__MaxEscenarios: ${Analisis__MaxEscenarios:-}
+      # Rain alert from Open-Meteo (E9.4).
+      AlertaLluvia__BaseUrl: ${AlertaLluvia__BaseUrl:-}
+      AlertaLluvia__Latitud: ${AlertaLluvia__Latitud:-}
+      AlertaLluvia__Longitud: ${AlertaLluvia__Longitud:-}
+      AlertaLluvia__IntervaloSondeoSegundos: ${AlertaLluvia__IntervaloSondeoSegundos:-}
+      AlertaLluvia__HorasObservadas: ${AlertaLluvia__HorasObservadas:-}
+      AlertaLluvia__HorasPronostico: ${AlertaLluvia__HorasPronostico:-}
+      AlertaLluvia__TimeoutSegundos: ${AlertaLluvia__TimeoutSegundos:-}
+      AlertaLluvia__DesactualizadoHoras: ${AlertaLluvia__DesactualizadoHoras:-}
+      AlertaLluvia__RadioDrenajeMetros: ${AlertaLluvia__RadioDrenajeMetros:-}
     ports:
       - "127.0.0.1:${API_PORT:-5000}:8080"
     restart: unless-stopped
   frontend:
+    # Coolify domains (D22), internal port 80: https://alerta.devhooh.com (public map and /panel) and
+    # https://sig.devhooh.com (VisorDatosSIG landing, VITE_SIG_LANDING_HOSTS).
     build:
       # Repo-root context: the image also builds engine/alerta-wasm (Mesa de escenarios).
       # frontend/Dockerfile.dockerignore limits what is sent.
       context: .
       dockerfile: frontend/Dockerfile
+      # Public values embedded in the bundle at build time (never a secret): changing them needs a rebuild.
       args:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-https://api-sig.devhooh.com}
+        VITE_MAP_SERVER_URL: ${VITE_MAP_SERVER_URL:-https://maps.devhooh.com}
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+        VITE_SIG_LANDING_HOSTS: ${VITE_SIG_LANDING_HOSTS:-sig.devhooh.com,sig.*}
     expose:
       - "80"
     restart: unless-stopped
@@ -99,6 +171,8 @@ volumes:
   sig-sqlserver-data:
   sig-evidence-data:
   alerta-grafo-data:
+  alerta-fotos-data:
+  alerta-fcm-data:
   sig-sql-password:
   sig-jwt-key:
   sig-admin-password:

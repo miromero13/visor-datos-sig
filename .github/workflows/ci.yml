@@ -41,6 +41,30 @@ jobs:
       - name: Pruebas de preparación de secretos
         run: sh backend/scripts/test-container-secrets.sh
 
+  images:
+    name: Imágenes Docker · compose config y build (sin push)
+    runs-on: ubuntu-latest
+    env:
+      # compose.yaml solo usa ${VAR:-...}: sin variables definidas toma los valores por defecto (no hace falta .env).
+      COMPOSE_PROJECT_NAME: visor-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: docker compose config
+        run: docker compose -f compose.yaml config --quiet
+      - name: Build de todas las imágenes del stack (secret-init, sqlserver, init, api, frontend)
+        run: docker compose -f compose.yaml build
+      - name: La imagen de la API trae libalerta_ffi.so y las carpetas de los volúmenes
+        run: >-
+          docker run --rm --entrypoint /bin/sh visor-ci-api -c
+          'test -f /app/libalerta_ffi.so && test -d /app/uploads/incidentes && test -d /app/grafo && test -d /app/fcm'
+      - name: La imagen web responde /healthz y sirve la SPA
+        run: |
+          docker run -d --name visor-ci-web -p 127.0.0.1:8088:80 visor-ci-frontend
+          curl --fail --silent --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8088/healthz
+          curl --fail --silent --output /dev/null http://127.0.0.1:8088/panel
+          docker rm -f visor-ci-web
+
   web:
     name: Web · pruebas y build
     runs-on: ubuntu-latest

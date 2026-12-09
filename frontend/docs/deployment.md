@@ -22,8 +22,8 @@ docker compose -f compose.yaml ps
 El frontend usa como contexto la **raíz del repositorio** y `frontend/Dockerfile`
 (`context: .`, `dockerfile: frontend/Dockerfile`), porque la imagen compila también
 el paquete WebAssembly de la Mesa de escenarios desde `engine/alerta-wasm`: una
-etapa `wasm` (`rust:1-bookworm` + wasm-pack 0.15.1, `wasm-pack build --release
---target web`) que la etapa de Node copia antes de `npm run build`. El contexto se
+etapa `wasm` (`rust:1.100.1-bookworm`, la misma versión fijada en la etapa nativa de
+`backend/Dockerfile`, + wasm-pack 0.15.1, `wasm-pack build --release --target web`) que la etapa de Node copia antes de `npm run build`. El contexto se
 filtra con `frontend/Dockerfile.dockerignore` (BuildKit), no con el `.dockerignore`
 de la raíz: solo entran `frontend/` y `engine/`, sin `node_modules`, `target/`,
 `pkg*/` ni archivos `.env`. El paquete nunca se versiona; sin él `npm run build`
@@ -36,7 +36,10 @@ La API conserva el puerto interno 8080 y el enlace local
 `127.0.0.1:${API_PORT:-5000}:8080`. Espera SQL saludable e inicialización exitosa;
 el frontend no depende de esos servicios. SQL solo expone 1433 en la red interna,
 sin publicarlo en el host. Los volúmenes conservan la base nueva y las evidencias
-en `/app/uploads/evidencias`; no se usa ni importa la base anterior.
+en `/app/uploads/evidencias`, las fotos de Alerta Cruceña en `/app/uploads/incidentes`
+(`alerta-fotos-data`), el grafo en `/app/grafo` (`alerta-grafo-data`) y el archivo de
+Firebase en `/app/fcm` (`alerta-fcm-data`); no se usa ni importa la base anterior.
+Respaldos, monitoreo y runbook de despliegue: `docs/fair/operacion/`.
 La compilación no requiere secretos. `secret-init` los genera automáticamente al
 primer arranque del servidor, en volúmenes privados persistentes; ante claves
 parciales, permisos incorrectos o archivos ausentes, el arranque falla cerrado.
@@ -90,9 +93,9 @@ los estilos del servidor de mapas propio; no se pide nada a
   en cada mapa y se agrega al pie de las capturas PNG e impresiones.
 - El mapa base llega hasta zoom 14; por encima se amplía sin detalle nuevo.
   No hay imagen satelital ni relieve: la vista 3D es una perspectiva inclinada.
-- Como `VITE_API_BASE_URL`, se incorpora al bundle durante la compilación. El
-  `Dockerfile` actual no la recibe como argumento, así que la imagen usa el valor
-  por defecto.
+- Como `VITE_API_BASE_URL`, se incorpora al bundle durante la compilación: el
+  `Dockerfile` la recibe como argumento (`ARG VITE_MAP_SERVER_URL`) y `compose.yaml`
+  la pasa con `${VITE_MAP_SERVER_URL:-https://maps.devhooh.com}`.
 - El servidor de mapas debe admitir por CORS el origen de esta web
   (`https://sig.devhooh.com`). Es configuración de entorno del servidor de mapas
   (`CORS_ORIGINS` en Coolify), no código; revisarla antes de dar el despliegue
@@ -108,7 +111,8 @@ público, D40) ofrecen "Ingresá con Google" con Google Identity Services.
 | `VITE_GOOGLE_CLIENT_ID` | sin valor | ID de cliente OAuth **web** del proyecto de Google Cloud. Debe estar también en `GoogleAuth__ClientIds` de la API. |
 
 - Sin la variable no se carga ningún script de Google y `/panel` muestra solo el
-  ingreso con cuenta local.
+  ingreso con cuenta local. `compose.yaml` la pasa como argumento de compilación
+  (`${VITE_GOOGLE_CLIENT_ID:-}`): definirla en Coolify y reconstruir la imagen.
 - Con la variable, el script `https://accounts.google.com/gsi/client` se carga
   solo cuando se muestra el botón. El ID de cliente no es secreto, pero como las
   demás `VITE_*` se incorpora al bundle al compilar: el `Dockerfile` la recibe
@@ -137,10 +141,17 @@ público, D40) ofrecen "Ingresá con Google" con Google Identity Services.
 ## Coolify y dominios
 
 En el recurso existente `visor-datos-sig`, seleccionar Docker Compose con directorio
-base `/` y archivo `/compose.yaml`. Asignar ambos dominios en ese mismo recurso:
+base `/` y archivo `/compose.yaml`. Asignar los dominios (D22) en ese mismo recurso,
+separados por coma en cada servicio:
 
-- Servicio `frontend`: `https://sig.devhooh.com`, puerto interno 80.
-- Servicio `api`: `https://api-sig.devhooh.com:8080`, puerto interno 8080.
+- Servicio `frontend`: `https://alerta.devhooh.com,https://sig.devhooh.com`, puerto interno 80.
+- Servicio `api`: `https://api-alerta.devhooh.com:8080,https://api-sig.devhooh.com:8080`,
+  puerto interno 8080. La app Android release usa `api-alerta`; la web, la URL de
+  `VITE_API_BASE_URL`.
+
+El Traefik de Coolify reenvía el WebSocket del hub `/hubs/operacion` sin etiquetas
+extra; `api` corre en una sola réplica. Paso a paso completo:
+`docs/fair/operacion/despliegue.md`.
 
 El sufijo `:8080` indica a Coolify el puerto interno de la API; la URL pública que
 usa el frontend sigue siendo `https://api-sig.devhooh.com`.
@@ -181,17 +192,19 @@ Ver detalles y validación SQL/Docker pendiente en la guía enlazada.
 
 | Variable pública de la API | Valor por defecto | Uso |
 |---|---|---|
-| `CORS_ALLOWED_ORIGINS` | `https://sig.devhooh.com` | Orígenes permitidos, separados por comas. |
+| `CORS_ALLOWED_ORIGINS` | `https://sig.devhooh.com,https://alerta.devhooh.com` | Orígenes permitidos, separados por comas. |
 
 El servicio `api` de `compose.yaml` pasa explícitamente esta variable al contenedor
-con `${CORS_ALLOWED_ORIGINS:-https://sig.devhooh.com}`. Configurarla en Coolify
+con `${CORS_ALLOWED_ORIGINS:-https://sig.devhooh.com,https://alerta.devhooh.com}`, igual
+que el resto de las variables de la API (lista completa en el bloque «Variables de
+entorno» del `README.md` de la raíz). Configurarla en Coolify
 permite sobrescribir el valor por defecto; no basta con definirla allí sin incluirla
 en el entorno del servicio Compose. No es un secreto ni un argumento de compilación.
 
 `map-server` permanece como recurso separado, únicamente para mapas.
 No usar ni modificar el recurso Alerta Cruceña.
 Antes de dar el despliegue por terminado, confirmar que el CORS de la API admite
-exactamente `https://sig.devhooh.com` con credenciales y que las cookies
+exactamente `https://sig.devhooh.com` y `https://alerta.devhooh.com` con credenciales y que las cookies
 de autenticación funcionan por HTTPS.
 El proxy de desarrollo de Vite no existe en producción: nginx no redirige la API.
 
@@ -200,9 +213,11 @@ El proxy de desarrollo de Vite no existe en producción: nginx no redirige la AP
 ```sh
 curl --fail https://sig.devhooh.com/healthz
 curl --fail --head https://sig.devhooh.com/login
+curl --fail https://alerta.devhooh.com/healthz
+curl --fail --head https://alerta.devhooh.com/panel
 ```
 
-El primer comando debe devolver `ok`; una recarga directa de `/login` debe
+Los comandos de `/healthz` deben devolver `ok`; una recarga directa de `/login` debe
 servir la SPA. Comprobar en el navegador que JavaScript, CSS y fuentes locales
 cargan con sus tipos MIME correctos, y que el inicio de sesión usa la API HTTPS
 esperada sin errores CORS. Los assets inexistentes devuelven 404, no HTML.

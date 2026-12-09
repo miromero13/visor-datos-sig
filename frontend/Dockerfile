@@ -3,8 +3,9 @@
 #   docker build -f frontend/Dockerfile .
 # The context is filtered by frontend/Dockerfile.dockerignore (BuildKit), not by the root .dockerignore.
 
-# alerta-core in WebAssembly (engine/alerta-wasm, wasm-pack --target web); same Rust image as the backend native stage.
-FROM rust:1-bookworm AS wasm
+# alerta-core in WebAssembly (engine/alerta-wasm, wasm-pack --target web); same pinned Rust image as the backend
+# native stage (rustc 1.100.1) and the same wasm-pack as CI (0.15.1).
+FROM rust:1.100.1-bookworm AS wasm
 ARG WASM_PACK_VERSION=0.15.1
 RUN rustup target add wasm32-unknown-unknown \
  && cargo install wasm-pack --version "$WASM_PACK_VERSION" --locked

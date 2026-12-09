@@ -29,8 +29,11 @@ docker compose up --build
 
 ## Variables de entorno
 
-El stack de `compose.yaml` (producción; en local no se usa Docker). Cada componente documenta todas sus variables en
-su README, en la sección «Variables de entorno»:
+El stack de `compose.yaml` (producción en Coolify; en local no se usa Docker). Este bloque es la lista completa de
+lo que el stack desplegado recibe: las variables del host que `compose.yaml` interpola (se cargan en el recurso de
+Coolify), las que fija `compose.yaml`, las de los scripts de operación (`scripts/ops/`,
+[docs/fair/operacion/](docs/fair/operacion/README.md)) y las de CI. Cada componente documenta todas sus variables
+en su README, en la sección «Variables de entorno»:
 [backend](backend/README.md#variables-de-entorno), [frontend](frontend/README.md#variables-de-entorno),
 [alerta-crusena](alerta-crusena/README.md#variables-de-entorno), [mobile](mobile/README.md#variables-de-entorno),
 [analysis](analysis/README.md#variables-de-entorno), [engine](engine/README.md#variables-de-entorno)
@@ -42,17 +45,159 @@ su README, en la sección «Variables de entorno»:
 tal cual: sus variables están en [map-server/README.md](map-server/README.md). Las reglas para agregar variables
 están en [AGENTS.md](AGENTS.md).
 
+Vacía o sin definir, cada variable de la API toma su valor por defecto (el que dice cada línea). `compose.yaml` no
+pasa, a propósito, `ConnectionStrings__*` ni `Jwt__SigningKey` (los modos de contenedor los arman desde los archivos
+de `secret-init`), ni `Evidence__StoragePath` y `Reports__*` del módulo de agua, que siguen con sus valores por
+defecto (`backend/README.md`).
+
 ```bash
-# --- Variables del host que interpola compose.yaml ---
-# Orígenes web permitidos por la API, separados por comas. Opcional; por defecto https://sig.devhooh.com. No es secreto.
+# --- Variables del host que interpola compose.yaml: generales ---
+# Orígenes web permitidos por la API, separados por comas. Opcional; por defecto
+# https://sig.devhooh.com,https://alerta.devhooh.com (sig: módulo de agua; alerta: D22). No es secreto.
 export CORS_ALLOWED_ORIGINS=https://sig.devhooh.com,https://alerta.devhooh.com
 # Puerto de la API en 127.0.0.1 del host. Opcional; por defecto 5000. No es secreto.
 export API_PORT=5000
 # Usuario de la primera cuenta Administrador del módulo de agua. Opcional; por defecto sig-admin. No es secreto.
 export SIG_BOOTSTRAP_ADMIN_USERNAME=sig-admin
-# URL de la API incrustada en la web al compilar la imagen. Opcional; por defecto https://api-sig.devhooh.com.
+
+# --- Variables del host que interpola compose.yaml: api, sesión y límites ---
+# Minutos de inactividad que cierran la sesión. Opcional; por defecto 30. No es secreto.
+export Auth__InactivityMinutes=30
+# Días de vida del refresh token («recordarme»). Opcional; por defecto 14. No es secreto.
+export Auth__RefreshDays=14
+# Fallos de inicio de sesión local por usuario antes de bloquear. Opcional; por defecto 5. No es secreto.
+export RateLimits__Login__MaxFallosPorUsuario=5
+# Fallos de inicio de sesión local por IP antes de bloquear. Opcional; por defecto 20. No es secreto.
+export RateLimits__Login__MaxFallosPorIp=20
+# Ventana en segundos del bloqueo de inicio de sesión. Opcional; por defecto 900. No es secreto.
+export RateLimits__Login__VentanaSegundos=900
+# Solicitudes por cuenta de Alerta Cruceña en cada ventana. Opcional; por defecto 30. No es secreto.
+export RateLimits__PorCuenta__PermitLimit=30
+# Ventana en segundos del límite por cuenta. Opcional; por defecto 60. No es secreto.
+export RateLimits__PorCuenta__WindowSeconds=60
+# Reportes permitidos por cuenta en cada ventana. Opcional; por defecto 5. No es secreto.
+export RateLimits__Incidentes__PermitLimit=5
+# Ventana en segundos del límite de reportes. Opcional; por defecto 300. No es secreto.
+export RateLimits__Incidentes__WindowSeconds=300
+
+# --- Variables del host que interpola compose.yaml: api, cuentas de Alerta Cruceña ---
+# IDs de cliente OAuth de Google (Android y web), separados por comas. Opcional; sin valor por defecto (sin él,
+# POST /api/auth/google responde 503). compose.yaml pasa solo esta forma, no GoogleAuth__ClientIds__0, __1.
+# No es secreto (identificador público).
+export GoogleAuth__ClientIds=<id-cliente-android>,<id-cliente-web>
+# Correos de Google verificados que reciben el rol Administrador al entrar, separados por comas. Opcional; sin valor
+# por defecto. No es secreto, pero es dato personal: solo en la configuración del recurso de Coolify.
+export AlertaCrucena__AdministradoresIniciales=<correo-1>,<correo-2>
+
+# --- Variables del host que interpola compose.yaml: api, ruteo ---
+# Tolerancia en metros para decidir que una ruta cruza un tramo restringido. Opcional; por defecto 15. No es secreto.
+export Ruteo__ToleranciaMetros=15
+# Distancia máxima en metros para ajustar un punto a la red. Opcional; por defecto 250. No es secreto.
+export Ruteo__MaxAjusteMetros=250
+# Segundos entre recargas del grafo vigente y de las restricciones. Opcional; por defecto 60. No es secreto.
+export Ruteo__IntervaloRecargaSegundos=60
+# Tramos por GET /api/tramos y por re-validación (1 a 5000). Opcional; por defecto 200. No es secreto.
+export Ruteo__MaxTramosPorConsulta=200
+
+# --- Variables del host que interpola compose.yaml: api, incidentes ---
+# Segundos entre pasadas que vencen incidentes Validados o Derivados. Opcional; por defecto 60. No es secreto.
+export Incidentes__IntervaloExpiracionSegundos=60
+# Distancia en metros para sugerir fusión con otro reporte. Opcional; por defecto 100. No es secreto.
+export Incidentes__FusionDistanciaMetros=100
+# Ventana en minutos para sugerir fusión. Opcional; por defecto 180. No es secreto.
+export Incidentes__FusionVentanaMinutos=180
+# Máximo de incidentes en el mapa público. Opcional; por defecto 1000. No es secreto.
+export Incidentes__MaxPublicos=1000
+# Distancia máxima en metros para ajustar un reporte a la red. Opcional; por defecto 50. No es secreto.
+export Incidentes__MaxAjusteMetros=50
+# Días que se recuerda cada Idempotency-Key (7 a 365). Opcional; por defecto 7. No es secreto.
+export Incidentes__IdempotenciaDias=7
+
+# --- Variables del host que interpola compose.yaml: api, lugares, notificaciones y retención ---
+# Lugares guardados por cuenta (1 a 1000). Opcional; por defecto 10. No es secreto.
+export Lugares__MaxPorCuenta=10
+# Anillos H3 alrededor del incidente para avisar a un lugar (0 a 5). Opcional; por defecto 1. No es secreto.
+export Notificaciones__AnillosH3=1
+# Cuentas por lote al armar los avisos (1 a 1000). Opcional; por defecto 500. No es secreto.
+export Notificaciones__LoteCuentas=500
+# Segundos entre pasadas de borrado de fotos vencidas (1 a 604800). Opcional; por defecto 3600. No es secreto.
+export Retencion__IntervaloSegundos=3600
+# Fotos por lote de borrado (1 a 10000). Opcional; por defecto 200. No es secreto.
+export Retencion__LoteMaximo=200
+
+# --- Variables del host que interpola compose.yaml: api, Firebase Cloud Messaging ---
+# Ruta, dentro del contenedor, del JSON de la cuenta de servicio de Firebase copiado al volumen alerta-fcm-data
+# (montado en /app/fcm; docs/fair/operacion/despliegue.md, paso 7). Opcional; sin valor por defecto (sin él o sin
+# Fcm__ProjectId no se envían avisos push). La ruta no es secreta; el archivo sí y nunca va en una variable.
+export Fcm__CredentialsFile=/app/fcm/<archivo>.json
+# ID del proyecto de Firebase. Opcional; sin valor por defecto. No es secreto.
+export Fcm__ProjectId=<id-proyecto-firebase>
+# Segundos de espera por solicitud a FCM (1 a 120). Opcional; por defecto 10. No es secreto.
+export Fcm__TimeoutSegundos=10
+# Reintentos ante 429, 5xx o error de red (0 a 10). Opcional; por defecto 2. No es secreto.
+export Fcm__Reintentos=2
+# Solicitudes simultáneas a FCM (1 a 100). Opcional; por defecto 10. No es secreto.
+export Fcm__MaxParalelo=10
+# Tokens por lote (1 a 10000). Opcional; por defecto 500. No es secreto.
+export Fcm__TamanoLote=500
+# Espera base en milisegundos del reintento exponencial (1 a 60000). Opcional; por defecto 1000. No es secreto.
+export Fcm__RetrasoBaseMilisegundos=1000
+
+# --- Variables del host que interpola compose.yaml: api, análisis espacial (backend/docs/analisis.md) ---
+# Minutos al servicio más cercano por encima de los cuales la población de un hexágono cuenta en el indicador.
+# Opcional; sin valor por defecto (sin él, o sin justificación, el indicador es null). No es secreto.
+export Analisis__UmbralMinutos=<minutos>
+# Fuente o razón del umbral, que devuelve la API. Opcional; sin valor por defecto; el umbral solo se aplica con ella.
 # No es secreto.
+export Analisis__UmbralJustificacion=<fuente-del-umbral>
+# Anillos H3 de la vecindad de Gi* (1..10). Opcional; por defecto 1. No es secreto.
+export Analisis__GiAnillos=1
+# Nivel de significación de las celdas Gi* informadas (0 < α ≤ 0,5). Opcional; por defecto 0.05. No es secreto.
+export Analisis__GiAlfa=0.05
+# Segundos que servicios, población y susceptibilidad leídos de SQL quedan en memoria. Opcional; por defecto 300.
+# No es secreto.
+export Analisis__RecargaDatosSegundos=300
+# Máximo de tramos por consulta de susceptibilidad. Opcional; por defecto 5000. No es secreto.
+export Analisis__MaxTramosSusceptibilidad=5000
+# Máximo de escenarios guardados que lista GET /api/analisis/escenarios. Opcional; por defecto 100. No es secreto.
+export Analisis__MaxEscenarios=100
+
+# --- Variables del host que interpola compose.yaml: api, alerta de lluvia (backend/docs/alerta-lluvia.md) ---
+# URL base del pronóstico horario de Open-Meteo (D35). Opcional; por defecto https://api.open-meteo.com/v1/forecast.
+# No es secreto.
+export AlertaLluvia__BaseUrl=https://api.open-meteo.com/v1/forecast
+# Latitud del punto de referencia de Santa Cruz de la Sierra (-90 a 90). Opcional; por defecto -17.7833. No es secreto.
+export AlertaLluvia__Latitud=-17.7833
+# Longitud del punto de referencia (-180 a 180). Opcional; por defecto -63.1821. No es secreto.
+export AlertaLluvia__Longitud=-63.1821
+# Segundos entre sondeos a Open-Meteo (0 desactiva el sondeo; 0 a 86400). Opcional; por defecto 1800. No es secreto.
+export AlertaLluvia__IntervaloSondeoSegundos=1800
+# Horas pasadas que se suman como lluvia observada (1 a 72). Opcional; por defecto 24. No es secreto.
+export AlertaLluvia__HorasObservadas=24
+# Horas futuras de precipitación pronosticada y vigencia de la lectura (1 a 72). Opcional; por defecto 24.
+# No es secreto.
+export AlertaLluvia__HorasPronostico=24
+# Segundos de espera por solicitud a Open-Meteo (1 a 120). Opcional; por defecto 15. No es secreto.
+export AlertaLluvia__TimeoutSegundos=15
+# Horas tras las cuales la lectura pública se marca desactualizada (1 a 48). Opcional; por defecto 3. No es secreto.
+export AlertaLluvia__DesactualizadoHoras=3
+# Radio en metros para asociar sumideros y canales con tramos de alta susceptibilidad (10 a 2000). Opcional; por
+# defecto 100. No es secreto.
+export AlertaLluvia__RadioDrenajeMetros=100
+
+# --- Variables del host que interpola compose.yaml: argumentos de compilación de la web (frontend/Dockerfile) ---
+# Se incrustan en el bundle al compilar: cambiarlas exige reconstruir la imagen. Nunca llevan un secreto.
+# URL de la API. Opcional; por defecto https://api-sig.devhooh.com (api-alerta.devhooh.com llega al mismo servicio;
+# elegir cuál es decisión del equipo). No es secreto.
 export VITE_API_BASE_URL=https://api-sig.devhooh.com
+# URL del servidor de mapas. Opcional; por defecto https://maps.devhooh.com. No es secreto.
+export VITE_MAP_SERVER_URL=https://maps.devhooh.com
+# ID de cliente OAuth web de Google; tiene que estar también en GoogleAuth__ClientIds. Opcional; sin valor por defecto
+# (sin él no se ofrece el inicio con Google). No es secreto.
+export VITE_GOOGLE_CLIENT_ID=<id-cliente-web>
+# Hosts que muestran la portada de VisorDatosSIG en /, separados por comas. Opcional; por defecto
+# sig.devhooh.com,sig.*. No es secreto.
+export VITE_SIG_LANDING_HOSTS=sig.devhooh.com,sig.*
 
 # --- Fijadas dentro de compose.yaml (referencia; se cambian editando compose.yaml) ---
 # sqlserver: licencia, edición, memoria y contraseña de sa como archivo (lo genera el servicio secret-init).
@@ -63,27 +208,35 @@ export MSSQL_SA_PASSWORD_FILE=<ruta-al-archivo>
 # init (--container-bootstrap): tiempo de los scripts SQL y contraseña inicial como archivo (secret-init).
 export MIGRATION_COMMAND_TIMEOUT=600
 export SIG_BOOTSTRAP_ADMIN_PASSWORD_FILE=<ruta-al-archivo>
-# api (--container-api): entorno, puerto interno, clave JWT como archivo (secret-init) y carpeta del grafo.
+# api (--container-api): entorno, puerto interno, clave JWT como archivo (secret-init), carpeta del grafo (volumen
+# alerta-grafo-data) y carpeta de fotos de reportes y ejecuciones (volumen alerta-fotos-data).
 export ASPNETCORE_ENVIRONMENT=Production
 export ASPNETCORE_URLS=http://+:8080
 export Jwt__SigningKey_FILE=<ruta-al-archivo>
 export Ruteo__DirectorioGrafo=/app/grafo
+export Incidentes__FotosPath=/app/uploads/incidentes
 
-# --- Que compose.yaml todavía no pasa ---
-# La API las lee (ver backend/README.md) y hacen falta para Alerta Cruceña en producción: agregarlas en environment
-# del servicio api. Opcionales para arrancar; sin valor por defecto.
-# IDs de cliente OAuth de Google (Android y web). No es secreto.
-export GoogleAuth__ClientIds=<id-cliente-android>,<id-cliente-web>
-# Correos de las primeras administradoras. Dato personal, no secreto.
-export AlertaCrucena__AdministradoresIniciales=<correo-1>,<correo-2>
-# Firebase Cloud Messaging: la ruta no es secreta; el archivo montado sí.
-export Fcm__CredentialsFile=<ruta-al-archivo>
-export Fcm__ProjectId=<id-proyecto-firebase>
-# Argumentos de compilación de frontend/Dockerfile que compose.yaml no pasa (quedan en sus valores por defecto:
-# https://maps.devhooh.com, vacío y sig.devhooh.com,sig.*). No son secretos.
-export VITE_MAP_SERVER_URL=https://maps.devhooh.com
-export VITE_GOOGLE_CLIENT_ID=<id-cliente-web>
-export VITE_SIG_LANDING_HOSTS=sig.devhooh.com,sig.*
+# --- Scripts de operación (scripts/ops/, en el host de Coolify; docs/fair/operacion/) ---
+# Proyecto Compose del recurso en Coolify (etiqueta com.docker.compose.project; prefijo de los volúmenes).
+# Obligatoria en todos salvo probar-restauracion.sh; sin valor por defecto. No es secreto.
+export COMPOSE_PROJECT=<proyecto-compose>
+# respaldo.sh: carpeta del host donde quedan los respaldos (solo root). Obligatoria; sin valor por defecto.
+# No es secreto (su contenido sí).
+export BACKUP_DIR=<carpeta-de-respaldos>
+# respaldo.sh: destino de rsync fuera del servidor (D32). Opcional; sin valor por defecto (sin ella el respaldo
+# queda solo en el servidor). No es secreto; el acceso al destino sí.
+export BACKUP_RSYNC_DEST=<usuario>@<host>:<carpeta>
+# respaldo.sh: días que se conservan las carpetas de respaldo locales. Opcional; sin valor por defecto (sin ella no
+# se borra nada). No es secreto.
+export BACKUP_RETENTION_DAYS=<días>
+# restaurar-sqlserver.sh: confirmación de que se reemplaza la base de producción; tiene que valer VisorDatosSIG.
+# Obligatoria para ese script; sin valor por defecto. No es secreto.
+export CONFIRMAR_RESTAURACION=VisorDatosSIG
+# alerta-build-en-red.sh: carpeta del host con el .pbf (directorio de trabajo de alerta-build). Obligatoria para ese
+# script; sin valor por defecto. No es secreto. El script arma ALERTA_BUILD_SQLSERVER (engine/alerta-build/README.md)
+# con la clave de sa leída del contenedor sqlserver, y probar-restauracion.sh genera la clave de su SQL Server
+# descartable: ninguna de las dos se define a mano.
+export ALERTA_BUILD_WORKDIR=<carpeta-de-trabajo>
 
 # --- CI (.github/workflows/*.yml) ---
 # Los workflows no usan secretos de GitHub. GitHub define CI=true, que habilita las pruebas de SQL Server del backend.
@@ -92,6 +245,9 @@ export CI=true
 export ALERTA_ANALYSIS_OFFLINE=1
 # ci.yml y rust.yml: NDK que instala el workflow para cargo ndk.
 export ANDROID_NDK_HOME=<ruta-al-ndk>
+# ci.yml, job images: proyecto Compose con que se construyen y prueban las imágenes (visor-ci-api,
+# visor-ci-frontend). Fijada en el workflow. No es secreto.
+export COMPOSE_PROJECT_NAME=visor-ci
 # rust.yml: salida de cargo, casos de proptest y SQL Server de prueba del job sqlserver (contraseña de un
 # contenedor descartable, definida en el workflow).
 export CARGO_TERM_COLOR=always
