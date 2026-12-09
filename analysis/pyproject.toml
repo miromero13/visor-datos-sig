@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "alerta-analysis"
+version = "0.1.0"
+description = "Teledetección de Alerta Cruceña (Etapa 10, PT-35): Sentinel-2 construido/impermeable y Sentinel-1 agua nueva tras tormentas, en COG y PMTiles raster."
+requires-python = ">=3.12"
+dependencies = [
+  "numpy>=2.2",
+  "rasterio>=1.4",
+  "pystac-client>=0.8",
+  "planetary-computer>=1.0",
+  "requests>=2.32",
+  "rio-pmtiles>=1.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[project.scripts]
+alerta-analysis = "alerta_analysis.cli:main"
+
+[tool.setuptools]
+packages = ["alerta_analysis"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = ["network: consulta catálogos STAC reales (se omite sin red)"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

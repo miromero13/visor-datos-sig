@@ -1,0 +1,49 @@
+name: Análisis (teledetección)
+
+# Solo lint y pruebas unitarias. La corrida real (descarga de escenas Sentinel) no se ejecuta en CI:
+# se corre a mano según analysis/README.md y nada se sube a maps.devhooh.com desde aquí (D12).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "analysis/**"
+      - ".github/workflows/analysis.yml"
+  pull_request:
+    paths:
+      - "analysis/**"
+      - ".github/workflows/analysis.yml"
+
+concurrency:
+  group: analysis-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Análisis · ruff y pytest
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: analysis
+    env:
+      ALERTA_ANALYSIS_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+          cache: pip
+          cache-dependency-path: analysis/requirements-dev.txt
+      - name: Dependencias fijadas
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pip install --no-deps -e .
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Pruebas unitarias (sin red)
+        run: python -m pytest -q -m "not network"
