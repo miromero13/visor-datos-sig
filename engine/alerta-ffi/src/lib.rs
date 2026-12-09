@@ -48,6 +48,8 @@ pub const ALERTA_RESTRICTION_PENALIZACION: u32 = 1;
 pub const ALERTA_ACCESS_H3_RESOLUTION: u8 = 9;
 /// Etiqueta DBSCAN de ruido.
 pub const ALERTA_DBSCAN_NOISE: i64 = -1;
+/// `k` máximo de [`alerta_h3_grid_disk`] (331 celdas como mucho).
+pub const ALERTA_H3_GRID_DISK_MAX_K: u32 = 10;
 
 /// Estado de una llamada.
 #[repr(i32)]
@@ -77,6 +79,10 @@ pub enum AlertaStatus {
     InvalidCoord = 15,
     /// Las restricciones se resolvieron para otro grafo.
     GraphMismatch = 16,
+    /// El búfer de salida es chico; `*out_len` lleva la cantidad necesaria.
+    BufferTooSmall = 17,
+    /// El valor no es un índice de celda H3 válido.
+    InvalidCell = 18,
     /// Pánico interno atrapado en el límite (error del motor).
     Panic = 99,
 }
@@ -1095,6 +1101,76 @@ pub unsafe extern "C" fn alerta_h3_cell(
     })
 }
 
+/// Disco H3 de radio `k` (0..=[`ALERTA_H3_GRID_DISK_MAX_K`]) alrededor de `cell`: la
+/// celda y todas las que están a `k` pasos o menos, en orden ascendente de índice
+/// (determinista en toda plataforma). Usa el mismo `h3o` que el motor y no necesita
+/// un grafo cargado.
+///
+/// Para dimensionar el búfer se llama primero con `cap = 0` (y `out_buf` nulo): si
+/// `cap` es menor que la cantidad de celdas devuelve `BufferTooSmall`, escribe en
+/// `*out_len` la cantidad necesaria y no toca `out_buf`. Con `cap` suficiente
+/// devuelve `Ok`, escribe las celdas en `out_buf[..*out_len]` y no toca el resto.
+/// Devuelve `InvalidCell` (índice H3 inválido), `InvalidArgument` (`k` mayor que el
+/// máximo) o `NullArgument` (`out_len` nulo, o `out_buf` nulo con `cap > 0`); ante
+/// un error no escribe ni `*out_len` ni `out_buf`.
+///
+/// # Safety
+///
+/// `out_len` debe ser nulo o válido para escribir un `usize` alineado; `out_buf`
+/// debe ser nulo o apuntar a `cap` `u64` escribibles y alineados que no se solapen
+/// con `out_len`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alerta_h3_grid_disk(
+    cell: u64,
+    k: u32,
+    out_buf: *mut u64,
+    cap: usize,
+    out_len: *mut usize,
+) -> AlertaStatus {
+    guard(|| {
+        if out_len.is_null() {
+            return fail(AlertaStatus::NullArgument, "out_len es nulo");
+        }
+        if cap > 0 && out_buf.is_null() {
+            return fail(AlertaStatus::NullArgument, "out_buf es nulo con cap > 0");
+        }
+        let Ok(center) = h3o::CellIndex::try_from(cell) else {
+            return fail(
+                AlertaStatus::InvalidCell,
+                format!("celda H3 inválida: {cell:#x}"),
+            );
+        };
+        if k > ALERTA_H3_GRID_DISK_MAX_K {
+            return fail(
+                AlertaStatus::InvalidArgument,
+                format!("k inválido: {k} (máximo {ALERTA_H3_GRID_DISK_MAX_K})"),
+            );
+        }
+        let mut cells: Vec<u64> = center
+            .grid_disk::<Vec<_>>(k)
+            .into_iter()
+            .map(u64::from)
+            .collect();
+        cells.sort_unstable();
+        cells.dedup();
+        let len = cells.len();
+        // SAFETY: `out_len` no es nulo (se comprobó) y por contrato es válido.
+        unsafe { write_out(out_len, len, "out_len") }?;
+        if cap < len {
+            return fail(
+                AlertaStatus::BufferTooSmall,
+                format!("búfer chico: hacen falta {len} celdas, cap = {cap}"),
+            );
+        }
+        // SAFETY: `cap >= len >= 1`, así que `out_buf` no es nulo (se comprobó) y por
+        // contrato tiene `cap` `u64` escribibles y alineados que no se solapan con
+        // `cells` (memoria propia) ni con `out_len`.
+        let out = unsafe { std::slice::from_raw_parts_mut(out_buf, len) };
+        out.copy_from_slice(&cells);
+        Ok(AlertaStatus::Ok)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1167,6 +1243,174 @@ mod tests {
         assert!(!msg.is_null());
         // SAFETY: `msg` viene de `alerta_last_error_message`.
         unsafe { alerta_string_free(msg) };
+    }
+
+    /// Celda de la Plaza 24 de Septiembre en resolución 9.
+    const PLAZA_RES9: u64 = 0x0898_b221_a42f_ffff;
+    /// Disco `k = 1` de [`PLAZA_RES9`] (ordenado; comprobado contra `h3o` abajo).
+    const PLAZA_DISK_K1: [u64; 7] = [
+        0x0898_b221_a093_ffff,
+        0x0898_b221_a097_ffff,
+        0x0898_b221_a423_ffff,
+        0x0898_b221_a427_ffff,
+        0x0898_b221_a42b_ffff,
+        0x0898_b221_a42f_ffff,
+        0x0898_b221_a55b_ffff,
+    ];
+    /// Disco `k = 2` de [`PLAZA_RES9`] (ordenado; comprobado contra `h3o` abajo).
+    const PLAZA_DISK_K2: [u64; 19] = [
+        0x0898_b221_a083_ffff,
+        0x0898_b221_a087_ffff,
+        0x0898_b221_a093_ffff,
+        0x0898_b221_a097_ffff,
+        0x0898_b221_a09b_ffff,
+        0x0898_b221_a423_ffff,
+        0x0898_b221_a427_ffff,
+        0x0898_b221_a42b_ffff,
+        0x0898_b221_a42f_ffff,
+        0x0898_b221_a433_ffff,
+        0x0898_b221_a437_ffff,
+        0x0898_b221_a43b_ffff,
+        0x0898_b221_a467_ffff,
+        0x0898_b221_a477_ffff,
+        0x0898_b221_a543_ffff,
+        0x0898_b221_a54b_ffff,
+        0x0898_b221_a553_ffff,
+        0x0898_b221_a55b_ffff,
+        0x0898_b221_a5cb_ffff,
+    ];
+
+    /// Disco por la ABI con la llamada doble (tamaño y luego datos); `Err` con el
+    /// estado si falla.
+    fn grid_disk(cell: u64, k: u32) -> Result<Vec<u64>, AlertaStatus> {
+        let mut len = usize::MAX;
+        // SAFETY: `cap == 0` con búfer nulo; `len` es local y válido para escribir.
+        let status = unsafe { alerta_h3_grid_disk(cell, k, ptr::null_mut(), 0, &mut len) };
+        if status != AlertaStatus::BufferTooSmall {
+            return Err(status);
+        }
+        let mut buf = vec![0u64; len];
+        let mut written = usize::MAX;
+        // SAFETY: `buf` tiene `buf.len()` `u64` escribibles y `written` es local.
+        let status =
+            unsafe { alerta_h3_grid_disk(cell, k, buf.as_mut_ptr(), buf.len(), &mut written) };
+        if status != AlertaStatus::Ok {
+            return Err(status);
+        }
+        assert_eq!(written, len);
+        Ok(buf)
+    }
+
+    /// Disco calculado con `h3o` directamente, ordenado.
+    fn h3o_disk(cell: u64, k: u32) -> Vec<u64> {
+        let c = h3o::CellIndex::try_from(cell).expect("celda válida");
+        let mut v: Vec<u64> = c
+            .grid_disk::<Vec<_>>(k)
+            .into_iter()
+            .map(u64::from)
+            .collect();
+        v.sort_unstable();
+        v
+    }
+
+    #[test]
+    fn grid_disk_k0_is_only_the_cell() {
+        assert_eq!(grid_disk(PLAZA_RES9, 0), Ok(vec![PLAZA_RES9]));
+    }
+
+    #[test]
+    fn grid_disk_k1_of_a_hexagon_has_seven_cells_and_of_a_pentagon_six() {
+        let disk = grid_disk(PLAZA_RES9, 1).expect("disco");
+        assert_eq!(disk.len(), 7);
+        assert!(disk.contains(&PLAZA_RES9));
+        // 0x8009fffffffffff es un pentágono de resolución 0.
+        let pentagon = 0x0800_9fff_ffff_ffff;
+        assert!(
+            h3o::CellIndex::try_from(pentagon)
+                .expect("celda válida")
+                .is_pentagon()
+        );
+        assert_eq!(grid_disk(pentagon, 1).expect("disco").len(), 6);
+    }
+
+    #[test]
+    fn grid_disk_is_sorted_and_matches_h3o_at_plaza() {
+        for k in [1u32, 2] {
+            let disk = grid_disk(PLAZA_RES9, k).expect("disco");
+            assert!(disk.windows(2).all(|w| w[0] < w[1]), "orden ascendente");
+            assert_eq!(disk, h3o_disk(PLAZA_RES9, k));
+        }
+    }
+
+    #[test]
+    fn grid_disk_reference_values_for_plaza_24_de_septiembre() {
+        // Mismos valores que `AlertaCore.Tests/H3Tests.cs`.
+        assert_eq!(grid_disk(PLAZA_RES9, 1), Ok(PLAZA_DISK_K1.to_vec()));
+        assert_eq!(grid_disk(PLAZA_RES9, 2), Ok(PLAZA_DISK_K2.to_vec()));
+    }
+
+    #[test]
+    fn grid_disk_reports_required_size_when_capacity_is_short() {
+        let mut buf = [7u64; 6];
+        let mut len = 0usize;
+        // SAFETY: `buf` tiene 6 `u64` escribibles y `len` es local.
+        let status =
+            unsafe { alerta_h3_grid_disk(PLAZA_RES9, 1, buf.as_mut_ptr(), buf.len(), &mut len) };
+        assert_eq!(status, AlertaStatus::BufferTooSmall);
+        assert_eq!(len, 7);
+        assert_eq!(buf, [7u64; 6], "no escribe en un búfer insuficiente");
+        // Capacidad mayor que la necesaria: escribe solo `len` celdas.
+        let mut big = [7u64; 10];
+        // SAFETY: `big` tiene 10 `u64` escribibles y `len` es local.
+        let status =
+            unsafe { alerta_h3_grid_disk(PLAZA_RES9, 1, big.as_mut_ptr(), big.len(), &mut len) };
+        assert_eq!(status, AlertaStatus::Ok);
+        assert_eq!(len, 7);
+        assert_eq!(big[..7], PLAZA_DISK_K1);
+        assert_eq!(big[7..], [7u64; 3]);
+    }
+
+    #[test]
+    fn grid_disk_rejects_invalid_input_without_writing() {
+        let mut buf = [7u64; 8];
+        let mut len = 7usize;
+        for cell in [0u64, u64::MAX, PLAZA_RES9 | (1 << 63)] {
+            // SAFETY: `buf` tiene 8 `u64` escribibles y `len` es local.
+            let status =
+                unsafe { alerta_h3_grid_disk(cell, 1, buf.as_mut_ptr(), buf.len(), &mut len) };
+            assert_eq!(status, AlertaStatus::InvalidCell);
+        }
+        // SAFETY: ídem.
+        let status = unsafe {
+            alerta_h3_grid_disk(
+                PLAZA_RES9,
+                ALERTA_H3_GRID_DISK_MAX_K + 1,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut len,
+            )
+        };
+        assert_eq!(status, AlertaStatus::InvalidArgument);
+        assert_eq!((buf, len), ([7u64; 8], 7));
+        let msg = alerta_last_error_message();
+        assert!(!msg.is_null());
+        // SAFETY: `msg` viene de `alerta_last_error_message`.
+        unsafe { alerta_string_free(msg) };
+
+        // SAFETY: `out_len` nulo; la función debe rechazarlo sin escribir.
+        let status = unsafe {
+            alerta_h3_grid_disk(PLAZA_RES9, 1, buf.as_mut_ptr(), buf.len(), ptr::null_mut())
+        };
+        assert_eq!(status, AlertaStatus::NullArgument);
+        // SAFETY: `out_buf` nulo con `cap > 0`; debe rechazarlo sin desreferenciar.
+        let status = unsafe { alerta_h3_grid_disk(PLAZA_RES9, 1, ptr::null_mut(), 8, &mut len) };
+        assert_eq!(status, AlertaStatus::NullArgument);
+        assert_eq!((buf, len), ([7u64; 8], 7));
+
+        // El máximo documentado es válido.
+        let max = grid_disk(PLAZA_RES9, ALERTA_H3_GRID_DISK_MAX_K).expect("disco");
+        assert_eq!(max.len(), 331);
+        assert_eq!(max, h3o_disk(PLAZA_RES9, ALERTA_H3_GRID_DISK_MAX_K));
     }
 
     #[test]

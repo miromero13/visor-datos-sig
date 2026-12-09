@@ -2,7 +2,7 @@ using N = AlertaCore.Native;
 
 namespace AlertaCore;
 
-/// <summary>Índices H3 calculados con el mismo <c>h3o</c> que el motor (no necesita un grafo).</summary>
+/// <summary>Índices y discos H3 calculados con el mismo <c>h3o</c> que el motor (no necesita un grafo).</summary>
 public static unsafe class AlertaH3
 {
     private const double CoordScale = 1e7;
@@ -26,6 +26,51 @@ public static unsafe class AlertaH3
         ulong cell;
         Interop.Check(N.NativeMethods.alerta_h3_cell(latE7, lonE7, resolution, &cell));
         return cell;
+    }
+
+    /// <summary><c>k</c> máximo de <see cref="GridDisk"/> (331 celdas como mucho).</summary>
+    public const int GridDiskMaxK = (int)N.NativeMethods.ALERTA_H3_GRID_DISK_MAX_K;
+
+    /// <summary>
+    /// Disco H3 de radio <paramref name="k"/> (0..<see cref="GridDiskMaxK"/>) alrededor de
+    /// <paramref name="cell"/>: la celda y todas las que están a <paramref name="k"/> pasos
+    /// o menos, en orden ascendente de índice (igual en toda plataforma). Para
+    /// <paramref name="k"/> = 1 son 7 celdas (6 si la celda es un pentágono).
+    /// </summary>
+    /// <exception cref="AlertaException">
+    /// <see cref="AlertaErrorCode.InvalidCell"/> si <paramref name="cell"/> no es un índice H3
+    /// válido; <see cref="AlertaErrorCode.InvalidArgument"/> si <paramref name="k"/> es
+    /// negativo o mayor que <see cref="GridDiskMaxK"/>.
+    /// </exception>
+    public static IReadOnlyList<ulong> GridDisk(ulong cell, int k)
+    {
+        if (k < 0)
+        {
+            throw new AlertaException(AlertaErrorCode.InvalidArgument, $"k inválido: {k} (mínimo 0)");
+        }
+
+        // Primera llamada con capacidad 0: devuelve BufferTooSmall con la cantidad necesaria
+        // (o el error de la celda o de k).
+        nuint len;
+        var status = N.NativeMethods.alerta_h3_grid_disk(cell, (uint)k, null, 0, &len);
+        if (status != N.AlertaStatus.BufferTooSmall)
+        {
+            Interop.Check(status);
+        }
+
+        var cells = new ulong[checked((int)len)];
+        nuint written;
+        fixed (ulong* buf = cells)
+        {
+            Interop.Check(N.NativeMethods.alerta_h3_grid_disk(cell, (uint)k, buf, (nuint)cells.Length, &written));
+        }
+
+        if (written != len)
+        {
+            throw new AlertaException(AlertaErrorCode.Panic, $"alerta_h3_grid_disk: {written} celdas, se esperaban {len}");
+        }
+
+        return cells.AsReadOnly();
     }
 
     private static int ToE7(double degrees, double maxE7, string name)
