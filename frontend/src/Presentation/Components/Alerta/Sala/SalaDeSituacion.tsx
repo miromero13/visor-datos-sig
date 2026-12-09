@@ -11,11 +11,14 @@ import { useBaseMap } from "@/Presentation/Hooks/useBaseMap";
 import { useSala } from "@/Presentation/Hooks/useSala";
 import { SANTA_CRUZ_CENTER } from "@/Infrastructure/Maps/photon";
 import {
-  CAPA_SALA, COLOR_SALA_BLOQUEO, COLOR_SALA_PENALIZACION, COLOR_SALA_TRAMO_PROPUESTO, dibujarIncidentesSala, dibujarRestriccionesSala, dibujarTramosPropuestos,
+  CAPA_ORDENES, CAPA_SALA, COLOR_EJECUCION, COLOR_ORDEN_ABIERTA, COLOR_ORDEN_OBSERVADA, COLOR_SALA_BLOQUEO, COLOR_SALA_PENALIZACION, COLOR_SALA_TRAMO_PROPUESTO,
+  dibujarEjecucionesSala, dibujarIncidentesSala, dibujarOrdenesSala, dibujarRestriccionesSala, dibujarTramosPropuestos,
 } from "@/Infrastructure/Maps/alertaLayers";
 import { BandejaFiltros } from "./BandejaFiltros";
 import { BandejaLista } from "./BandejaLista";
 import { IncidenteDetalle } from "./IncidenteDetalle";
+import { OrdenDetalle, type PuntoEjecucion } from "./OrdenDetalle";
+import { OrdenesPanel } from "./OrdenesPanel";
 import { RemapearForm } from "./RemapearForm";
 import { RestriccionesResumen } from "./RestriccionesResumen";
 import { sala } from "./salaStyles";
@@ -32,7 +35,11 @@ interface Remapeo { restriccion: RestriccionSinRemapear; tramos: number[] }
  * WebAssembly, only when someone picks segments on the map.
  */
 export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuenta: CuentaAlerta; children?: ReactNode; dependenciasMotor?: DependenciasMotorSala }) {
-  const s = useSala();
+  const revisa = cuenta.roles.some((rol) => ROLES_REVISORES.includes(rol));
+  const s = useSala({ ordenes: revisa });
+  const [vista, setVista] = useState<"bandeja" | "ordenes">("bandeja");
+  const [ordenSeleccionada, setOrdenSeleccionada] = useState<string | null>(null);
+  const [puntosEjecucion, setPuntosEjecucion] = useState<PuntoEjecucion[] | null>(null);
   const [catalogo, setCatalogo] = useState<CatalogoIncidentes | null>(null);
   const [seleccionado, setSeleccionado] = useState<string | null>(null);
   const [sugeridos, setSugeridos] = useState<TramosGeoJson | null>(null);
@@ -57,12 +64,16 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
         setRemapeo({ ...remapeo, tramos: tramos.includes(ajuste.idTramo) ? tramos.filter((t) => t !== ajuste.idTramo) : [...tramos, ajuste.idTramo] });
         return;
       }
-      const hit = mapRef.current?.queryRenderedFeatures([screen.x, screen.y], { layers: [CAPA_SALA] })?.[0];
-      if (hit?.properties?.id) setSeleccionado(String(hit.properties.id));
+      const hits = mapRef.current?.queryRenderedFeatures([screen.x, screen.y], { layers: [CAPA_SALA, CAPA_ORDENES] }) ?? [];
+      // An incident point wins over the ring of its order.
+      const hit = hits.find((h) => h.layer?.id !== CAPA_ORDENES) ?? hits[0];
+      if (!hit?.properties?.id) return;
+      if (hit.layer?.id === CAPA_ORDENES) { setOrdenSeleccionada(String(hit.properties.id)); return; }
+      setOrdenSeleccionada(null);
+      setSeleccionado(String(hit.properties.id));
     },
   });
   mapRef.current = map;
-  const revisa = cuenta.roles.some((rol) => ROLES_REVISORES.includes(rol));
 
   useEffect(() => {
     getCatalogo().then(setCatalogo).catch(() => { /* filters by category stay empty */ });
@@ -74,8 +85,10 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
     dibujarRestriccionesSala(map, s.vigentes ?? []);
     dibujarTramosPropuestos(map, "sugeridos", seleccionado ? sugeridos : null);
     dibujarTramosPropuestos(map, "remapeo", remapeo ? geometriaRemapeo : null);
+    dibujarOrdenesSala(map, s.ordenesAbiertas ?? [], ordenSeleccionada);
     dibujarIncidentesSala(map, s.mapa, seleccionado);
-  }, [map, s.mapa, s.vigentes, seleccionado, sugeridos, remapeo, geometriaRemapeo, styleVersion]);
+    dibujarEjecucionesSala(map, ordenSeleccionada ? puntosEjecucion : null);
+  }, [map, s.mapa, s.vigentes, s.ordenesAbiertas, seleccionado, sugeridos, remapeo, geometriaRemapeo, ordenSeleccionada, puntosEjecucion, styleVersion]);
 
   // Someone else re-validated the restriction being re-mapped (hub → reload): close the form and say so.
   useEffect(() => {
@@ -106,10 +119,21 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
   };
 
   const abrir = (id: string) => {
+    setOrdenSeleccionada(null);
     setSeleccionado(id);
     const item = s.mapa.find((candidate) => candidate.id === id) ?? s.bandeja?.items.find((candidate) => candidate.id === id);
     if (map && item) map.easeTo({ center: [item.lon, item.lat] });
   };
+
+  const abrirOrden = (id: string) => {
+    setOrdenSeleccionada(id);
+    const orden = s.ordenesAbiertas?.find((candidate) => candidate.id === id);
+    if (map && orden?.incidente) map.easeTo({ center: [orden.incidente.lon, orden.incidente.lat] });
+  };
+  const verPunto = (lat: number, lon: number) => map?.easeTo({ center: [lon, lat], zoom: 17 });
+  const observadas = s.ordenesAbiertas?.filter((o) => o.estado === "Observada").length ?? 0;
+  const ordenDeSeleccionado = (id: string) => s.ordenesAbiertas?.find((o) => o.incidente?.id === id) ?? null;
+  const pestana = (activa: boolean) => `rounded-lg px-3 py-1.5 text-sm font-medium ${activa ? "bg-[#5fd4e6] text-[#06222a]" : "border border-white/15 text-[#e7edf3] hover:bg-white/5"}`;
 
   const items = s.bandeja?.items ?? [];
   const soloPendientes = s.filtro.estados.length === 1 && s.filtro.estados[0] === "Pendiente" && !s.filtro.categoria && !s.filtro.idTipo;
@@ -140,6 +164,17 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
 
       <div className="grid min-h-0 grid-cols-1 lg:grid-cols-[340px_1fr_400px]">
         <section aria-label="Bandeja" className="grid content-start gap-3 overflow-y-auto border-r border-white/10 p-3 lg:h-[calc(100dvh-65px)]">
+          {revisa && (
+            <div role="tablist" aria-label="Vistas de la Sala" className="flex gap-2">
+              <button type="button" role="tab" aria-selected={vista === "bandeja"} className={pestana(vista === "bandeja")} onClick={() => setVista("bandeja")}>Bandeja</button>
+              <button type="button" role="tab" aria-selected={vista === "ordenes"} className={pestana(vista === "ordenes")} onClick={() => setVista("ordenes")}>
+                {observadas > 0 ? `Órdenes · ${observadas === 1 ? "1 observada" : `${observadas} observadas`}` : "Órdenes"}
+              </button>
+            </div>
+          )}
+          {vista === "ordenes" && revisa ? (
+            <OrdenesPanel version={s.version} seleccionada={ordenSeleccionada} onSeleccionar={abrirOrden} />
+          ) : (<>
           <BandejaFiltros filtro={s.filtro} catalogo={catalogo} onCambiar={s.setFiltro} />
           {s.error && <p role="alert" className={sala.error}>{s.error}</p>}
           {s.cargando && !s.bandeja && <p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando bandeja…</p>}
@@ -179,6 +214,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
               )}
             />
           </div>
+          </>)}
         </section>
 
         <div className="relative min-h-[50vh] lg:h-[calc(100dvh-65px)]">
@@ -190,6 +226,13 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
             <li className="flex items-center gap-2"><span aria-hidden="true" className="h-1 w-4 rounded" style={{ background: COLOR_SALA_BLOQUEO }} />Tramo bloqueado</li>
             <li className="flex items-center gap-2"><span aria-hidden="true" className="h-0 w-4 border-t-4 border-dashed" style={{ borderColor: COLOR_SALA_PENALIZACION }} />Tramo penalizado</li>
             <li className="flex items-center gap-2"><span aria-hidden="true" className="h-0 w-4 border-t-2 border-dashed" style={{ borderColor: COLOR_SALA_TRAMO_PROPUESTO }} />Tramo sugerido o elegido</li>
+            {revisa && (
+              <>
+                <li className="flex items-center gap-2"><span aria-hidden="true" className="size-3 rounded-full border-[3px]" style={{ borderColor: COLOR_ORDEN_ABIERTA }} />Orden de cuadrilla abierta</li>
+                <li className="flex items-center gap-2"><span aria-hidden="true" className="size-3 rounded-full border-[3px]" style={{ borderColor: COLOR_ORDEN_OBSERVADA }} />Orden observada: necesita atención</li>
+                <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full border-2 border-[#0a0d11]" style={{ background: COLOR_EJECUCION }} />Punto GPS de una ejecución</li>
+              </>
+            )}
           </ul>
           {remapeo && eligiendo && (
             <p role="status" className="absolute inset-x-3 top-3 m-0 rounded-lg bg-[#11161d] p-3 text-sm text-[#5fd4e6]">Tocá el mapa para marcar o desmarcar tramos.</p>
@@ -198,7 +241,16 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
         </div>
 
         <section aria-label="Detalle del incidente" className="overflow-y-auto border-l border-white/10 p-4 lg:h-[calc(100dvh-65px)]">
-          {seleccionado ? (
+          {ordenSeleccionada && revisa ? (
+            <OrdenDetalle
+              id={ordenSeleccionada}
+              cambio={s.cambioOrden?.id === ordenSeleccionada ? s.cambioOrden.n : 0}
+              onHecho={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }}
+              onAbrirIncidente={abrir}
+              onEjecuciones={setPuntosEjecucion}
+              onVerPunto={verPunto}
+            />
+          ) : seleccionado ? (
             <IncidenteDetalle
               id={seleccionado}
               roles={cuenta.roles}
@@ -207,6 +259,8 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
               cambio={s.cambio?.id === seleccionado ? s.cambio.n : 0}
               onHecho={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }}
               onTramosSugeridos={setSugeridos}
+              ordenAbierta={revisa ? ordenDeSeleccionado(seleccionado) : undefined}
+              onVerOrden={abrirOrden}
             />
           ) : (
             <p className={`m-0 text-sm ${sala.muted}`}>Elegí un incidente de la bandeja o del mapa.</p>

@@ -6,7 +6,11 @@ import { apiUrl } from "@/Application/Services/auth";
  * cookie (`alerta-crucena.access`), which the hub accepts on negotiate and on the WebSocket; the web never holds the
  * token in script. Clients only listen.
  */
-export const EVENTOS_OPERACION = ["IncidenteReportado", "IncidenteEstadoCambiado", "IncidenteValidado", "RestriccionActivada", "RestriccionLevantada"] as const;
+export const EVENTOS_OPERACION = [
+  "IncidenteReportado", "IncidenteEstadoCambiado", "IncidenteValidado", "RestriccionActivada", "RestriccionLevantada",
+  // Crew orders (T23), sent to Validador and Administrador only: an order created, cancelled or reassigned, and an execution.
+  "OrdenCuadrillaActualizada", "EjecucionCuadrillaRegistrada",
+] as const;
 export type EventoOperacion = (typeof EVENTOS_OPERACION)[number];
 export type EstadoConexion = "conectando" | "en-vivo" | "reconectando" | "desconectado";
 

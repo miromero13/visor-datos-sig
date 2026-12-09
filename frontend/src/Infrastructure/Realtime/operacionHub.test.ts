@@ -24,6 +24,20 @@ describe("operacion hub", () => {
     expect(hub.stop).toHaveBeenCalled();
   });
 
+  it("forwards the crew order events of the team (T23)", async () => {
+    const onEvento = vi.fn();
+    const onEstado = vi.fn();
+    conectarOperacion({ onEvento, onEstado, onReconectado: vi.fn() });
+    await vi.waitFor(() => expect(onEstado).toHaveBeenLastCalledWith("en-vivo"));
+    const hub = signalr.connections[0];
+    hub.emit("OrdenCuadrillaActualizada", { id: "o1", estado: "Asignada" });
+    hub.emit("EjecucionCuadrillaRegistrada", { orden: { id: "o1", estado: "Observada" }, ejecucion: { id: "e1" } });
+    expect(onEvento.mock.calls).toEqual([
+      ["OrdenCuadrillaActualizada", { id: "o1", estado: "Asignada" }],
+      ["EjecucionCuadrillaRegistrada", { orden: { id: "o1", estado: "Observada" }, ejecucion: { id: "e1" } }],
+    ]);
+  });
+
   it("renews the session once when the first start is refused", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);

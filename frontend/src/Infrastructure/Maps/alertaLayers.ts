@@ -97,3 +97,41 @@ export function dibujarTramosPropuestos(map: GLMap, capa: "sugeridos" | "remapeo
     },
   ]);
 }
+
+/** Crew orders on the Sala map (T23): a ring around the incident of each open order; an observed one needs attention. */
+export const CAPA_ORDENES = "sala-ordenes-circle";
+export const COLOR_ORDEN_ABIERTA = "#62d69e";
+export const COLOR_ORDEN_OBSERVADA = "#ff8a3d";
+/** GPS point of a crew execution of the open order. */
+export const COLOR_EJECUCION = "#ffffff";
+
+/** Open orders (Asignada, Observada) drawn as a ring at their incident location; orders without incident are skipped. */
+export function dibujarOrdenesSala(map: GLMap, ordenes: Array<{ id: string; estado: string; incidente: { id: string; lat: number; lon: number } | null }>, seleccionada: string | null) {
+  upsertGeoJson(map, "sala-ordenes", {
+    type: "FeatureCollection",
+    features: ordenes.flatMap((o): GeoJSON.Feature[] => (o.incidente
+      ? [{ type: "Feature", id: o.id, geometry: { type: "Point", coordinates: [o.incidente.lon, o.incidente.lat] }, properties: { id: o.id, estado: o.estado, idIncidente: o.incidente.id, seleccionada: o.id === seleccionada } }]
+      : [])),
+  }, [
+    {
+      id: CAPA_ORDENES,
+      type: "circle",
+      paint: {
+        "circle-radius": ["case", ["get", "seleccionada"], 17, 14] as unknown as number,
+        "circle-opacity": 0,
+        "circle-stroke-color": ["match", ["get", "estado"], "Observada", COLOR_ORDEN_OBSERVADA, COLOR_ORDEN_ABIERTA] as unknown as string,
+        "circle-stroke-width": ["match", ["get", "estado"], "Observada", 4, 3] as unknown as number,
+      },
+    },
+  ]);
+}
+
+/** GPS points of the executions of the open order detail (on top of everything); empty when no order is open. */
+export function dibujarEjecucionesSala(map: GLMap, puntos: Array<{ id: string; lat: number; lon: number }> | null) {
+  upsertGeoJson(map, "sala-ejecuciones", {
+    type: "FeatureCollection",
+    features: (puntos ?? []).map((p) => punto(p, {})),
+  }, [
+    { id: "sala-ejecuciones-circle", type: "circle", paint: { "circle-radius": 5, "circle-color": COLOR_EJECUCION, "circle-stroke-color": "#0a0d11", "circle-stroke-width": 2 } },
+  ]);
+}

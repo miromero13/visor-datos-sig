@@ -1,9 +1,9 @@
-# Alerta Cruceña en la web (Etapa 5: PT-21, PT-43, PT-50; Etapa 9: PT-64)
+# Alerta Cruceña en la web (Etapa 5: PT-21, PT-43, PT-50; Etapa 7: órdenes de cuadrilla; Etapa 9: PT-64)
 
 Mapa público de solo lectura, rutas con Google y Sala de situación del equipo, en el
 mismo frontend que el módulo de agua. Plan: Etapa 5, §5.2, §5.3 y §16 de
 `docs/fair/PLAN_IMPLEMENTACION_FERIA.md`. Contratos de la API: `backend/docs/incidentes.md`,
-`backend/docs/ruteo.md` y `backend/docs/cuentas.md`.
+`backend/docs/ruteo.md`, `backend/docs/cuentas.md` y `backend/docs/cuadrillas.md`.
 
 ## Rutas
 
@@ -150,6 +150,57 @@ un subconjunto de Markdown propio (`markdown.ts`), sin HTML.
     vigentes y sin re-mapear. Si otra persona re-validó la restricción que estás re-mapeando,
     el formulario se cierra y se avisa «Otra persona ya re-validó la restricción del tramo N.».
 
+## Órdenes de cuadrilla en la Sala (Etapa 7, T23)
+
+Solo para Validador y Administrador (la API responde 403 a Ciudadano y Cuadrilla; la Sala de
+una cuenta con rol Cuadrilla no pide `/api/cuadrillas/*`, no muestra la pestaña «Órdenes» ni
+el formulario). Contratos y mensajes: `backend/docs/cuadrillas.md`.
+
+- **Crear desde el incidente.** En el detalle de un incidente `Validado` cuyo tipo genera
+  órdenes (códigos `SumideroTapado` y `CanalDesbordado` del catálogo
+  `GET /api/public/tipos-incidente`; ningún otro tipo ni estado) aparece «Orden de cuadrilla»
+  con el formulario «Crear orden de cuadrilla»:
+  - cuadrilla: `GET /api/cuadrillas/cuentas` (cuentas activas con rol Cuadrilla; cada opción
+    dice cuántas órdenes abiertas tiene). Sin cuadrillas: «Todavía no hay cuentas activas con
+    rol Cuadrilla. Una persona administradora tiene que asignar el rol desde las cuentas.»; con
+    403: «Tu rol no tiene permiso para ver las cuadrillas. Pedile a una persona administradora
+    que revise tus roles.» Nunca se inventan cuadrillas;
+  - prioridad Alta, Media (por defecto) o Baja; indicaciones opcionales de hasta 500
+    caracteres (se mandan sin espacios de más);
+  - `POST /api/cuadrillas/ordenes` con `{ idIncidente, idCuenta, prioridad, indicaciones? }`.
+    Los 400, 404, 409 y 422 se muestran tal cual los da la API (por ejemplo «El incidente ya
+    tiene una orden abierta. Reasignala o cancelala antes de crear otra.»).
+  - Si el incidente ya tiene una orden abierta (`Asignada` u `Observada`), en lugar del
+    formulario se ve «Este incidente ya tiene una orden abierta: …» con «Ver orden».
+- **Pestaña «Órdenes»** (al lado de «Bandeja»; si hay órdenes observadas dice
+  «Órdenes · N observadas»): `GET /api/cuadrillas/ordenes` con filtros de estado (varios;
+  por defecto `Asignada` y `Observada`), cuadrilla, «Desde» y «Hasta» (días de Santa Cruz,
+  UTC−4: `desde` = 00:00 del día, incluido; `hasta` = 00:00 del día siguiente, excluido) y
+  páginas de 20 («Anterior», «Siguiente», «Página N de M · T órdenes»). Una orden `Observada`
+  se resalta en naranja con «Necesita atención». Una orden de una cuenta eliminada dice «Sin
+  cuadrilla (cuenta eliminada)».
+- **Detalle de la orden** (`GET /api/cuadrillas/ordenes/{id}`): estado, prioridad, cuadrilla,
+  fechas, indicaciones, enlace al incidente y las ejecuciones (de la más antigua a la más
+  nueva) con resultado, observación, fecha del teléfono y de recepción, «Ver en el mapa» si
+  tiene GPS (o «Sin ubicación GPS») y la foto, pedida con la sesión a
+  `GET /api/cuadrillas/ejecuciones/{id}/foto` y mostrada como `blob:`. Los puntos GPS de las
+  ejecuciones de la orden abierta se dibujan en el mapa.
+- **Acciones** (solo con la orden abierta): «Reasignar a» otra cuadrilla activa (la actual no
+  se ofrece; `POST …/reasignar`) y «Cancelar orden» con motivo opcional, que pide confirmar
+  («Sí, cancelar la orden» / «No, volver») antes de `POST …/cancelar`. Los errores de la API se
+  muestran tal cual.
+- **Mapa:** todas las órdenes abiertas (`GET /api/cuadrillas/ordenes?estado=Asignada,Observada`,
+  de a 200 páginas hasta completar) se dibujan como un **anillo** alrededor del punto de su
+  incidente: verde (`#62d69e`) asignada, naranja más grueso (`#ff8a3d`) observada. Tocar el
+  anillo abre la orden (el punto del incidente tiene prioridad). La leyenda suma «Orden de
+  cuadrilla abierta», «Orden observada: necesita atención» y «Punto GPS de una ejecución».
+- **Tiempo real:** `OrdenCuadrillaActualizada` (alta, cancelación, reasignación) y
+  `EjecucionCuadrillaRegistrada` recargan las órdenes del mapa, la página de «Órdenes» y el
+  detalle abierto de esa orden o de su incidente. Una ejecución se anuncia: «&lt;cuadrilla&gt;
+  resolvió la orden de AC-…» o, con `NoResuelto`/`Observado`, «&lt;cuadrilla&gt; registró «No
+  resuelto» en la orden de AC-…: necesita atención.»
+- Sin variables de entorno nuevas.
+
 ## Mesa de escenarios (`/panel/escenarios`, PT-64, V40, diseño 02)
 
 Simulación de cortes en el navegador con `alerta-core` en WebAssembly (D43). La Sala
@@ -227,6 +278,8 @@ Un grafo sin aristas muestra «El grafo vigente no tiene calles cargadas…».
   grafo con índice de ajuste 97,9 ms; Plaza 24 de Septiembre → Plan 3000 libre 9,856 km /
   870 s en 3,9 ms; con un tramo de la ruta bloqueado, 10,427 km / 960 s, mediana 1,87 ms
   (21 recálculos, mín. 1,82 ms, máx. 2,39 ms).
+- Con las órdenes de cuadrilla de la Sala (T23) el chunk principal quedó en 817,52 kB
+  (239,71 kB gzip).
 
 ## Pruebas
 
@@ -238,6 +291,13 @@ de Google (`src/test/googleIdentityMock.ts`) y `@microsoft/signalr`
 `LegalPage.test.tsx` y `SalaDeSituacion.test.tsx` (líneas de restricciones y de tramos
 sugeridos, derivar, re-mapear por ID y en el mapa con `alerta-wasm` simulado, dar por vencida,
 evento del hub).
+
+- Órdenes de cuadrilla (T23): `alertaCuadrillas.test.ts` (rutas, cuerpos, filtros, rango de
+  fechas de Santa Cruz, todas las órdenes abiertas por páginas, mensajes 409/422 tal cual) y
+  `SalaOrdenes.test.tsx` (crear desde sumidero y canal, ningún otro tipo ni estado, sin
+  cuadrillas, orden abierta en vez del formulario, lista con filtros y páginas, observada
+  resaltada, ejecuciones con foto y GPS, cancelar con confirmación, reasignar, mapa y leyenda,
+  eventos del hub, la cuadrilla no ve nada de esto).
 
 - Ruteo por dominio: `AppHostRouting.test.tsx`.
 - Mesa de escenarios, con `alerta-wasm` simulado (`src/test/alertaCoreMock.ts`):

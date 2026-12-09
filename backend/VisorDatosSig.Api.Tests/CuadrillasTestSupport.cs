@@ -11,7 +11,7 @@ namespace VisorDatosSig.Api.Tests;
 /// In-memory dbo.OrdenesCuadrilla / dbo.EjecucionesCuadrilla with the semantics of SqlCuadrillaRepository: the execution,
 /// the order, the incident and its restrictions change under one lock (the SQL transaction).
 /// </summary>
-internal sealed class InMemoryCuadrillas(InMemoryIncidentes incidentes, InMemoryRestricciones restricciones) : ICuadrillaRepository
+internal sealed class InMemoryCuadrillas(InMemoryIncidentes incidentes, InMemoryRestricciones restricciones, InMemoryCuentas cuentas) : ICuadrillaRepository
 {
     private readonly object sync = new();
     public Dictionary<Guid, OrdenCuadrilla> Ordenes { get; } = new();
@@ -45,6 +45,17 @@ internal sealed class InMemoryCuadrillas(InMemoryIncidentes incidentes, InMemory
                 .OrderByDescending(o => o.FechaAsignacion).ThenBy(o => o.IdOrden).ToList();
             return Task.FromResult(new PaginaOrdenes(all.Skip((f.Page - 1) * f.PageSize).Take(f.PageSize).ToList(), all.Count, f.Page, f.PageSize));
         }
+    }
+
+    public Task<IReadOnlyList<CuadrillaDisponible>> ListarCuadrillasAsync(CancellationToken cancellationToken)
+    {
+        // Same join as the SQL: dbo.Cuentas (Activa) with dbo.CuentaRoles (Cuadrilla), open orders counted per account.
+        var activas = cuentas.Cuentas.Values.ToArray()
+            .Where(c => c.Estado == EstadosCuenta.Activa && c.Roles.Contains(RolesAlerta.Cuadrilla))
+            .OrderBy(c => c.Nombre, StringComparer.Ordinal).ThenBy(c => c.Id);
+        lock (sync)
+            return Task.FromResult<IReadOnlyList<CuadrillaDisponible>>(activas
+                .Select(c => new CuadrillaDisponible(c.Id, c.Nombre, Ordenes.Values.Count(o => o.IdCuenta == c.Id && o.Abierta))).ToList());
     }
 
     public Task<IReadOnlyList<OrdenCuadrilla>> ListarDeCuentaAsync(Guid idCuenta, IReadOnlyCollection<string> estados, CancellationToken cancellationToken)
@@ -168,7 +179,8 @@ internal sealed class CuadrillasHost : IAsyncDisposable
         var n = await NotificacionesHost.StartAsync(grafo: grafo, services: s =>
         {
             services?.Invoke(s);
-            s.AddSingleton(sp => new InMemoryCuadrillas((InMemoryIncidentes)sp.GetRequiredService<IIncidenteRepository>(), (InMemoryRestricciones)sp.GetRequiredService<IRestriccionRepository>()));
+            s.AddSingleton(sp => new InMemoryCuadrillas((InMemoryIncidentes)sp.GetRequiredService<IIncidenteRepository>(), (InMemoryRestricciones)sp.GetRequiredService<IRestriccionRepository>(),
+                (InMemoryCuentas)sp.GetRequiredService<ICuentaRepository>()));
             s.AddSingleton<ICuadrillaRepository>(sp => sp.GetRequiredService<InMemoryCuadrillas>());
             s.AddAlertaCuadrillas();
         }, extraMap: app => app.MapAlertaCuadrillas());

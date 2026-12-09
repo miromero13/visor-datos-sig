@@ -128,6 +128,25 @@ public sealed class SqlCuadrillaRepository(IConfiguration configuration) : ICuad
         return new PaginaOrdenes(items, total, filtro.Page, filtro.PageSize);
     }
 
+    public async Task<IReadOnlyList<CuadrillaDisponible>> ListarCuadrillasAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await AbrirAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT c.IdCuenta, c.Nombre,
+                (SELECT COUNT(*) FROM dbo.OrdenesCuadrilla o WHERE o.IdCuenta = c.IdCuenta AND o.Estado IN ('Asignada', 'Observada'))
+            FROM dbo.Cuentas c
+            JOIN dbo.CuentaRoles r ON r.IdCuenta = c.IdCuenta AND r.Rol = 'Cuadrilla'
+            WHERE c.Estado = 'Activa'
+            ORDER BY c.Nombre, c.IdCuenta;
+            """;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var items = new List<CuadrillaDisponible>();
+        while (await reader.ReadAsync(cancellationToken))
+            items.Add(new CuadrillaDisponible(reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetInt32(2)));
+        return items;
+    }
+
     public Task<IReadOnlyList<OrdenCuadrilla>> ListarDeCuentaAsync(Guid idCuenta, IReadOnlyCollection<string> estados, CancellationToken cancellationToken)
     {
         string? lista = null;

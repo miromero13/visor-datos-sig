@@ -144,6 +144,16 @@ public static class CuadrillaEndpoints
             }))
             .RequireAuthorization(ApiAuthentication.AlertaValidadorPolicy);
 
+        // T23: the crews a validator can pick (active accounts with the Cuadrilla role). Only id, name and open orders.
+        app.MapGet("/api/cuadrillas/cuentas", (ICuadrillaRepository repositorio, ILogger<CuadrillaService> logger, CancellationToken cancellationToken) =>
+            Seguro(logger, "la lista de cuadrillas", async () =>
+            {
+                var items = (await repositorio.ListarCuadrillasAsync(cancellationToken))
+                    .Select(c => new { idCuenta = c.IdCuenta, nombre = c.Nombre, ordenesAbiertas = c.OrdenesAbiertas }).ToList();
+                return Results.Ok(new { data = new { items }, meta = new { } });
+            }))
+            .RequireAuthorization(ApiAuthentication.AlertaValidadorPolicy);
+
         app.MapGet("/api/cuadrillas/ordenes/{id:guid}", (Guid id, ClaimsPrincipal principal, ICuadrillaRepository repositorio, CuadrillaService servicio, ILogger<CuadrillaService> logger, CancellationToken cancellationToken) =>
             Seguro(logger, "el detalle de la orden", async () =>
             {

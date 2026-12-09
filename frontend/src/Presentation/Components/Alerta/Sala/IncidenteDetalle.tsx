@@ -3,6 +3,8 @@ import { ExternalLink } from "lucide-react";
 import { ROLES_REVISORES, obtenerDetalle, obtenerFoto, rechazar, resolver, type DetalleIncidente, type IncidenteEquipo, type TramosGeoJson } from "@/Application/Services/alertaEquipo";
 import { enlaceOficial, type CatalogoIncidentes } from "@/Application/Services/alertaPublic";
 import { fechaHora } from "@/Application/Services/alertaRutas";
+import { generaOrden, nombreCuadrilla, type OrdenEquipo } from "@/Application/Services/alertaCuadrillas";
+import { CrearOrdenForm } from "./CrearOrdenForm";
 import { DerivarForm } from "./DerivarForm";
 import { FusionarForm } from "./FusionarForm";
 import { ValidarForm } from "./ValidarForm";
@@ -18,10 +20,16 @@ interface IncidenteDetalleProps {
   onHecho: (mensaje: string) => void;
   /** Geometry of the suggested segments (`tramosSugeridosGeometria`) to draw on the map; null while loading or closed. */
   onTramosSugeridos?: (tramos: TramosGeoJson | null) => void;
+  /**
+   * Crew orders (T23), only for Validador and Administrador: `undefined` hides them; `null` = the incident has no open
+   * order (or the open orders are not loaded yet; the API still refuses a second one with 409).
+   */
+  ordenAbierta?: OrdenEquipo | null;
+  onVerOrden?: (id: string) => void;
 }
 
 /** Detail of one incident for the team: photo (team only), suggested segments, merge suggestion, restrictions and the actions its state allows. */
-export function IncidenteDetalle({ id, roles, catalogo, candidatos, cambio, onHecho, onTramosSugeridos }: IncidenteDetalleProps) {
+export function IncidenteDetalle({ id, roles, catalogo, candidatos, cambio, onHecho, onTramosSugeridos, ordenAbierta, onVerOrden }: IncidenteDetalleProps) {
   const [detalle, setDetalle] = useState<DetalleIncidente | null>(null);
   const [error, setError] = useState("");
   const [foto, setFoto] = useState<{ url: string } | { error: string } | null>(null);
@@ -92,6 +100,8 @@ export function IncidenteDetalle({ id, roles, catalogo, candidatos, cambio, onHe
   const nombreCategoria = catalogo?.categorias.find((c) => c.categoria === incidente.categoria)?.nombre ?? incidente.categoria;
   const enlace = enlaceOficial(incidente.derivadoA?.canalOficialUrl);
   const seccion = "grid gap-2 border-t border-white/10 pt-3";
+  const codigoTipo = catalogo?.categorias.flatMap((c) => c.tipos).find((t) => t.idTipo === incidente.idTipo)?.codigo;
+  const ofreceOrden = revisa && ordenAbierta !== undefined && (!!ordenAbierta || (incidente.estado === "Validado" && generaOrden(codigoTipo)));
 
   return (
     <article aria-label={`Incidente ${incidente.codigoSeguimiento}`} className="grid gap-3 text-sm">
@@ -158,6 +168,19 @@ export function IncidenteDetalle({ id, roles, catalogo, candidatos, cambio, onHe
         <section className={seccion} aria-label="Derivar el incidente">
           <h3 className={sala.label}>Derivar</h3>
           <DerivarForm incidente={incidente} onHecho={hecho} />
+        </section>
+      )}
+      {ofreceOrden && (
+        <section className={seccion} aria-label="Orden de cuadrilla">
+          <h3 className={sala.label}>Orden de cuadrilla</h3>
+          {ordenAbierta ? (
+            <>
+              <p className="m-0">
+                Este incidente ya tiene una orden abierta: {ordenAbierta.estado} · {ordenAbierta.cuadrilla ? nombreCuadrilla(ordenAbierta.cuadrilla.nombre) : "sin cuadrilla"} · prioridad {ordenAbierta.prioridad}.
+              </p>
+              <button type="button" className={sala.secondary} onClick={() => onVerOrden?.(ordenAbierta.id)}>Ver orden</button>
+            </>
+          ) : <CrearOrdenForm key={incidente.id} incidente={incidente} onHecho={hecho} />}
         </section>
       )}
       {publicado && (

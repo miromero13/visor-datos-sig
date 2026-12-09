@@ -135,6 +135,7 @@ del equipo esas órdenes muestran `cuadrilla: null`. Es idempotente.
 | Método y ruta | Acceso | Respuestas |
 |---|---|---|
 | `POST /api/cuadrillas/ordenes` | Validador o Administrador (`AlertaValidador`); límite `por-cuenta` | `{ idIncidente, idCuenta, prioridad, tipo?, indicaciones? }` → 201 la orden (`Location: /api/cuadrillas/ordenes/{id}`); 400 «Indicá el incidente (idIncidente).», «Indicá la cuenta de la cuadrilla (idCuenta).», «Indicá la prioridad: Alta, Media o Baja.», «Tipo de orden no válido: Correctiva o Preventiva.», «Las indicaciones pueden tener hasta 500 caracteres.»; 404 «El incidente no existe.»; 409 «Solo un incidente Validado genera una orden de cuadrilla; este está en estado <estado>.», «El incidente ya tiene una orden abierta. Reasignala o cancelala antes de crear otra.»; 422 «Solo los incidentes de tipo Sumidero tapado o Canal desbordado generan órdenes de cuadrilla.», «La cuenta elegida no es una cuadrilla activa.», «Las órdenes preventivas se crean con la alerta de lluvia, que todavía no está disponible. Creá una orden correctiva desde un incidente validado.» |
+| `GET /api/cuadrillas/cuentas` | Validador o Administrador (`AlertaValidador`); Ciudadano y Cuadrilla: 403 | `{ items: [{ idCuenta, nombre, ordenesAbiertas }] }`: las cuentas **activas** con rol Cuadrilla, ordenadas por nombre, para elegir a quién asignar una orden (T23). `ordenesAbiertas` cuenta las `Asignada` y `Observada`. Una cuenta suspendida o eliminada, o a la que se le quitó el rol, no aparece. Sin correo ni otro dato personal: solo el nombre que el equipo ya ve en la orden (`nombre` puede ser `null`). |
 | `GET /api/cuadrillas/ordenes?estado=&cuenta=&desde=&hasta=&page=&pageSize=` | Validador o Administrador | `{ items, total, page, pageSize }`, la asignación más nueva primero. `estado` admite varios separados por coma (sin filtro: todos); `cuenta` es el `IdCuenta` de la cuadrilla; `desde` (incluido) y `hasta` (excluido) filtran `FechaAsignacion` en ISO 8601; `pageSize` de 1 a 200 (50). 400 «Estado no válido: <x>. Estados: Asignada, Observada, Completada, Cancelada.», «desde y hasta van en formato ISO 8601 (por ejemplo 2026-12-09T00:00:00Z).» |
 | `GET /api/cuadrillas/ordenes/{id}` | Equipo; una cuadrilla solo la propia | La orden con `ejecuciones` (de la más antigua a la más nueva); 404 «La orden no existe.» |
 | `POST /api/cuadrillas/ordenes/{id}/cancelar` | Validador o Administrador | `{ motivo? }` → 200; 404; 409 «La orden ya está <estado>.» |
@@ -175,11 +176,18 @@ Los tipos que generan órdenes (`SumideroTapado`, `CanalDesbordado`) y los largo
 - **Sin SQL Server:** `CuadrillaOrdenTests` (alta solo desde Validado de sumidero o canal,
   cuenta de cuadrilla activa, una orden abierta por incidente, lista con filtros, cada
   cuadrilla ve solo sus órdenes, cancelar, reasignar, evento solo a la cuadrilla asignada
-  y push), `CuadrillaEjecucionTests` (solo la dueña ejecuta, reintentos idempotentes
+  y push), `CuadrillaCuentasTests` (la lista de cuadrillas: solo cuentas activas con el rol,
+  órdenes abiertas, sin correo, 403 para Ciudadano y Cuadrilla), `CuadrillaEjecucionTests` (solo la dueña ejecuta, reintentos idempotentes
   incluso simultáneos, 422 con otra ejecución, `Resuelto` resuelve y levanta la
   restricción y la ruta vuelve a usar el tramo, `NoResuelto`/`Observado` dejan la orden
   abierta, foto, retención y eliminación de la cuenta) y `CuadrillasScriptTests`.
 - **Con SQL Server en contenedor (solo CI):** `SqlCuadrillaRepositoryTests` (script 17
   ejecutado dos veces, la transacción de la ejecución, concurrencia con la misma clave,
-  retención y desvinculación).
+  retención, desvinculación y la lista de cuentas de cuadrilla).
+
+## La Sala de situación (web, T23)
+
+La Sala (`/panel`) crea órdenes desde el detalle de un incidente Validado de sumidero o
+canal, lista las órdenes con filtros, muestra sus ejecuciones (punto GPS y foto) y cancela o
+reasigna. Ver `frontend/docs/alerta-crucena.md`.
 - Las pruebas del módulo de agua (cortes y reconexiones) siguen pasando sin cambios.

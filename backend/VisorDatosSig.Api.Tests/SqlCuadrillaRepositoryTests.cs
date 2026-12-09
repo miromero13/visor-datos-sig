@@ -225,6 +225,30 @@ public sealed class SqlCuadrillaRepositoryTests : IAsyncLifetime
     }
 
     [SqlServerContainerFact]
+    public async Task Crew_accounts_are_the_active_ones_with_the_role_sorted_by_name_with_their_open_orders()
+    {
+        var repo = new SqlCuadrillaRepository(configuration);
+        var suspendida = Guid.NewGuid();
+        await Execute(database, $"""
+            INSERT dbo.Cuentas (IdCuenta, GoogleSub, Email, EmailVerificado, Nombre, Estado) VALUES ('{suspendida}', N'sub-susp', N'susp@example.com', 1, N'Aaron', 'Suspendida');
+            INSERT dbo.CuentaRoles (IdCuenta, Rol) VALUES ('{suspendida}', 'Cuadrilla');
+            """);
+        var (uno, _) = await IncidenteValidado();
+        var (dos, _) = await IncidenteValidado();
+        var (tres, _) = await IncidenteValidado();
+        await repo.InsertarOrdenAsync(Orden(uno, ana), CancellationToken.None);
+        var observada = Orden(dos, ana);
+        await repo.InsertarOrdenAsync(observada, CancellationToken.None);
+        await repo.RegistrarEjecucionAsync(Ejecucion(observada.IdOrden, ana, "k-obs", ResultadosEjecucion.NoResuelto), EstadosOrden.Observada, null, CancellationToken.None);
+        var cerrada = Orden(tres, beto);
+        await repo.InsertarOrdenAsync(cerrada, CancellationToken.None);
+        await repo.RegistrarEjecucionAsync(Ejecucion(cerrada.IdOrden, beto, "k-res"), EstadosOrden.Completada, null, CancellationToken.None);
+
+        // The validator (no Cuadrilla role) and the suspended crew are not listed; completed orders do not count.
+        Assert.Equal([new CuadrillaDisponible(ana, "Ana", 2), new CuadrillaDisponible(beto, "Beto", 0)], await repo.ListarCuadrillasAsync(CancellationToken.None));
+    }
+
+    [SqlServerContainerFact]
     public async Task A_place_changes_name_and_notices_only_for_its_account()
     {
         var lugares = new SqlLugarRepository(configuration);

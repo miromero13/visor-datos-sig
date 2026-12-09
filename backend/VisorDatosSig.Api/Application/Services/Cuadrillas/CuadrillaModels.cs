@@ -98,6 +98,12 @@ public sealed record FiltroOrdenes(IReadOnlyCollection<string> Estados, Guid? Id
 
 public sealed record PaginaOrdenes(IReadOnlyList<OrdenCuadrilla> Items, int Total, int Page, int PageSize);
 
+/// <summary>
+/// A crew a validator can assign an order to (<c>GET /api/cuadrillas/cuentas</c>, T23): an active account with the Cuadrilla
+/// role, its display name and how many open orders (Asignada or Observada) it holds. No email or other personal data.
+/// </summary>
+public sealed record CuadrillaDisponible(Guid IdCuenta, string? Nombre, int OrdenesAbiertas);
+
 public enum ResultadoRegistroEjecucion
 {
     /// <summary>Stored together with the order (and, for Resuelto, the incident and its restrictions) in one transaction.</summary>
@@ -143,6 +149,9 @@ public interface ICuadrillaRepository
 
     /// <summary>Newest assignment first.</summary>
     Task<PaginaOrdenes> ListarOrdenesAsync(FiltroOrdenes filtro, CancellationToken cancellationToken);
+
+    /// <summary>Active accounts with the Cuadrilla role and their open orders (Asignada, Observada), sorted by name then id.</summary>
+    Task<IReadOnlyList<CuadrillaDisponible>> ListarCuadrillasAsync(CancellationToken cancellationToken);
 
     /// <summary>Orders of a crew account in the given states (any when empty), newest assignment first.</summary>
     Task<IReadOnlyList<OrdenCuadrilla>> ListarDeCuentaAsync(Guid idCuenta, IReadOnlyCollection<string> estados, CancellationToken cancellationToken);
