@@ -1,0 +1,76 @@
+import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import type { CuentaAlerta } from "@/Application/Services/alertaAuth";
+import { CuentasAdmin } from "@/Presentation/Components/Alerta/Admin/CuentasAdmin";
+import { EntidadesAdmin } from "@/Presentation/Components/Alerta/Admin/EntidadesAdmin";
+import { TiposIncidenteAdmin } from "@/Presentation/Components/Alerta/Admin/TiposIncidenteAdmin";
+import { UmbralesAdmin } from "@/Presentation/Components/Alerta/Admin/UmbralesAdmin";
+
+const PESTANAS = [
+  { id: "entidades", nombre: "Entidades responsables" },
+  { id: "tipos", nombre: "Tipos de incidente" },
+  { id: "cuentas", nombre: "Cuentas y roles" },
+  { id: "umbrales", nombre: "Umbrales de lluvia" },
+] as const;
+type Pestana = (typeof PESTANAS)[number]["id"];
+
+/**
+ * Administration of Alerta Cruceña at `/panel/admin` (Administrador only; T34), in its own lazily loaded chunk:
+ * responsible entities, incident types (default duration, penalty factor and radius), accounts and roles, and rain
+ * thresholds with an on-demand Open-Meteo reading. `PanelPage` keeps every other role out. `children` is the account box.
+ */
+export default function AdminAlerta({ cuenta, children }: { cuenta: CuentaAlerta; children?: ReactNode }) {
+  const [pestana, setPestana] = useState<Pestana>("entidades");
+
+  // Arrow keys move between tabs (WAI-ARIA tabs pattern).
+  const teclas = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    const i = PESTANAS.findIndex((p) => p.id === pestana);
+    const siguiente = PESTANAS[(i + (event.key === "ArrowRight" ? 1 : PESTANAS.length - 1)) % PESTANAS.length];
+    setPestana(siguiente.id);
+    document.getElementById(`admin-tab-${siguiente.id}`)?.focus();
+  };
+
+  return (
+    <div className="min-h-[100dvh] bg-[#0a0d11] text-[#e7edf3]">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
+        <div>
+          <p className="m-0 text-xs font-semibold tracking-wide text-[#5fd4e6]">Alerta Cruceña</p>
+          <h1 className="m-0 text-xl font-semibold tracking-tight">Administración de Alerta Cruceña</h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <Link to="/panel" className="text-[#a2afbc] underline">Volver a la Sala</Link>
+          <details className="relative">
+            <summary className="cursor-pointer rounded-lg border border-white/15 px-3 py-1.5">Tu cuenta</summary>
+            <div className="absolute right-0 z-20 mt-2 w-[min(440px,90vw)] rounded-xl bg-white p-1 text-slate-800 shadow-xl">{children}</div>
+          </details>
+        </div>
+      </header>
+      <main className="mx-auto grid w-full max-w-4xl gap-4 p-4">
+        <div role="tablist" aria-label="Secciones de administración" className="flex flex-wrap gap-2" onKeyDown={teclas}>
+          {PESTANAS.map((p) => (
+            <button
+              key={p.id}
+              id={`admin-tab-${p.id}`}
+              type="button"
+              role="tab"
+              aria-selected={pestana === p.id}
+              aria-controls={`admin-panel-${p.id}`}
+              tabIndex={pestana === p.id ? 0 : -1}
+              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${pestana === p.id ? "bg-[#5fd4e6] text-[#06222a]" : "border border-white/15 text-[#e7edf3] hover:bg-white/5"}`}
+              onClick={() => setPestana(p.id)}
+            >
+              {p.nombre}
+            </button>
+          ))}
+        </div>
+        <section id={`admin-panel-${pestana}`} role="tabpanel" aria-labelledby={`admin-tab-${pestana}`}>
+          {pestana === "entidades" && <EntidadesAdmin />}
+          {pestana === "tipos" && <TiposIncidenteAdmin />}
+          {pestana === "cuentas" && <CuentasAdmin yo={cuenta} />}
+          {pestana === "umbrales" && <UmbralesAdmin />}
+        </section>
+      </main>
+    </div>
+  );
+}

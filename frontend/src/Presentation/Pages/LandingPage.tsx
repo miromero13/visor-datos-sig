@@ -4,16 +4,17 @@ import { Header } from "@/Presentation/Components/Header";
 import { MapIllustration } from "@/Presentation/Components/MapIllustration";
 import { Button } from "@/Presentation/Components/ui/button";
 
+// T34: what the repository uses today (backend csproj, backend/sqlserver/Dockerfile, frontend/package.json, compose.yaml).
 const technologies = [
-	["Frontend", "React + TypeScript"],
+	["Frontend", "React + TypeScript (Vite)"],
 	["Visor cartográfico", "MapLibre GL JS"],
-	["Servicios previstos", "ASP.NET Core 10 Web API"],
-	["Base de datos prevista", "SQL Server 2022"],
-	["Acceso a datos previsto", "Entity Framework Core"],
-	["Procesamiento geográfico", "NetTopologySuite"],
+	["Servicios", "ASP.NET Core 10 Web API"],
+	["Base de datos", "SQL Server 2022"],
+	["Acceso a datos", "Microsoft.Data.SqlClient"],
+	["Procesamiento geográfico", "NetTopologySuite y ProjNet"],
 	["Intercambio", "GeoJSON"],
 	["Control de versiones", "Git"],
-	["Entorno backend", "Visual Studio 2026"],
+	["Despliegue", "Contenedores Docker"],
 ];
 const academicDetails = [
 	["Universidad", "Universidad Autónoma Gabriel René Moreno"],
@@ -45,8 +46,8 @@ export function LandingPage() {
 							<span className="text-[#287fbf]">vista con contexto.</span>
 						</h1>
 						<p className="mb-[26px] max-w-[480px] text-base leading-[1.7] text-[#58698a]">
-							VisorDatosSIG propone una plataforma web para organizar, consultar
-							y visualizar información geográfica.
+							VisorDatosSIG es una plataforma web para organizar, consultar y
+							visualizar información geográfica.
 						</p>
 						<div className="flex flex-wrap items-center gap-3">
 							<Button
@@ -77,9 +78,9 @@ export function LandingPage() {
 						</h2>
 						<div className="md:pt-[33px]">
 							<p className={body}>
-								La propuesta conecta la preparación de archivos geográficos con
-								una futura experiencia web de consulta. La arquitectura mantiene
-								separadas la interfaz, los servicios y la base de datos.
+								El sistema conecta la carga de archivos geográficos con la
+								consulta web sobre el mapa. La arquitectura mantiene separadas
+								la interfaz, los servicios y la base de datos.
 							</p>
 							<div className="mt-6 flex flex-wrap gap-2">
 								<span className="rounded-lg border border-[#dce6f5] bg-[#f6f9ff] px-3 py-2 text-xs font-medium text-[#263e64]">
@@ -111,22 +112,23 @@ export function LandingPage() {
 								De archivos espaciales a una interfaz de consulta.
 							</h2>
 							<p className={`${body} mt-5`}>
-								Este esquema resume la arquitectura planteada. Sus servicios y
-								procesos están pendientes de implementación.
+								Este esquema resume la arquitectura en funcionamiento: el
+								migrador carga los archivos SHP en SQL Server y la API los
+								entrega como GeoJSON al visor.
 							</p>
 						</div>
 						<div
 							className="grid justify-items-stretch"
-							aria-label="Flujo de arquitectura previsto"
+							aria-label="Flujo de la arquitectura"
 						>
 							{[
 								["01", "Archivos SHP", "Fuente geográfica"],
-								["02", "Migrador", "Proceso planificado"],
+								["02", "Migrador", "Carga desde la web (administración)"],
 								["03", "SQL Server 2022", "Almacenamiento espacial"],
 								[
 									"04",
 									"API → GeoJSON → MapLibre",
-									"Servicios y visor previstos",
+									"Servicios y visor del sistema",
 								],
 							].map(([number, title, caption], index) => (
 								<div key={number}>
@@ -160,10 +162,10 @@ export function LandingPage() {
 					>
 						<div className="mb-5 flex flex-col gap-1.5 md:flex-row md:items-baseline md:justify-between">
 							<h3 className="text-[17px] font-semibold tracking-[-.025em] text-[#08142e]">
-								Tecnologías previstas
+								Tecnologías en uso
 							</h3>
 							<p className="text-xs text-[#5d6f8d]">
-								Stack documentado para el desarrollo del sistema.
+								Stack con el que está construido el sistema.
 							</p>
 						</div>
 						<div className="grid grid-cols-2 border-t border-l border-[#d3deef] md:grid-cols-3">

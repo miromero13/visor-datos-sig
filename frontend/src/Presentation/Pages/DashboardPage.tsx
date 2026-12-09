@@ -10,11 +10,15 @@ import {
   type DashboardSummary,
 } from "@/Application/Services/layers";
 
+/** Count of the API, or «Sin dato» when the API did not give it (T34: no invented figures). */
+const cantidad = (valor: number | null | undefined) => (typeof valor === "number" ? valor.toLocaleString("es-AR") : "Sin dato");
+
 export function DashboardPage() {
   const { user } = useAuth();
-  const firstName = user?.name?.trim().split(/\s+/)[0] || "Lucía";
+  const firstName = user?.name?.trim().split(/\s+/)[0] || "";
   const [summary, setSummary] = useState<DashboardSummary["data"] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -22,35 +26,31 @@ export function DashboardPage() {
       .then((res) => {
         setSummary(res.data);
       })
-      .catch(() => {})
+      .catch((cause) => {
+        if (controller.signal.aborted) return;
+        const detalle = cause instanceof Error && cause.message ? ` ${cause.message}` : "";
+        setError(`No pudimos cargar el resumen del panel.${detalle}`);
+      })
       .finally(() => {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
   }, []);
 
-  const totalCodes = summary?.totales.codigosFijos || 6271;
-  const estados = (summary?.estados ?? [
-    { valor: 1, label: "Normal", cantidad: 3136 },
-    { valor: 2, label: "Para corte", cantidad: 941 },
-    { valor: 3, label: "Cortado", cantidad: 1254 },
-    { valor: 4, label: "Baja parcial", cantidad: 627 },
-    { valor: 5, label: "Baja total", cantidad: 313 },
-  ]).map((item) => ({
+  const totalCodes = summary?.totales.codigosFijos ?? null;
+  const estados = (summary?.estados ?? []).map((item) => ({
     ...item,
     color: getFixedStateColor(item.valor),
   }));
 
-  const getCountByState = (valor: number) =>
-    estados.find((item) => item.valor === valor)?.cantidad ?? 0;
-
-  const completadosHoy = summary?.progresoDiario?.completados ?? 0;
-  const pendientesHoy = summary?.progresoDiario?.pendientes ?? getCountByState(2);
-  const observadosHoy = summary?.progresoDiario?.observados ?? 0;
-  const totalOrdenesHoy = Math.max(1, completadosHoy + pendientesHoy + observadosHoy);
-  const pctCompletadosHoy = Math.round((completadosHoy / totalOrdenesHoy) * 100);
-  const pctPendientesHoy = Math.round((pendientesHoy / totalOrdenesHoy) * 100);
-  const pctObservadosHoy = Math.max(0, 100 - pctCompletadosHoy - pctPendientesHoy);
+  const progreso = summary?.progresoDiario ?? null;
+  const completadosHoy = progreso?.completados ?? null;
+  const pendientesHoy = progreso?.pendientes ?? null;
+  const observadosHoy = progreso?.observados ?? null;
+  const totalOrdenesHoy = Math.max(1, (completadosHoy ?? 0) + (pendientesHoy ?? 0) + (observadosHoy ?? 0));
+  const pctCompletadosHoy = Math.round(((completadosHoy ?? 0) / totalOrdenesHoy) * 100);
+  const pctPendientesHoy = Math.round(((pendientesHoy ?? 0) / totalOrdenesHoy) * 100);
+  const pctObservadosHoy = progreso ? Math.max(0, 100 - pctCompletadosHoy - pctPendientesHoy) : 0;
 
   // SVG Donut geometry
   const radius = 56;
@@ -61,25 +61,25 @@ export function DashboardPage() {
     {
       label: "Manzanas",
       detail: "Censales",
-      value: summary?.totales.manzanas ?? 863,
+      value: summary?.totales.manzanas ?? null,
       color: getLayerColor("Manzanas"),
     },
     {
       label: "Lotes",
       detail: "Urbanos",
-      value: summary?.totales.lotes ?? 15281,
+      value: summary?.totales.lotes ?? null,
       color: getLayerColor("Lotes"),
     },
     {
       label: "Códigos fijos",
       detail: "Suministros",
-      value: summary?.totales.codigosFijos ?? 6271,
+      value: summary?.totales.codigosFijos ?? null,
       color: getLayerColor("CodigosFijos"),
     },
     {
       label: "Vías",
       detail: "Red vial",
-      value: summary?.totales.vias ?? 578,
+      value: summary?.totales.vias ?? null,
       color: getLayerColor("Vias"),
     },
   ];
@@ -94,7 +94,7 @@ export function DashboardPage() {
               Panel de control
             </h1>
             <p className="m-0 mt-0.5 text-xs text-slate-500">
-              Hola, {firstName} · Resumen del padrón catastral y órdenes de servicio
+              {firstName ? `Hola, ${firstName}` : "Hola"} · Resumen del padrón catastral y órdenes de servicio
             </p>
           </div>
 
@@ -105,7 +105,7 @@ export function DashboardPage() {
                 <Skeleton className="h-4 w-6 rounded-xs" />
               ) : (
                 <span className="font-mono text-xs font-bold text-slate-900">
-                  {summary?.totales.operadoresActivos ?? 3}
+                  {cantidad(summary?.totales.operadoresActivos)}
                 </span>
               )}
             </div>
@@ -116,7 +116,7 @@ export function DashboardPage() {
                 <Skeleton className="h-4 w-6 rounded-xs" />
               ) : (
                 <span className="font-mono text-xs font-bold text-orange-600">
-                  {pendientesHoy.toLocaleString("es-AR")}
+                  {cantidad(pendientesHoy)}
                 </span>
               )}
             </div>
@@ -127,12 +127,18 @@ export function DashboardPage() {
                 <Skeleton className="h-4 w-6 rounded-xs" />
               ) : (
                 <span className="font-mono text-xs font-bold text-emerald-600">
-                  {completadosHoy.toLocaleString("es-AR")}
+                  {cantidad(completadosHoy)}
                 </span>
               )}
             </div>
           </div>
         </div>
+
+        {error && (
+          <p role="alert" className="m-0 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">
+            {error}
+          </p>
+        )}
 
         {/* 4 Capas Territoriales Metric Cards */}
         <section
@@ -157,7 +163,7 @@ export function DashboardPage() {
                   <Skeleton className="h-7 w-20" />
                 ) : (
                   <span className="font-mono text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-                    {card.value.toLocaleString("es-AR")}
+                    {cantidad(card.value)}
                   </span>
                 )}
                 <span
@@ -184,7 +190,7 @@ export function DashboardPage() {
               </h2>
 
               <span className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700">
-                {totalCodes.toLocaleString("es-AR")} suministros
+                {totalCodes === null ? "Sin dato" : `${totalCodes.toLocaleString("es-AR")} suministros`}
               </span>
             </div>
 
@@ -209,7 +215,7 @@ export function DashboardPage() {
                       strokeWidth="20"
                     />
                     {estados.map((st) => {
-                      const fraction = st.cantidad / Math.max(1, totalCodes);
+                      const fraction = st.cantidad / Math.max(1, totalCodes ?? 0);
                       const strokeDasharray = `${fraction * circumference} ${circumference}`;
                       const strokeDashoffset = -cumulativeFraction * circumference;
                       cumulativeFraction += fraction;
@@ -231,7 +237,7 @@ export function DashboardPage() {
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                     <span className="font-mono text-lg font-bold text-slate-900">
-                      {totalCodes.toLocaleString("es-AR")}
+                      {cantidad(totalCodes)}
                     </span>
                     <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
                       Conexiones
@@ -252,8 +258,14 @@ export function DashboardPage() {
                         <Skeleton className="h-2 w-full rounded-full" />
                       </div>
                     ))
-                  : estados.map((st) => {
-                      const pct = ((st.cantidad / Math.max(1, totalCodes)) * 100).toFixed(1);
+                  : estados.length === 0
+                    ? (
+                        <p className="m-0 text-xs text-slate-500">
+                          {summary ? "Todavía no hay códigos fijos cargados. Cargalos desde Migración." : "Sin datos de estados."}
+                        </p>
+                      )
+                    : estados.map((st) => {
+                      const pct = ((st.cantidad / Math.max(1, totalCodes ?? 0)) * 100).toFixed(1);
                       const currentColor = getFixedStateColor(st.valor);
                       return (
                         <div key={st.valor} className="space-y-1">
@@ -318,17 +330,17 @@ export function DashboardPage() {
                   <div
                     className="h-full bg-emerald-600 transition-all duration-500"
                     style={{ width: `${pctCompletadosHoy}%` }}
-                    title={`Completados: ${completadosHoy}`}
+                    title={`Completados: ${cantidad(completadosHoy)}`}
                   />
                   <div
                     className="h-full bg-amber-500 transition-all duration-500"
                     style={{ width: `${pctObservadosHoy}%` }}
-                    title={`Observados: ${observadosHoy}`}
+                    title={`Observados: ${cantidad(observadosHoy)}`}
                   />
                   <div
                     className="h-full bg-orange-500 transition-all duration-500"
                     style={{ width: `${pctPendientesHoy}%` }}
-                    title={`Pendientes: ${pendientesHoy}`}
+                    title={`Pendientes: ${cantidad(pendientesHoy)}`}
                   />
                 </div>
 
@@ -336,21 +348,21 @@ export function DashboardPage() {
                   <div className="rounded-lg border border-emerald-100 bg-emerald-50/60 p-2.5">
                     <span className="font-semibold text-emerald-800">Completados</span>
                     <p className="m-0 mt-1 font-mono text-base font-bold text-emerald-900">
-                      {completadosHoy.toLocaleString("es-AR")}
+                      {cantidad(completadosHoy)}
                     </p>
                   </div>
 
                   <div className="rounded-lg border border-orange-100 bg-orange-50/60 p-2.5">
                     <span className="font-semibold text-orange-800">Pendientes</span>
                     <p className="m-0 mt-1 font-mono text-base font-bold text-orange-900">
-                      {pendientesHoy.toLocaleString("es-AR")}
+                      {cantidad(pendientesHoy)}
                     </p>
                   </div>
 
                   <div className="rounded-lg border border-amber-100 bg-amber-50/60 p-2.5">
                     <span className="font-semibold text-amber-800">Observados</span>
                     <p className="m-0 mt-1 font-mono text-base font-bold text-amber-900">
-                      {observadosHoy.toLocaleString("es-AR")}
+                      {cantidad(observadosHoy)}
                     </p>
                   </div>
                 </div>

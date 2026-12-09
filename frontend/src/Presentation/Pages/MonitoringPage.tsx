@@ -47,6 +47,7 @@ export function MonitoringPage() {
   const [stops, setStops] = useState<AssignmentDetailItemDto[]>([]);
   const [trackingPoints, setTrackingPoints] = useState<TrackingHistoryPointDto[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string>("");
   const [activeTab, setActiveTab] = useState<"filtros" | "estados">("filtros");
 
   // Playback state
@@ -124,13 +125,19 @@ export function MonitoringPage() {
       controller.signal,
     );
 
+    setLoadError("");
     Promise.all([detailsPromise, trackingPromise])
       .then(([det, track]) => {
         setStops(det);
         setTrackingPoints(track);
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .catch((cause) => {
+        if (controller.signal.aborted) return;
+        setStops([]);
+        setTrackingPoints([]);
+        setLoadError(`No pudimos cargar el recorrido.${cause instanceof Error && cause.message ? ` ${cause.message}` : ""}`);
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
 
     return () => controller.abort();
   }, [selectedAssignmentId, selectedOperatorId, selectedDate]);
@@ -222,30 +229,8 @@ export function MonitoringPage() {
       }));
     }
 
-    // Default demonstration trajectory when database has no active dispatches yet
-    const baseCoords: Array<[number, number, boolean, number]> = [
-      [-16.3912, -60.9725, false, 95],
-      [-16.3905, -60.9718, false, 95],
-      [-16.3898, -60.971, true, 95],
-      [-16.3891, -60.9702, false, 96],
-      [-16.3885, -60.9694, true, 96],
-      [-16.3879, -60.9688, false, 97],
-      [-16.3872, -60.968, true, 97],
-    ];
-    const total = baseCoords.length;
-    return baseCoords.map(([lat, lon, dwell, code], idx) => ({
-      index: idx,
-      lat,
-      lon,
-      timestamp: new Date().toISOString(),
-      isStopDwell: dwell,
-      stopOrder: idx + 1,
-      stopCode: code,
-      dwellMinutes: dwell ? 4 : undefined,
-      statusLabel: dwell
-        ? `${idx + 1}/${total} · Stopped at ${actLabel} #${code} (4 min)`
-        : `${idx + 1}/${total} · Traveling towards ${actLabel} #${code}`,
-    }));
+    // No dispatches and no tracking: nothing to replay (T34: never a demonstration trajectory).
+    return [];
   }, [trackingPoints, stops, assignments, selectedAssignmentId, activityFilter]);
 
   const currentStep = playbackSteps[currentStepIndex] ?? playbackSteps[0];
@@ -515,12 +500,17 @@ export function MonitoringPage() {
                 aria-hidden="true"
               />
               <span className="truncate font-mono">
-                {currentStep?.statusLabel ?? "0/0 · Sin recorrido"}
+                {currentStep?.statusLabel ?? (loading ? "Cargando recorrido…" : "No hay recorridos registrados para este operador y fecha.")}
               </span>
             </div>
 
             {/* Map Canvas - Full width, full spacious area */}
             <div ref={mapContainerRef} aria-label="Mapa de monitoreo" className="h-full min-h-0 w-full flex-1" />
+            {loadError && (
+              <p role="alert" className="absolute left-3 right-3 top-11 z-10 m-0 rounded border border-red-300 bg-red-50 p-2.5 text-xs text-red-900">
+                {loadError}
+              </p>
+            )}
             {mapError && (
               <p role="alert" className="absolute bottom-10 left-3 right-3 z-10 m-0 rounded border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950">
                 {mapError}
@@ -571,7 +561,7 @@ export function MonitoringPage() {
               {/* Center: Slim Timeline Slider */}
               <div className="flex flex-1 items-center gap-2.5">
                 <span className="font-mono text-[11px] font-semibold text-slate-500 shrink-0">
-                  {currentStepIndex + 1}/{playbackSteps.length}
+                  {playbackSteps.length === 0 ? 0 : currentStepIndex + 1}/{playbackSteps.length}
                 </span>
                 <input
                   type="range"

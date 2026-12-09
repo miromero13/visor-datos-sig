@@ -4,6 +4,7 @@ import type { Map as GLMap } from "maplibre-gl";
 import { MonitorPlay, Smartphone } from "lucide-react";
 import { getCatalogo, type CatalogoIncidentes } from "@/Application/Services/alertaPublic";
 import type { ResultadoRuta } from "@/Application/Services/alertaRutas";
+import { AlertaLluviaAviso } from "@/Presentation/Components/Alerta/AlertaLluviaAviso";
 import { CategoryChips } from "@/Presentation/Components/Alerta/CategoryChips";
 import { PublicIncidentList } from "@/Presentation/Components/Alerta/PublicIncidentList";
 import { RoutePlanner, type Extremo, type PuntoElegido } from "@/Presentation/Components/Alerta/RoutePlanner";
@@ -19,8 +20,8 @@ const PublicAccessibilityPanel = lazy(() => import("@/Presentation/Components/Al
 
 /**
  * Public read-only map of Alerta Cruceña at the web root (D24, PT-43): validated and derived incidents of the visible
- * area, category filter, routes only with Google (D40, PT-50) and the fair mode on the dark style (design 03). No
- * reporting on the web.
+ * area, category filter, the rain alert (E9.4, T34), routes only with Google (D40, PT-50) and the fair mode on the dark
+ * style (design 03). No reporting on the web.
  */
 export function AlertaMapPage({ feriaInicial = false }: { feriaInicial?: boolean }) {
   const [feria, setFeria] = useState(feriaInicial);
@@ -131,8 +132,10 @@ export function AlertaMapPage({ feriaInicial = false }: { feriaInicial?: boolean
           </p>
           {status === "error" && <p role="alert" className="m-0 text-sm text-red-600">{error}</p>}
           {items.length > 0 && <PublicIncidentList items={items} nombresCategoria={nombres} seleccionado={seleccionado} onSeleccionar={seleccionar} oscuro={feria} />}
-          <p className={`m-0 text-xs ${muted}`}>Solo se publica lo que revisó una persona del equipo. La alerta de lluvia todavía no está publicada.</p>
+          <p className={`m-0 text-xs ${muted}`}>Solo se publica lo que revisó una persona del equipo.</p>
         </section>
+
+        <AlertaLluviaAviso oscuro={feria} />
 
         <section aria-label="Accesibilidad a emergencias" className="grid gap-2">
           <button

@@ -1,9 +1,7 @@
 import { useState, type ReactNode } from "react";
 import {
   Activity,
-  ChevronRight,
   Database,
-  Headphones,
   House,
   LogOut,
   Map,
@@ -80,7 +78,7 @@ export function AuthenticatedLayout({ children, activeItem }: AuthenticatedLayou
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
 
-  const displayName = user?.name || "Lucía Castro";
+  const displayName = user?.name?.trim() || user?.login || "Tu cuenta";
   const userInitials = displayName
     .split(/\s+/)
     .map((part) => part[0])
@@ -187,27 +185,6 @@ export function AuthenticatedLayout({ children, activeItem }: AuthenticatedLayou
             );
           })}
         </nav>
-
-        {/* Sidebar Footer: Support link */}
-        <div className="border-t border-slate-100 p-4">
-          <a
-            href="mailto:soporte@example.com"
-            title={isCollapsed ? "Soporte y ayuda" : undefined}
-            className={`flex items-center gap-3 no-underline transition-colors hover:bg-slate-100 hover:text-slate-900 ${
-              isCollapsed
-                ? "mx-auto size-9 place-content-center rounded-lg p-0 text-slate-500"
-                : "rounded-lg p-2.5 text-xs font-medium text-slate-500"
-            }`}
-          >
-            <Headphones size={16} className="shrink-0 text-slate-400" aria-hidden="true" />
-            {!isCollapsed && (
-              <>
-                <span className="truncate">Soporte y ayuda</span>
-                <ChevronRight size={14} className="ml-auto text-slate-400" aria-hidden="true" />
-              </>
-            )}
-          </a>
-        </div>
       </aside>
 
       {/* Main Container */}

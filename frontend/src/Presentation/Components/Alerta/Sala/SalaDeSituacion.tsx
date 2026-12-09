@@ -17,6 +17,7 @@ import {
 import { BandejaFiltros } from "./BandejaFiltros";
 import { BandejaLista } from "./BandejaLista";
 import { IncidenteDetalle } from "./IncidenteDetalle";
+import { LluviaPanel } from "./LluviaPanel";
 import { OrdenDetalle, type PuntoEjecucion } from "./OrdenDetalle";
 import { OrdenesPanel } from "./OrdenesPanel";
 import { RemapearForm } from "./RemapearForm";
@@ -39,7 +40,8 @@ interface Remapeo { restriccion: RestriccionSinRemapear; tramos: number[] }
 export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuenta: CuentaAlerta; children?: ReactNode; dependenciasMotor?: DependenciasMotorSala }) {
   const revisa = cuenta.roles.some((rol) => ROLES_REVISORES.includes(rol));
   const s = useSala({ ordenes: revisa });
-  const [vista, setVista] = useState<"bandeja" | "ordenes" | "analisis">("bandeja");
+  const administra = cuenta.roles.includes("Administrador");
+  const [vista, setVista] = useState<"bandeja" | "ordenes" | "analisis" | "lluvia">("bandeja");
   const [ordenSeleccionada, setOrdenSeleccionada] = useState<string | null>(null);
   const [puntosEjecucion, setPuntosEjecucion] = useState<PuntoEjecucion[] | null>(null);
   const [catalogo, setCatalogo] = useState<CatalogoIncidentes | null>(null);
@@ -155,6 +157,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
           </span>
           {s.conexion === "desconectado" && <button type="button" className={sala.secondary} onClick={s.reconectar}>Reconectar</button>}
           <Link to="/panel/escenarios" className="text-[#a2afbc] underline">Mesa de escenarios</Link>
+          {administra && <Link to="/panel/admin" className="text-[#a2afbc] underline">Administración</Link>}
           <Link to="/" className="text-[#a2afbc] underline">Mapa público</Link>
           <details className="relative">
             <summary className="cursor-pointer rounded-lg border border-white/15 px-3 py-1.5">Tu cuenta</summary>
@@ -173,10 +176,13 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
                 {observadas > 0 ? `Órdenes · ${observadas === 1 ? "1 observada" : `${observadas} observadas`}` : "Órdenes"}
               </button>
               <button type="button" role="tab" aria-selected={vista === "analisis"} className={pestana(vista === "analisis")} onClick={() => setVista("analisis")}>Análisis</button>
+              <button type="button" role="tab" aria-selected={vista === "lluvia"} className={pestana(vista === "lluvia")} onClick={() => setVista("lluvia")}>Lluvia</button>
             </div>
           )}
           {vista === "ordenes" && revisa ? (
             <OrdenesPanel version={s.version} seleccionada={ordenSeleccionada} onSeleccionar={abrirOrden} />
+          ) : vista === "lluvia" && revisa ? (
+            <LluviaPanel version={s.version} onVerPunto={verPunto} onHecho={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }} />
           ) : vista === "analisis" && revisa ? (
             <Suspense fallback={<p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando análisis…</p>}>
               <AnalisisPanel map={map} styleVersion={styleVersion} catalogo={catalogo} />

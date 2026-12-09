@@ -51,7 +51,8 @@ export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-async function leer<T>(path: string, init?: RequestInit): Promise<T> {
+/** Team request with the session (renewed once on 401); the `data` of the envelope, or an `ApiError` with the API `detail`. */
+export async function leer<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await alertaFetch(path, init);
   if (!response.ok) throw new ApiError((await problem(response)).message, response.status);
   return ((await response.json()) as { data: T }).data;

@@ -105,6 +105,12 @@ export function useSala({ ordenes = false }: { ordenes?: boolean } = {}) {
         programar();
         return;
       }
+      if (nombre === "AlertaLluviaActualizada") {
+        const mensaje = (payload as { mensaje?: string } | null)?.mensaje;
+        if (mensaje) setAnuncio(`Alerta de lluvia: ${mensaje}`);
+        programar();
+        return;
+      }
       const id = (payload as { id?: string; idIncidente?: string; incidente?: { id?: string } }) ?? {};
       const afectado = id.id ?? id.idIncidente ?? id.incidente?.id;
       if (afectado) setCambio((previous) => ({ id: afectado, n: (previous?.n ?? 0) + 1 }));

@@ -15,12 +15,12 @@ function renderAt(path: string) {
 
 
 describe('VisorDatosSIG routes', () => {
-  it('presents project scope, planned stack, academic context, and contributors on the landing page at /sig', () => {
+  it('presents project scope, the stack in use, academic context, and contributors on the landing page at /sig', () => {
     renderAt('/sig')
 
     expect(screen.getByRole('heading', { name: /información geográfica, vista con contexto/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /conocer el proyecto/i })).toHaveAttribute('data-slot', 'button')
-    expect(screen.getByText(/VisorDatosSIG propone una plataforma web/i)).toBeInTheDocument()
+    expect(screen.getByText(/VisorDatosSIG es una plataforma web/i)).toBeInTheDocument()
     expect(screen.getAllByText(/SQL Server 2022/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/MapLibre/i).length).toBeGreaterThan(0)
     expect(screen.getByText(/Universidad Autónoma Gabriel René Moreno/i)).toBeInTheDocument()
@@ -30,7 +30,11 @@ describe('VisorDatosSIG routes', () => {
     expect(screen.getByText('Ingeniería en Sistemas', { exact: true })).toBeInTheDocument()
     expect(screen.getByText(/Luis Gabriel Janco/i)).toBeInTheDocument()
     expect(screen.getByText(/María Ilse Romero/i)).toBeInTheDocument()
-    expect(screen.getByText(/pendientes de implementación/i)).toBeInTheDocument()
+    // T34 (S11): the landing states what exists today, verified against the repository; nothing "previsto" or invented.
+    expect(screen.getByRole('heading', { name: 'Tecnologías en uso' })).toBeInTheDocument()
+    expect(screen.getByText('ASP.NET Core 10 Web API')).toBeInTheDocument()
+    expect(screen.getByText('Microsoft.Data.SqlClient')).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/previst|pendientes de implementación|planificado|futura|Entity Framework|Visual Studio/i)
     expect(within(screen.getByRole('navigation')).getByRole('link', { name: /acceder/i })).toHaveAttribute('href', '/login')
   })
 

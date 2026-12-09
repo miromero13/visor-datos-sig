@@ -25,12 +25,23 @@ const derivado = feature("d1", "Derivado", { nombre: "Entidad de prueba", etique
 const cuenta = { id: "c1", email: "ana@example.com", nombre: "Ana Pérez", roles: ["Ciudadano"], estado: "Activa", vinculadaLocal: false };
 const osrmLine = { type: "LineString", coordinates: [[-63.1821, -17.7834], [-63.126, -17.832]] };
 
+const alertaLluvia = (extra: Record<string, unknown> = {}) => ({
+  nivel: "SinUmbralCalibrado", alertaActiva: false, aplicaA: "AguaDrenaje",
+  mensaje: "Sin umbral calibrado: los umbrales de lluvia todavía no fueron calibrados con eventos históricos.",
+  lluviaObservadaMm: 0.4, precipitacionMm: 12.5, precipitacionMaxHorariaMm: 3.1, umbralMm: null, fuenteUmbral: null,
+  fuente: "Open-Meteo (https://open-meteo.com)", fechaPronostico: "2026-12-09T14:00:00Z", vigenteDesde: "2026-12-09T14:00:00Z", vigenteHasta: "2026-12-10T14:00:00Z",
+  desactualizado: false, atribucion: "Datos meteorológicos de Open-Meteo (CC BY 4.0); condiciones de uso para servicio público pendientes de confirmación (P9).",
+  ...extra,
+});
+
 let incidentes: unknown[] = [];
 let sesion = false;
+let lluvia: { status: number; body: unknown } = { status: 200, body: { data: alertaLluvia(), meta: {} } };
 const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
   const url = String(input);
   if (url.startsWith("/api/public/tipos-incidente")) return json(200, { data: catalogo });
   if (url.startsWith("/api/public/incidentes")) return json(200, { data: { type: "FeatureCollection", features: incidentes } });
+  if (url === "/api/public/clima/alerta") return json(lluvia.status, lluvia.body);
   if (url === "/api/cuentas/yo") return sesion ? json(200, { data: { cuenta } }) : json(401, {});
   if (url === "/api/auth/alerta/refresh") return json(401, {});
   if (url.includes("/osrm/route/v1/driving/")) return json(200, { code: "Ok", routes: [{ geometry: osrmLine, distance: 9860, duration: 855 }] });
@@ -78,6 +89,7 @@ beforeEach(() => {
   fetchMock.mockClear();
   incidentes = [];
   sesion = false;
+  lluvia = { status: 200, body: { data: alertaLluvia(), meta: {} } };
   vi.stubGlobal("fetch", fetchMock);
   vi.stubEnv("VITE_MAP_SERVER_URL", "https://maps.devhooh.com");
   vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "web-client");
@@ -190,5 +202,46 @@ describe("Alerta Cruceña public map at / (D24, PT-43)", () => {
     expect(within(acc).getByText(/WorldPop Global2 R2025A/)).toBeInTheDocument();
     expect(within(acc).getByText(/No hay un umbral configurado/)).toBeInTheDocument();
     await waitFor(() => expect(map.getSource("analisis-accesibilidad")?.data.features).toHaveLength(1));
+  });
+});
+
+describe("Rain alert on the public map (T34, D8, E9.4)", () => {
+  it.each(["/", "/feria"])("shows the honest uncalibrated state with observed and forecast rain, source and date on %s", async (path) => {
+    await openMap(path);
+    const aviso = await screen.findByRole("region", { name: "Alerta de lluvia" });
+    expect(await within(aviso).findByText("Sin umbral calibrado")).toBeInTheDocument();
+    expect(within(aviso).getByText("Sin umbral calibrado: los umbrales de lluvia todavía no fueron calibrados con eventos históricos.")).toBeInTheDocument();
+    expect(within(aviso).getByText("Lluvia observada: 0,4 mm · Pronóstico: 12,5 mm (máx. 3,1 mm por hora)")).toBeInTheDocument();
+    expect(within(aviso).getByText("Fuente: Open-Meteo (https://open-meteo.com) · pronóstico del 09/12/2026 10:00 (hora de Santa Cruz)")).toBeInTheDocument();
+    expect(within(aviso).getByText(/CC BY 4\.0/)).toBeInTheDocument();
+    expect(within(aviso).queryByText(/Umbral:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/La alerta de lluvia todavía no está publicada/)).not.toBeInTheDocument();
+  });
+
+  it("shows an active level with its calibrated threshold and source, and warns when the data are stale", async () => {
+    lluvia = { status: 200, body: { data: alertaLluvia({ nivel: "Naranja", alertaActiva: true, mensaje: "Alerta Naranja por lluvia para zonas anegables (Agua y drenaje).", umbralMm: 45, fuenteUmbral: "Registro histórico de eventos 2015–2025", desactualizado: true }) } };
+    await openMap();
+    const aviso = await screen.findByRole("region", { name: "Alerta de lluvia" });
+    expect(await within(aviso).findByText("Alerta naranja")).toBeInTheDocument();
+    expect(within(aviso).getByText("Alerta Naranja por lluvia para zonas anegables (Agua y drenaje).")).toBeInTheDocument();
+    expect(within(aviso).getByText("Umbral: 45 mm · fuente: Registro histórico de eventos 2015–2025")).toBeInTheDocument();
+    expect(within(aviso).getByText("Los datos de Open-Meteo pueden estar desactualizados.")).toBeInTheDocument();
+  });
+
+  it("shows the no-readings state as the API gives it, without figures", async () => {
+    lluvia = { status: 200, body: { data: alertaLluvia({ nivel: "SinDatos", mensaje: "Todavía no hay lecturas de precipitación disponibles.", lluviaObservadaMm: null, precipitacionMm: null, precipitacionMaxHorariaMm: null, fechaPronostico: null, desactualizado: true }) } };
+    await openMap();
+    const aviso = await screen.findByRole("region", { name: "Alerta de lluvia" });
+    expect(await within(aviso).findByText("Sin datos")).toBeInTheDocument();
+    expect(within(aviso).getByText("Todavía no hay lecturas de precipitación disponibles.")).toBeInTheDocument();
+    expect(within(aviso).queryByText(/Lluvia observada/)).not.toBeInTheDocument();
+    expect(within(aviso).queryByText(/desactualizados/)).not.toBeInTheDocument();
+  });
+
+  it("says so when the alert cannot be loaded", async () => {
+    lluvia = { status: 503, body: { detail: "El servicio de alerta de lluvia no está disponible. Volvé a intentar en unos minutos." } };
+    await openMap();
+    const aviso = await screen.findByRole("region", { name: "Alerta de lluvia" });
+    expect(await within(aviso).findByRole("alert")).toHaveTextContent("El servicio de alerta de lluvia no está disponible. Volvé a intentar en unos minutos.");
   });
 });

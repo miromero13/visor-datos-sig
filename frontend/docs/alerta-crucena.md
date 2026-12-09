@@ -1,9 +1,10 @@
-# Alerta Cruceña en la web (Etapa 5: PT-21, PT-43, PT-50; Etapa 7: órdenes de cuadrilla; Etapa 9: PT-64)
+# Alerta Cruceña en la web (Etapa 5: PT-21, PT-43, PT-50; Etapa 7: órdenes de cuadrilla; Etapa 9: PT-64 y alerta de lluvia; administración, T34)
 
 Mapa público de solo lectura, rutas con Google y Sala de situación del equipo, en el
 mismo frontend que el módulo de agua. Plan: Etapa 5, §5.2, §5.3 y §16 de
 `docs/fair/PLAN_IMPLEMENTACION_FERIA.md`. Contratos de la API: `backend/docs/incidentes.md`,
-`backend/docs/ruteo.md`, `backend/docs/cuentas.md` y `backend/docs/cuadrillas.md`.
+`backend/docs/ruteo.md`, `backend/docs/cuentas.md`, `backend/docs/cuadrillas.md` y
+`backend/docs/alerta-lluvia.md`.
 
 ## Rutas
 
@@ -14,6 +15,7 @@ mismo frontend que el módulo de agua. Plan: Etapa 5, §5.2, §5.3 y §16 de
 | `/privacidad`, `/condiciones` | Borradores legales sin revisión (D36). | Ninguna. |
 | `/panel` | Ingreso del equipo y, con un rol del equipo, la Sala de situación (PT-21). | Cuenta de Alerta (Google o cuenta local vinculada, D30). |
 | `/panel/escenarios` | Mesa de escenarios (PT-64), con el mismo ingreso y los mismos roles que `/panel`. | Cuenta de Alerta con rol del equipo. |
+| `/panel/admin` | Administración de Alerta Cruceña (T34): entidades, tipos de incidente, cuentas y roles, umbrales de lluvia. | Cuenta de Alerta con rol Administrador; otro rol del equipo ve un aviso; sin sesión, el ingreso de `/panel`. |
 | `/sig` | Portada de VisorDatosSIG (antes en `/`). | Ninguna. |
 | `/login`, `/dashboard`, `/map`, … | Módulo de agua, sin cambios (V10). | Sesión del agua. |
 
@@ -53,8 +55,8 @@ Para probar la portada en local: `http://sig.localhost:5173/` (los navegadores r
   «Derivado a &lt;entidad&gt;» y el enlace oficial (solo `http(s)`), y avisa si el canal
   todavía no está verificado (V23).
 - En la web no se reporta: el panel lo dice e indica la app Android. No hay botón de reporte.
-- Estados vacíos honestos: «No hay incidentes validados en esta zona por ahora.» La alerta
-  de lluvia y la accesibilidad (Etapa 9) se anuncian como todavía no publicadas.
+- Estados vacíos honestos: «No hay incidentes validados en esta zona por ahora.»
+- Alerta de lluvia (T34, ver abajo) y accesibilidad a emergencias (Etapa 9, a pedido).
 - Pie: aviso de privacidad, condiciones de uso y panel del equipo.
 
 ### Borradores legales
@@ -63,6 +65,22 @@ Para probar la portada en local: `http://sig.localhost:5173/` (los navegadores r
 imagen Docker del frontend solo recibe `frontend/` como contexto. `LegalPage.test.tsx`
 falla si las copias difieren: al cambiar un borrador, copiarlo de nuevo. Se renderizan con
 un subconjunto de Markdown propio (`markdown.ts`), sin HTML.
+
+## Alerta de lluvia en el mapa público (`AlertaLluviaAviso`, E9.4, D8, T34)
+
+En `/` y en `/feria` (mismo componente, con los colores del Modo feria), debajo de los incidentes:
+
+- `GET /api/public/clima/alerta` sin cookies, una vez al abrir el mapa.
+- Muestra lo que da la API, sin calcular nada: el nivel («Sin datos», «Sin umbral calibrado», «Sin
+  alerta», «Alerta amarilla», «Alerta naranja», «Alerta roja»), el `mensaje`, la lluvia observada y
+  el pronóstico en mm (con el máximo por hora) solo si vienen, el umbral con su fuente solo si hay
+  uno calibrado, «Fuente: Open-Meteo … · pronóstico del dd/mm/aaaa hh:mm (hora de Santa Cruz)», la
+  atribución P9 y que aplica solo a anegamientos (Agua y drenaje).
+- Mientras ningún umbral esté calibrado, la API responde `SinUmbralCalibrado` y eso es lo que se
+  ve: nunca se inventa un nivel. Con `desactualizado` (y lecturas) avisa «Los datos de Open-Meteo
+  pueden estar desactualizados.».
+- Error: el `detail` de la API (por ejemplo el 503 o el 429 del límite público) o «No pudimos cargar
+  la alerta de lluvia. Volvé a intentar en unos minutos.».
 
 ## Rutas con Google (`RoutePlanner`, D40, V33)
 
@@ -201,6 +219,55 @@ el formulario). Contratos y mensajes: `backend/docs/cuadrillas.md`.
   resuelto» en la orden de AC-…: necesita atención.»
 - Sin variables de entorno nuevas.
 
+## Lluvia en la Sala (E9.4, T34)
+
+Pestaña «Lluvia» de la Sala, solo para Validador y Administrador (como «Órdenes» y «Análisis»; la
+cuadrilla no la ve ni pide nada):
+
+- `GET /api/clima/alerta/prioridades`: resumen de la alerta (nivel, mensaje, lluvia, fuente y fecha) y
+  el `mensaje` de la lista tal cual (por ejemplo «Sin umbral calibrado: configurá los umbrales…» o
+  «No hay alerta de lluvia activa en este momento.»). Con alerta activa, la lista «Elementos
+  priorizados» en el orden de la API: nombre, tipo, origen («red de drenaje» o «incidente abierto»),
+  susceptibilidad con su índice, distancia al tramo y prioridad sugerida. «Ver en el mapa» centra el
+  mapa en el elemento.
+- «Orden preventiva» abre el formulario: cuadrilla activa (`GET /api/cuadrillas/cuentas`, con los
+  mismos avisos sin cuadrillas o sin permiso que las órdenes), prioridad (la sugerida por defecto) e
+  indicaciones opcionales (hasta 500). Manda `POST /api/clima/alerta/ordenes-preventivas` con
+  `{ idCuenta, prioridad, idElemento, tipoElemento, nombreElemento, indicaciones? }`; los 400/409 se
+  muestran tal cual (por ejemplo «No hay una alerta de lluvia activa para crear órdenes
+  preventivas.»). La orden creada aparece en «Órdenes» como preventiva.
+- Tiempo real: el hub suma `AlertaLluviaActualizada`; la Sala anuncia «Alerta de lluvia: &lt;mensaje&gt;» y
+  recarga la lista.
+
+## Administración (`/panel/admin`, T34)
+
+Solo con rol Administrador; la página va en su propio chunk (`AdminAlerta-*.js`, carga diferida desde
+`PanelPage`). La Sala muestra el enlace «Administración» solo a administradores. Con otro rol del
+equipo, la URL directa dice «La administración de Alerta Cruceña es solo para personas con rol
+Administrador…» con «Volver a la Sala», sin pedir nada a `/api/admin/*`. Cuatro pestañas (flechas
+izquierda/derecha para moverse entre ellas); todos los mensajes de error de la API se muestran tal cual.
+
+- **Entidades responsables** (`GET/POST /api/admin/entidades`, `PUT /api/admin/entidades/{id}`):
+  lista con estado, verificación (con su fuente) y canal oficial (enlace solo `http(s)`); «Editar»,
+  «Activar»/«Desactivar» (manda la entidad completa con `activa` cambiada) y «Nueva entidad» con
+  todos los campos vacíos. Sin entidades: «Todavía no hay entidades responsables cargadas. Cargá cada
+  una con su nombre y su canal oficial: Alerta Cruceña no sugiere entidades ni contactos.».
+- **Tipos de incidente** (`PUT /api/admin/tipos-incidente/{id}`): un formulario por tipo del catálogo
+  público, con la vigencia por defecto y, en los tipos que penalizan, el factor (milésimas: 1000 = sin
+  recargo) y el radio en metros. Explica que canal desbordado y sumidero tapado no se validan hasta
+  tener factor y radio. Solo se mandan los campos cargados o cambiados; el resultado dice lo que
+  guardó la API («Guardado: factor 3000 (×3), radio 150 m, vigencia 12 h.»).
+- **Cuentas y roles** (`/api/admin/cuentas*`): búsqueda y páginas de 20; al abrir una cuenta, roles
+  con casillas («Guardar roles»; el 409 de la última persona administradora se muestra tal cual),
+  historial de roles (quién: «la configuración inicial», «el sistema», vos u otra persona
+  administradora) y «Vincular usuario local». Abajo, «Crear cuenta local del equipo» (usuario local y
+  al menos un rol del equipo).
+- **Umbrales de lluvia** (`GET/PUT /api/admin/clima/umbrales`, `POST /api/admin/clima/sondear`):
+  Amarilla, Naranja y Roja con umbral (mm), ventana (horas), fuente histórica y fecha de calibración;
+  se guardan los tres juntos y un umbral vacío deja ese nivel sin calibrar. La API exige la fuente y el
+  orden creciente. «Consultar Open-Meteo ahora» muestra «Lectura nueva: &lt;nivel&gt;. &lt;mensaje&gt;» o el error.
+- Sin variables de entorno nuevas.
+
 ## Mesa de escenarios (`/panel/escenarios`, PT-64, V40, diseño 02)
 
 Simulación de cortes en el navegador con `alerta-core` en WebAssembly (D43). La Sala
@@ -280,6 +347,9 @@ Un grafo sin aristas muestra «El grafo vigente no tiene calles cargadas…».
   (21 recálculos, mín. 1,82 ms, máx. 2,39 ms).
 - Con las órdenes de cuadrilla de la Sala (T23) el chunk principal quedó en 817,52 kB
   (239,71 kB gzip).
+- Con la alerta de lluvia y la pestaña «Lluvia» de la Sala (T34) el chunk principal quedó en
+  823,91 kB (241,44 kB gzip); la administración va aparte en `AdminAlerta-*.js` (27,20 kB, 7,77 kB
+  gzip), que solo se descarga en `/panel/admin`.
 
 ## Pruebas
 
@@ -300,6 +370,11 @@ evento del hub).
   eventos del hub, la cuadrilla no ve nada de esto).
 
 - Ruteo por dominio: `AppHostRouting.test.tsx`.
+- T34: `alertaClima.test.ts`, `alertaAdmin.test.ts`, la alerta de lluvia en `AlertaMapPage.test.tsx`
+  (`/` y `/feria`, sin umbral calibrado, nivel activo con umbral, sin datos, error),
+  `SalaLluvia.test.tsx` (lista priorizada, orden preventiva, 409 tal cual, evento del hub, la cuadrilla
+  no la ve, enlace «Administración» solo para administradores) y `AdminAlerta.test.tsx` (guardia de
+  rol, y por pantalla: lista, guardar, error de la API).
 - Mesa de escenarios, con `alerta-wasm` simulado (`src/test/alertaCoreMock.ts`):
   `alertaGrafo.test.ts`, `escenarios.test.ts`, `motorEscenarios.test.ts`,
   `MesaDeEscenarios.test.tsx` y `AppMesaRoute.test.tsx`.
@@ -322,4 +397,6 @@ evento del hub).
 - **CORS del archivo de grafo:** la Mesa verifica la suma contra los metadatos, así que no
   necesita leer el encabezado `ETag`; si se quiere leerlo desde otro origen, la API debe
   exponerlo (`Access-Control-Expose-Headers: ETag`).
-- Alerta de lluvia y accesibilidad del mapa público: Etapa 9.
+- **Tipos de incidente:** la API no tiene un `GET` de administración con `factorPenalizacion` y
+  `radioPenalizacionM`; el catálogo público no los trae, así que la pantalla no puede mostrar los
+  valores ya cargados (los campos empiezan vacíos y un campo vacío no cambia nada).

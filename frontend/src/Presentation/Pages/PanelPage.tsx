@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { Button } from "@/Presentation/Components/ui/button";
 import { Card } from "@/Presentation/Components/ui/card";
 import { Input } from "@/Presentation/Components/ui/input";
@@ -10,14 +11,17 @@ import { googleClientId } from "@/Infrastructure/Google/googleIdentity";
 const rolesDelEquipo = ["Validador", "Cuadrilla", "Administrador"];
 // Mesa de escenarios (PT-64): its own chunk, with alerta-core in WebAssembly loaded only there.
 const MesaDeEscenarios = lazy(() => import("./MesaDeEscenarios"));
+// Alerta administration (T34): its own chunk, only for the Administrador role.
+const AdminAlerta = lazy(() => import("./AdminAlerta"));
 
 /**
  * `/panel` of Alerta Cruceña: the team enters with Google or with the local account linked to it (D30); both give
  * the same roles. A team member gets the Sala de situación (PT-21) with this account box inside "Tu cuenta". The
  * water-module login at `/login` is unchanged. `vista="escenarios"` (`/panel/escenarios`) gives a team member the Mesa de
- * escenarios instead, behind the same guard.
+ * escenarios instead, behind the same guard. `vista="admin"` (`/panel/admin`) gives an Administrador the Alerta
+ * administration; any other team role gets a clear message and no admin request is made.
  */
-export function PanelPage({ googleClientId: clientId = googleClientId(), vista = "sala" }: { googleClientId?: string; vista?: "sala" | "escenarios" }) {
+export function PanelPage({ googleClientId: clientId = googleClientId(), vista = "sala" }: { googleClientId?: string; vista?: "sala" | "escenarios" | "admin" }) {
   const { cuenta, loading, error, setError, signInGoogle, signInLocal, vincularLocal, logout, eliminar } = useCuentaAlerta();
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
@@ -98,6 +102,25 @@ export function PanelPage({ googleClientId: clientId = googleClientId(), vista =
     return (
       <Suspense fallback={<p role="status" className="p-8 text-center text-sm text-[#58698a]">Abriendo la Mesa de escenarios…</p>}>
         <MesaDeEscenarios cuenta={cuenta}>{tarjeta}</MesaDeEscenarios>
+      </Suspense>
+    );
+  }
+  if (cuenta && equipo && vista === "admin") {
+    if (!cuenta.roles.includes("Administrador")) {
+      return (
+        <main className="flex min-h-[100dvh] items-center justify-center bg-[#F8FAFC] px-5 py-10">
+          <Card className="block w-full max-w-[470px] rounded-[18px] border border-[#E2E8F0] bg-white p-7 shadow-none sm:p-10">
+            <p className="mb-2 text-xs font-semibold tracking-wide text-[#2563EB]">Alerta Cruceña</p>
+            <h1 className="text-2xl font-semibold tracking-tight text-[#0F172A]">Administración</h1>
+            <p role="alert" className="mt-4 text-sm text-slate-700">La administración de Alerta Cruceña es solo para personas con rol Administrador. Si la necesitás, pedile el rol a una persona administradora.</p>
+            <Link to="/panel" className="mt-4 inline-block text-sm font-medium text-[#2563EB] underline">Volver a la Sala</Link>
+          </Card>
+        </main>
+      );
+    }
+    return (
+      <Suspense fallback={<p role="status" className="p-8 text-center text-sm text-[#58698a]">Abriendo la administración…</p>}>
+        <AdminAlerta cuenta={cuenta}>{tarjeta}</AdminAlerta>
       </Suspense>
     );
   }

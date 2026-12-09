@@ -28,6 +28,7 @@ export function App({ hostname = window.location.hostname }: { hostname?: string
 			<Route path="/condiciones" element={<LegalPage documento="condiciones" />} />
 			<Route path="/panel" element={<PanelPage />} />
 			<Route path="/panel/escenarios" element={<PanelPage vista="escenarios" />} />
+			<Route path="/panel/admin" element={<PanelPage vista="admin" />} />
 			{/* Water module (VisorDatosSIG): unchanged; its landing lives at /sig, and also at / on a landing host. */}
 			<Route element={<AuthProvider><Outlet /></AuthProvider>}>
 				{portada && <Route path="/" element={<LandingPage />} />}
