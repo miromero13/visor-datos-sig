@@ -152,9 +152,9 @@ public interface ICuentaRepository
 /// <summary>
 /// Extension point of account deletion (D19, §14.2): every module that keeps data tied to an account registers one
 /// implementation. Each step must be idempotent, because a failed deletion is retried from the start.
-/// Registered today: saved places, push devices, zone subscriptions and sent notifications (<see cref="SqlDatosDeCuenta"/>).
-/// Stage 5 adds the incident step: set <c>IdCuentaReportante</c> to NULL and <c>CuentaDesvinculadaEn</c> on the
-/// account's incidents, keeping the incidents (anonymous).
+/// Registered: saved places, push devices, zone subscriptions and sent notifications (<see cref="SqlDatosDeCuenta"/>) and,
+/// since Stage 5, <see cref="IncidentesDeCuenta"/> (sets <c>IdCuentaReportante</c> to NULL and <c>CuentaDesvinculadaEn</c>
+/// on the account's incidents, keeping the incidents anonymous).
 /// </summary>
 public interface ICuentaDatosEliminables
 {

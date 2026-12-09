@@ -6,8 +6,8 @@ namespace VisorDatosSig.Api;
 public sealed class GrafoNoDisponibleException() : InvalidOperationException(RuteoEndpoints.SinGrafo);
 
 /// <summary>
-/// Internal management of <c>dbo.RestriccionesTramo</c> (PT-17). No public endpoint yet: Etapa 5 (T12) calls it when a
-/// validator confirms an incident whose type affects routing (D29, D39). Every change rebuilds the in-memory
+/// Internal management of <c>dbo.RestriccionesTramo</c> (PT-17). No public endpoint: Etapa 5 (<see cref="IncidenteService"/>)
+/// calls it when a validator confirms an incident whose type affects routing (D29, D39). Every change rebuilds the in-memory
 /// restrictions used by <c>POST /api/rutas</c>. Restrictions are stored against the snapshot of the loaded graph.
 /// </summary>
 public sealed class RestriccionService(GrafoVigenteService grafos, IRestriccionRepository repositorio, TimeProvider time)
@@ -44,6 +44,30 @@ public sealed class RestriccionService(GrafoVigenteService grafos, IRestriccionR
         var expirada = await repositorio.ExpirarAsync(idRestriccion, time.GetUtcNow(), cancellationToken);
         if (expirada) await grafos.RefrescarRestriccionesAsync(cancellationToken);
         return expirada;
+    }
+
+    /// <summary>Every restriction of an incident (any snapshot, active or not).</summary>
+    public Task<IReadOnlyList<RestriccionTramo>> ListarDeIncidenteAsync(Guid idIncidente, CancellationToken cancellationToken = default) =>
+        repositorio.ListarDeIncidenteAsync(idIncidente, cancellationToken);
+
+    /// <summary>Takes every active restriction of an incident out of service (resolve or expire, plan Etapa 5); returns the ones it expired.</summary>
+    public async Task<IReadOnlyList<RestriccionTramo>> ExpirarDeIncidenteAsync(Guid idIncidente, CancellationToken cancellationToken = default)
+    {
+        var ahora = time.GetUtcNow();
+        var expiradas = new List<RestriccionTramo>();
+        foreach (var restriccion in await repositorio.ListarDeIncidenteAsync(idIncidente, cancellationToken))
+            if (restriccion.Activa && await repositorio.ExpirarAsync(restriccion.IdRestriccion, ahora, cancellationToken))
+                expiradas.Add(restriccion with { Activa = false });
+        if (expiradas.Count > 0) await grafos.RefrescarRestriccionesAsync(cancellationToken);
+        return expiradas;
+    }
+
+    /// <summary>Active restrictions a graph reload could not re-map to the loaded snapshot (L22); routing ignores them.</summary>
+    /// <exception cref="GrafoNoDisponibleException">No graph is loaded.</exception>
+    public Task<IReadOnlyList<RestriccionTramo>> ListarSinRemapearAsync(CancellationToken cancellationToken = default)
+    {
+        var estado = grafos.Estado ?? throw new GrafoNoDisponibleException();
+        return repositorio.ListarSinRemapearAsync(estado.Grafo.Archivo.IdInstantanea, time.GetUtcNow(), cancellationToken);
     }
 
     /// <summary>Active restrictions of the loaded snapshot that have not ended (including ones that start later).</summary>

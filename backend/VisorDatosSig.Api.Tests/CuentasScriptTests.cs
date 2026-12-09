@@ -10,12 +10,13 @@ public sealed class CuentasScriptTests
     private static string Script => File.ReadAllText(Path.Combine(ScriptsDirectory, "13_cuentas.sql"));
 
     [Fact]
-    public void The_accounts_script_runs_last_after_the_road_network_and_routing_scripts()
+    public void The_accounts_script_runs_after_the_road_network_and_routing_scripts_and_before_incidents()
     {
-        Assert.Equal("13_cuentas.sql", DatabaseScriptRunner.Scripts[^1]);
-        Assert.Equal("12_Ruteo.sql", DatabaseScriptRunner.Scripts[^2]);
-        Assert.Equal("11_Red_Vial.sql", DatabaseScriptRunner.Scripts[^3]);
-        Assert.Equal("10_Asignaciones_Tracking.sql", DatabaseScriptRunner.Scripts[^4]);
+        Assert.Equal("14_Incidentes.sql", DatabaseScriptRunner.Scripts[^1]);
+        Assert.Equal("13_cuentas.sql", DatabaseScriptRunner.Scripts[^2]);
+        Assert.Equal("12_Ruteo.sql", DatabaseScriptRunner.Scripts[^3]);
+        Assert.Equal("11_Red_Vial.sql", DatabaseScriptRunner.Scripts[^4]);
+        Assert.Equal("10_Asignaciones_Tracking.sql", DatabaseScriptRunner.Scripts[^5]);
         Assert.All(DatabaseScriptRunner.Scripts, s => Assert.True(File.Exists(Path.Combine(ScriptsDirectory, s)), s));
     }
 

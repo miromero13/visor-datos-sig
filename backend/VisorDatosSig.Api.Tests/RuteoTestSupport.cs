@@ -51,11 +51,11 @@ internal sealed class InMemoryRestricciones : IRestriccionRepository
     private long next = 1;
     public List<RestriccionTramo> Filas { get; } = new();
 
-    public RestriccionTramo Add(int idInstantanea, long tramo, RestrictionKind tipo, DateTimeOffset desde, DateTimeOffset? hasta, uint? factor = null, bool activa = true)
+    public RestriccionTramo Add(int idInstantanea, long tramo, RestrictionKind tipo, DateTimeOffset desde, DateTimeOffset? hasta, uint? factor = null, bool activa = true, Guid? incidente = null)
     {
         lock (sync)
         {
-            var fila = new RestriccionTramo(next++, tramo, idInstantanea, null, tipo, factor, desde, hasta, activa);
+            var fila = new RestriccionTramo(next++, tramo, idInstantanea, incidente, tipo, factor, desde, hasta, activa);
             Filas.Add(fila);
             return fila;
         }
@@ -70,7 +70,21 @@ internal sealed class InMemoryRestricciones : IRestriccionRepository
     }
 
     public Task<RestriccionTramo> InsertarAsync(int idInstantanea, NuevaRestriccion r, DateTimeOffset ahora, CancellationToken cancellationToken) =>
-        Task.FromResult(Add(idInstantanea, r.IdTramo, r.Tipo, r.Desde, r.Hasta, r.Factor) with { IdIncidente = r.IdIncidente });
+        Task.FromResult(Add(idInstantanea, r.IdTramo, r.Tipo, r.Desde, r.Hasta, r.Factor, incidente: r.IdIncidente));
+
+    public Task<IReadOnlyList<RestriccionTramo>> ListarDeIncidenteAsync(Guid idIncidente, CancellationToken cancellationToken)
+    {
+        lock (sync)
+            return Task.FromResult<IReadOnlyList<RestriccionTramo>>(Filas.Where(r => r.IdIncidente == idIncidente).OrderBy(r => r.IdRestriccion).ToList());
+    }
+
+    public Task<IReadOnlyList<RestriccionTramo>> ListarSinRemapearAsync(int idInstantanea, DateTimeOffset ahora, CancellationToken cancellationToken)
+    {
+        lock (sync)
+            return Task.FromResult<IReadOnlyList<RestriccionTramo>>(Filas
+                .Where(r => r.IdInstantanea != idInstantanea && r.Activa && (r.Hasta is null || r.Hasta > ahora))
+                .OrderBy(r => r.IdRestriccion).ToList());
+    }
 
     public Task<bool> ExpirarAsync(long idRestriccion, DateTimeOffset ahora, CancellationToken cancellationToken)
     {

@@ -21,6 +21,8 @@ public static class ApiAuthentication
     public const string AlertaCuentaPolicy = "AlertaCuenta";
     public const string AlertaEquipoPolicy = "AlertaEquipo";
     public const string AlertaAdministradorPolicy = "AlertaAdministrador";
+    /// <summary>Validador or Administrador: validate, derive, reject and merge incidents (plan §8).</summary>
+    public const string AlertaValidadorPolicy = "AlertaValidador";
 
     public static IServiceCollection AddApiAuthentication(this IServiceCollection services, IConfiguration configuration)
     {
@@ -81,9 +83,13 @@ public static class ApiAuthentication
                 OnMessageReceived = context =>
                 {
                     var authHeader = context.Request.Headers.Authorization.ToString();
-                    context.Token = !string.IsNullOrWhiteSpace(authHeader) && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-                        ? authHeader["Bearer ".Length..].Trim()
-                        : context.Request.Cookies[JwtTokenService.AlertaAccessCookie];
+                    if (!string.IsNullOrWhiteSpace(authHeader) && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                        context.Token = authHeader["Bearer ".Length..].Trim();
+                    // WebSockets cannot send headers from the browser: the hub (and only the hub) accepts ?access_token=.
+                    else if (context.Request.Path.StartsWithSegments(OperacionHub.Ruta) && !string.IsNullOrEmpty(context.Request.Query["access_token"]))
+                        context.Token = context.Request.Query["access_token"].ToString();
+                    else
+                        context.Token = context.Request.Cookies[JwtTokenService.AlertaAccessCookie];
                     return Task.CompletedTask;
                 },
                 OnTokenValidated = context =>
@@ -122,6 +128,11 @@ public static class ApiAuthentication
                 .RequireAuthenticatedUser()
                 .RequireClaim(JwtTokenService.PrincipalTypeClaim, JwtTokenService.CuentaPrincipalType)
                 .RequireRole(RolesAlerta.Validador, RolesAlerta.Cuadrilla, RolesAlerta.Administrador));
+            options.AddPolicy(AlertaValidadorPolicy, policy => policy
+                .AddAuthenticationSchemes(AlertaScheme)
+                .RequireAuthenticatedUser()
+                .RequireClaim(JwtTokenService.PrincipalTypeClaim, JwtTokenService.CuentaPrincipalType)
+                .RequireRole(RolesAlerta.Validador, RolesAlerta.Administrador));
             options.AddPolicy(AlertaAdministradorPolicy, policy => policy
                 .AddAuthenticationSchemes(AlertaScheme)
                 .RequireAuthenticatedUser()

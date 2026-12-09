@@ -6,7 +6,7 @@ de agua (`dbo.Usuarios`). Plan: secciones 5.3, 7.2, 8 y 14 de
 
 ## Tablas (`ScriptDatabase/13_cuentas.sql`)
 
-Idempotente; `--migrate-database` lo ejecuta al final, después de `11_Red_Vial.sql` y `12_Ruteo.sql` (ver `ruteo.md`).
+Idempotente; `--migrate-database` lo ejecuta después de `11_Red_Vial.sql` y `12_Ruteo.sql` (ver `ruteo.md`) y antes de `14_Incidentes.sql` (ver `incidentes.md`).
 
 | Tabla | Notas |
 |---|---|
@@ -14,7 +14,7 @@ Idempotente; `--migrate-database` lo ejecuta al final, después de `11_Red_Vial.
 | `CuentaRoles` | `Ciudadano`, `Validador`, `Cuadrilla`, `Administrador`. `AsignadoPor` es la cuenta administradora (NULL para el `Ciudadano` inicial y para el `Administrador` asignado por configuración; el historial dice cuál). |
 | `CuentaRolesHistorial` | Auditoría: una fila por cada rol asignado o retirado (`Accion` = `Asignado` o `Retirado`), con `AsignadoPor` = `IdCuenta` de la administradora, `configuracion` (administradores iniciales) o `sistema` (`Ciudadano` inicial; retiro de todos los roles al eliminar la cuenta) y `Fecha` (UTC). Se conserva al eliminar la cuenta. |
 | `LugaresGuardados` | `Geom` es `geometry` POINT en SRID 4326 (X = longitud, Y = latitud), como todas las columnas espaciales del plan (§7); `CK_LugaresGuardados_Srid` exige SRID 4326. `CeldaH3` es el índice H3 como `BIGINT`. |
-| `DispositivosPush`, `SuscripcionesZona`, `NotificacionesEnviadas` | Se borran al eliminar la cuenta. `NotificacionesEnviadas.IdIncidente` no tiene FK hasta que exista `dbo.Incidentes` (Etapa 5). |
+| `DispositivosPush`, `SuscripcionesZona`, `NotificacionesEnviadas` | Se borran al eliminar la cuenta. `14_Incidentes.sql` agrega `FK_NotificacionesEnviadas_Incidente`. |
 
 ### Migración de `LugaresGuardados.Geom` (geography → geometry)
 
@@ -154,9 +154,9 @@ Cada paso es idempotente.
 
 - Hoy: `SqlDatosDeCuenta` borra `SuscripcionesZona`, `LugaresGuardados`,
   `DispositivosPush` y `NotificacionesEnviadas` de la cuenta.
-- Etapa 5 (punto de extensión): registrar un paso que ponga
-  `IdCuentaReportante = NULL` y `CuentaDesvinculadaEn` en los incidentes de la
-  cuenta; los incidentes se conservan, anónimos.
+- `IncidentesDeCuenta` (Etapa 5) pone `IdCuentaReportante = NULL` y
+  `CuentaDesvinculadaEn` en los incidentes de la cuenta; los incidentes se
+  conservan, anónimos (ver `incidentes.md`).
 
 Si la persona vuelve a entrar con la misma cuenta de Google, empieza una cuenta
 nueva, sin datos ni roles anteriores.

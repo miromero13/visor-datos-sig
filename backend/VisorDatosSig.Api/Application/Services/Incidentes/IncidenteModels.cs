@@ -1,0 +1,327 @@
+using System.Globalization;
+
+namespace VisorDatosSig.Api;
+
+/// <summary>Incident categories (plan §3.1, D23); values of <c>dbo.TiposIncidente.Categoria</c>.</summary>
+public static class CategoriasIncidente
+{
+    public const string AguaDrenaje = "AguaDrenaje";
+    public const string TransitoVias = "TransitoVias";
+    public const string ServiciosLimpieza = "ServiciosLimpieza";
+    public const string Riesgo = "Riesgo";
+    public static readonly IReadOnlyList<string> Todas = [AguaDrenaje, TransitoVias, ServiciosLimpieza, Riesgo];
+
+    public static string Nombre(string categoria) => categoria switch
+    {
+        AguaDrenaje => "Agua y drenaje",
+        TransitoVias => "Tránsito y vías",
+        ServiciosLimpieza => "Servicios y limpieza",
+        Riesgo => "Riesgo",
+        _ => categoria
+    };
+
+    public static string? Normalizar(string? categoria) => Todas.FirstOrDefault(c => string.Equals(c, categoria?.Trim(), StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>Effect of an incident type on routing (D29, D39); values of <c>dbo.TiposIncidente.RestriccionRuteo</c>.</summary>
+public static class RestriccionesRuteo
+{
+    public const string Ninguna = "Ninguna";
+    public const string Bloqueo = "Bloqueo";
+    public const string Penalizacion = "Penalizacion";
+}
+
+/// <summary>States of an incident (plan Etapa 5, §7.3); values of <c>dbo.Incidentes.Estado</c>.</summary>
+public static class EstadosIncidente
+{
+    public const string Pendiente = "Pendiente";
+    public const string Validado = "Validado";
+    public const string Derivado = "Derivado";
+    public const string Resuelto = "Resuelto";
+    public const string Expirado = "Expirado";
+    public const string Rechazado = "Rechazado";
+    public const string Fusionado = "Fusionado";
+    public static readonly IReadOnlyList<string> Todos = [Pendiente, Validado, Derivado, Resuelto, Expirado, Rechazado, Fusionado];
+
+    /// <summary>The only states the public map shows (D25, principle 7).</summary>
+    public static readonly IReadOnlyList<string> Publicos = [Validado, Derivado];
+
+    public static string? Normalizar(string? estado) => Todos.FirstOrDefault(e => string.Equals(e, estado?.Trim(), StringComparison.OrdinalIgnoreCase));
+}
+
+public static class OrigenesIncidente
+{
+    public const string Ciudadano = "Ciudadano";
+    public const string Cuadrilla = "Cuadrilla";
+    public const string Validador = "Validador";
+}
+
+/// <summary>Actions that move an incident through <see cref="MaquinaEstadosIncidente"/>.</summary>
+public enum AccionIncidente
+{
+    Validar,
+    Derivar,
+    Rechazar,
+    Fusionar,
+    Resolver,
+    Expirar,
+    /// <summary>The incident receives a merged report as new evidence (renews a derived incident, D27).</summary>
+    Evidencia
+}
+
+/// <summary>
+/// Explicit state machine of an incident (plan Etapa 5):
+/// Pendiente → Validado | Rechazado | Fusionado; Validado → Derivado | Resuelto | Expirado;
+/// Derivado → Derivado (evidence) | Resuelto | Expirado. Resuelto, Expirado, Rechazado and Fusionado are final.
+/// Any other combination is illegal (the API answers 409).
+/// </summary>
+public static class MaquinaEstadosIncidente
+{
+    private static readonly Dictionary<(string Estado, AccionIncidente Accion), string> Transiciones = new()
+    {
+        [(EstadosIncidente.Pendiente, AccionIncidente.Validar)] = EstadosIncidente.Validado,
+        [(EstadosIncidente.Pendiente, AccionIncidente.Rechazar)] = EstadosIncidente.Rechazado,
+        [(EstadosIncidente.Pendiente, AccionIncidente.Fusionar)] = EstadosIncidente.Fusionado,
+        [(EstadosIncidente.Pendiente, AccionIncidente.Evidencia)] = EstadosIncidente.Pendiente,
+        [(EstadosIncidente.Validado, AccionIncidente.Derivar)] = EstadosIncidente.Derivado,
+        [(EstadosIncidente.Validado, AccionIncidente.Resolver)] = EstadosIncidente.Resuelto,
+        [(EstadosIncidente.Validado, AccionIncidente.Expirar)] = EstadosIncidente.Expirado,
+        [(EstadosIncidente.Validado, AccionIncidente.Evidencia)] = EstadosIncidente.Validado,
+        [(EstadosIncidente.Derivado, AccionIncidente.Evidencia)] = EstadosIncidente.Derivado,
+        [(EstadosIncidente.Derivado, AccionIncidente.Resolver)] = EstadosIncidente.Resuelto,
+        [(EstadosIncidente.Derivado, AccionIncidente.Expirar)] = EstadosIncidente.Expirado,
+    };
+
+    /// <summary>The state after <paramref name="accion"/>, or null when the transition is illegal.</summary>
+    public static string? Destino(string estado, AccionIncidente accion) => Transiciones.GetValueOrDefault((estado, accion));
+
+    public static IReadOnlyCollection<(string Desde, AccionIncidente Accion, string Hacia)> Todas =>
+        Transiciones.Select(t => (t.Key.Estado, t.Key.Accion, t.Value)).ToArray();
+
+    public static string Verbo(AccionIncidente accion) => accion switch
+    {
+        AccionIncidente.Validar => "validar",
+        AccionIncidente.Derivar => "derivar",
+        AccionIncidente.Rechazar => "rechazar",
+        AccionIncidente.Fusionar => "fusionar",
+        AccionIncidente.Resolver => "resolver",
+        AccionIncidente.Expirar => "dar por vencido",
+        _ => "sumar evidencia a"
+    };
+}
+
+/// <summary>
+/// A row of <c>dbo.TiposIncidente</c>. <see cref="FactorPenalizacion"/> is in thousandths (≥ 1000) and, like
+/// <see cref="RadioPenalizacionM"/>, only applies to Penalizacion types; both stay NULL until an administrator sets them
+/// (no figure is invented). <see cref="VigenciaHastaResolver"/>: the validator may choose "hasta resolver" (no end).
+/// </summary>
+public sealed record TipoIncidente(
+    int IdTipo,
+    string Codigo,
+    string Categoria,
+    string Nombre,
+    string RestriccionRuteo,
+    int? FactorPenalizacion,
+    int? RadioPenalizacionM,
+    int VigenciaPorDefectoHoras,
+    bool VigenciaHastaResolver,
+    int? IdEntidadSugerida,
+    bool MuestraAvisoSeguridad);
+
+/// <summary>Catalog of §3.1 (D23, D29, D31, D39, D41): the 15 types seeded by <c>14_Incidentes.sql</c>.</summary>
+public static class CatalogoIncidentes
+{
+    /// <summary>Safety notice of the Riesgo category (§3.1, proposed copy). Emergency numbers are pending verification (P13).</summary>
+    public const string AvisoSeguridad = "Si hay peligro inmediato, alejate y llamá a emergencias. Después reportá acá.";
+
+    public static readonly IReadOnlyList<TipoIncidente> Tipos =
+    [
+        new(1, "CalleAnegada", CategoriasIncidente.AguaDrenaje, "Calle anegada", RestriccionesRuteo.Bloqueo, null, null, 6, false, null, false),
+        new(2, "SumideroTapado", CategoriasIncidente.AguaDrenaje, "Sumidero tapado", RestriccionesRuteo.Penalizacion, null, null, 168, false, null, false),
+        new(3, "CanalDesbordado", CategoriasIncidente.AguaDrenaje, "Canal desbordado", RestriccionesRuteo.Penalizacion, null, null, 12, false, null, false),
+        new(4, "FugaAgua", CategoriasIncidente.AguaDrenaje, "Fuga de agua", RestriccionesRuteo.Ninguna, null, null, 72, false, null, false),
+        new(5, "CalleBloqueada", CategoriasIncidente.TransitoVias, "Calle bloqueada", RestriccionesRuteo.Bloqueo, null, null, 24, true, null, false),
+        new(6, "Bache", CategoriasIncidente.TransitoVias, "Bache", RestriccionesRuteo.Ninguna, null, null, 720, false, null, false),
+        new(7, "SemaforoApagado", CategoriasIncidente.TransitoVias, "Semáforo apagado", RestriccionesRuteo.Ninguna, null, null, 24, false, null, false),
+        new(8, "ObraSinSenalizar", CategoriasIncidente.TransitoVias, "Obra sin señalizar", RestriccionesRuteo.Ninguna, null, null, 168, false, null, false),
+        new(9, "BasuraAcumulada", CategoriasIncidente.ServiciosLimpieza, "Basura acumulada", RestriccionesRuteo.Ninguna, null, null, 168, false, null, false),
+        new(10, "Microbasural", CategoriasIncidente.ServiciosLimpieza, "Microbasural", RestriccionesRuteo.Ninguna, null, null, 720, false, null, false),
+        new(11, "AlumbradoApagado", CategoriasIncidente.ServiciosLimpieza, "Alumbrado apagado", RestriccionesRuteo.Ninguna, null, null, 336, false, null, false),
+        new(12, "ArbolCaido", CategoriasIncidente.ServiciosLimpieza, "Árbol caído", RestriccionesRuteo.Bloqueo, null, null, 24, true, null, false),
+        new(13, "CableCaido", CategoriasIncidente.Riesgo, "Cable caído", RestriccionesRuteo.Bloqueo, null, null, 24, true, null, true),
+        new(14, "IncendioPastizalBasura", CategoriasIncidente.Riesgo, "Incendio de pastizal o basura", RestriccionesRuteo.Ninguna, null, null, 6, false, null, true),
+        new(15, "PosteEnRiesgo", CategoriasIncidente.Riesgo, "Poste en riesgo", RestriccionesRuteo.Ninguna, null, null, 168, false, null, true),
+    ];
+}
+
+/// <summary>A row of <c>dbo.EntidadesResponsables</c> (D27, D28). <see cref="Verificado"/> is false until confirmed with an official source (P12).</summary>
+public sealed record EntidadResponsable(
+    int IdEntidad,
+    string Nombre,
+    string? CanalOficialUrl,
+    string? CanalOficialTexto,
+    bool Verificado,
+    string? FuenteVerificacion,
+    bool Activa);
+
+/// <summary>Values written by <c>POST/PUT /api/admin/entidades</c>.</summary>
+public sealed record DatosEntidad(string Nombre, string? CanalOficialUrl, string? CanalOficialTexto, bool Verificado, string? FuenteVerificacion, bool Activa);
+
+/// <summary>Values changed by <c>PUT /api/admin/tipos-incidente/{id}</c>; null keeps the current value.</summary>
+public sealed record CambioTipoIncidente(int? FactorPenalizacion, int? RadioPenalizacionM, int? VigenciaPorDefectoHoras);
+
+/// <summary>A row of <c>dbo.Incidentes</c> (§7.3). <see cref="Lat"/>/<see cref="Lon"/> are the POINT of <c>Geom</c> (SRID 4326).</summary>
+public sealed record Incidente(
+    Guid IdIncidente,
+    string CodigoSeguimiento,
+    int IdTipo,
+    string Estado,
+    double Lat,
+    double Lon,
+    long? CeldaH3,
+    string? Descripcion,
+    string? FotoClave,
+    DateTimeOffset? FotoEliminadaEn,
+    string Origen,
+    Guid? IdCuentaReportante,
+    DateTimeOffset? CuentaDesvinculadaEn,
+    DateTimeOffset FechaReporte,
+    Guid? IdValidador = null,
+    DateTimeOffset? FechaValidacion = null,
+    DateTimeOffset? VigenteHasta = null,
+    int? IdEntidadDerivada = null,
+    DateTimeOffset? FechaDerivacion = null,
+    DateTimeOffset? UltimaEvidenciaEn = null,
+    Guid? IdIncidenteFusion = null,
+    DateTimeOffset? FechaCierre = null)
+{
+    public bool TieneFoto => FotoClave is not null && FotoEliminadaEn is null;
+}
+
+/// <summary>WGS 84 bounding box <c>minLon,minLat,maxLon,maxLat</c>.</summary>
+public sealed record Bbox(double MinLon, double MinLat, double MaxLon, double MaxLat)
+{
+    public bool Contiene(double lat, double lon) => lon >= MinLon && lon <= MaxLon && lat >= MinLat && lat <= MaxLat;
+
+    /// <summary>Parses <c>minLon,minLat,maxLon,maxLat</c>; null when the text is not a valid box.</summary>
+    public static Bbox? Parse(string? text)
+    {
+        var parts = (text ?? "").Split(',');
+        if (parts.Length != 4) return null;
+        var values = new double[4];
+        for (var i = 0; i < 4; i++)
+            if (!double.TryParse(parts[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]) || !double.IsFinite(values[i])) return null;
+        var box = new Bbox(values[0], values[1], values[2], values[3]);
+        return box.MinLon is >= -180 and <= 180 && box.MaxLon is >= -180 and <= 180 && box.MinLat is >= -90 and <= 90 && box.MaxLat is >= -90 and <= 90 &&
+               box.MinLon < box.MaxLon && box.MinLat < box.MaxLat
+            ? box
+            : null;
+    }
+}
+
+/// <summary>Filters of the team inbox. Empty <see cref="Estados"/> or <see cref="IdTipos"/> means "any".</summary>
+public sealed record FiltroIncidentes(IReadOnlyCollection<string> Estados, IReadOnlyCollection<int> IdTipos, Bbox? Bbox, int Page, int PageSize);
+
+public sealed record PaginaIncidentes(IReadOnlyList<Incidente> Items, int Total, int Page, int PageSize);
+
+/// <summary>Storage of incidents, types and responsible entities (<c>14_Incidentes.sql</c>).</summary>
+public interface IIncidenteRepository
+{
+    Task<IReadOnlyList<TipoIncidente>> ListarTiposAsync(CancellationToken cancellationToken);
+
+    /// <summary>Applies the non-null values; null when the type does not exist.</summary>
+    Task<TipoIncidente?> ActualizarTipoAsync(int idTipo, CambioTipoIncidente cambio, DateTimeOffset ahora, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<EntidadResponsable>> ListarEntidadesAsync(CancellationToken cancellationToken);
+    Task<EntidadResponsable> CrearEntidadAsync(DatosEntidad datos, DateTimeOffset ahora, CancellationToken cancellationToken);
+
+    /// <summary>Null when the entity does not exist.</summary>
+    Task<EntidadResponsable?> ActualizarEntidadAsync(int idEntidad, DatosEntidad datos, DateTimeOffset ahora, CancellationToken cancellationToken);
+
+    Task InsertarAsync(Incidente incidente, CancellationToken cancellationToken);
+    Task<Incidente?> ObtenerAsync(Guid idIncidente, CancellationToken cancellationToken);
+
+    /// <summary>Team inbox, newest report first.</summary>
+    Task<PaginaIncidentes> ListarAsync(FiltroIncidentes filtro, CancellationToken cancellationToken);
+
+    /// <summary>Reports of an account, newest first.</summary>
+    Task<IReadOnlyList<Incidente>> ListarDeCuentaAsync(Guid idCuenta, CancellationToken cancellationToken);
+
+    /// <summary>Validado or Derivado incidents still in force at <paramref name="ahora"/> (VigenteHasta NULL or later), newest first.</summary>
+    Task<IReadOnlyList<Incidente>> ListarPublicosAsync(Bbox? bbox, IReadOnlyCollection<int> idTipos, DateTimeOffset ahora, int maximo, CancellationToken cancellationToken);
+
+    /// <summary>Pending incidents of the type reported at or after <paramref name="desde"/>.</summary>
+    Task<IReadOnlyList<Incidente>> ListarPendientesAsync(int idTipo, DateTimeOffset desde, CancellationToken cancellationToken);
+
+    /// <summary>Validado or Derivado incidents whose VigenteHasta is at or before <paramref name="ahora"/>.</summary>
+    Task<IReadOnlyList<Incidente>> ListarVencidosAsync(DateTimeOffset ahora, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Writes every mutable column of <paramref name="incidente"/> only if the stored state is still
+    /// <paramref name="estadoEsperado"/>; false when it changed meanwhile or the incident does not exist.
+    /// </summary>
+    Task<bool> ActualizarAsync(Incidente incidente, string estadoEsperado, CancellationToken cancellationToken);
+
+    /// <summary>Account deletion (D19, V21): <c>IdCuentaReportante = NULL</c>, <c>CuentaDesvinculadaEn</c> set; the incidents stay.</summary>
+    Task DesvincularCuentaAsync(Guid idCuenta, DateTimeOffset ahora, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Configuration of incidents (plan Etapa 5). Environment names: <c>Incidentes__FotosPath</c> (private photo folder,
+/// default <c>{ContentRoot}/uploads/incidentes</c>), <c>Incidentes__IntervaloExpiracionSegundos</c> (60),
+/// <c>Incidentes__FusionDistanciaMetros</c> (100), <c>Incidentes__FusionVentanaMinutos</c> (180),
+/// <c>Incidentes__MaxPublicos</c> (1000), <c>Incidentes__MaxAjusteMetros</c> (50; snap of a Bloqueo to its segment),
+/// <c>RateLimits__Incidentes__PermitLimit</c> (5) and <c>RateLimits__Incidentes__WindowSeconds</c> (300).
+/// </summary>
+public sealed class IncidenteOptions
+{
+    public const byte CeldaH3Resolucion = 9;
+    public const long MaxFotoBytes = FieldExecutionEndpoints.MaxPhotoBytes;
+    public const int MaxDescripcion = 500;
+
+    public string? FotosPath { get; init; }
+    public TimeSpan IntervaloExpiracion { get; init; } = TimeSpan.FromSeconds(60);
+    public double FusionDistanciaMetros { get; init; } = 100;
+    public TimeSpan FusionVentana { get; init; } = TimeSpan.FromMinutes(180);
+    public int MaxPublicos { get; init; } = 1000;
+    public double MaxAjusteMetros { get; init; } = 50;
+    public int ReportesPermitidos { get; init; } = 5;
+    public TimeSpan VentanaReportes { get; init; } = TimeSpan.FromSeconds(300);
+
+    public static IncidenteOptions From(IConfiguration configuration) => new()
+    {
+        FotosPath = string.IsNullOrWhiteSpace(configuration["Incidentes:FotosPath"]) ? null : configuration["Incidentes:FotosPath"]!.Trim(),
+        IntervaloExpiracion = TimeSpan.FromSeconds(Read(configuration, "Incidentes:IntervaloExpiracionSegundos", 60)),
+        FusionDistanciaMetros = Read(configuration, "Incidentes:FusionDistanciaMetros", 100),
+        FusionVentana = TimeSpan.FromMinutes(Read(configuration, "Incidentes:FusionVentanaMinutos", 180)),
+        MaxPublicos = (int)Read(configuration, "Incidentes:MaxPublicos", 1000),
+        MaxAjusteMetros = Read(configuration, "Incidentes:MaxAjusteMetros", 50),
+        ReportesPermitidos = (int)Read(configuration, "RateLimits:Incidentes:PermitLimit", 5),
+        VentanaReportes = TimeSpan.FromSeconds(Read(configuration, "RateLimits:Incidentes:WindowSeconds", 300))
+    };
+
+    private static double Read(IConfiguration configuration, string key, double fallback) =>
+        double.TryParse(configuration[key], NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value > 0 ? value : fallback;
+}
+
+/// <summary>Real-time events of <c>/hubs/operacion</c> (plan Etapa 5).</summary>
+public interface IOperacionEventos
+{
+    /// <summary>Sends <paramref name="evento"/> to the connections of the given roles. Never throws.</summary>
+    Task PublicarAsync(string evento, object payload, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default);
+}
+
+public static class EventosOperacion
+{
+    public const string IncidenteReportado = "IncidenteReportado";
+    public const string IncidenteEstadoCambiado = "IncidenteEstadoCambiado";
+    public const string IncidenteValidado = "IncidenteValidado";
+    public const string RestriccionActivada = "RestriccionActivada";
+    public const string RestriccionLevantada = "RestriccionLevantada";
+
+    /// <summary>Who reviews pending reports: Validador and Administrador (never Ciudadano, D25).</summary>
+    public static readonly IReadOnlyList<string> Revisores = [RolesAlerta.Validador, RolesAlerta.Administrador];
+
+    /// <summary>The whole team: Validador, Cuadrilla and Administrador.</summary>
+    public static readonly IReadOnlyList<string> Equipo = [RolesAlerta.Validador, RolesAlerta.Cuadrilla, RolesAlerta.Administrador];
+}

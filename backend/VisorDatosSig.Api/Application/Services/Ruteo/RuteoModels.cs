@@ -94,6 +94,15 @@ public interface IRestriccionRepository
 
     /// <summary>Marks the restriction inactive (<c>Activa = 0</c>, <c>FechaBaja</c>); false if it does not exist or was already inactive.</summary>
     Task<bool> ExpirarAsync(long idRestriccion, DateTimeOffset ahora, CancellationToken cancellationToken);
+
+    /// <summary>Every restriction of an incident, of any snapshot, active or not (T12).</summary>
+    Task<IReadOnlyList<RestriccionTramo>> ListarDeIncidenteAsync(Guid idIncidente, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Active restrictions that have not ended at <paramref name="ahora"/> and belong to a snapshot other than
+    /// <paramref name="idInstantanea"/>: the ones a graph reload could not re-map (L22). The API does not apply them.
+    /// </summary>
+    Task<IReadOnlyList<RestriccionTramo>> ListarSinRemapearAsync(int idInstantanea, DateTimeOffset ahora, CancellationToken cancellationToken);
 }
 
 /// <summary>

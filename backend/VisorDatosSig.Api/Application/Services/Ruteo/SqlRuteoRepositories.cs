@@ -104,6 +104,42 @@ public sealed class SqlRestriccionRepository(IConfiguration configuration) : IRe
         return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
+    public async Task<IReadOnlyList<RestriccionTramo>> ListarDeIncidenteAsync(Guid idIncidente, CancellationToken cancellationToken)
+    {
+        if (!SqlRuteo.Configurado(configuration)) return [];
+        await using var connection = SqlCuentaRepository.Open(configuration);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columnas} FROM dbo.RestriccionesTramo WHERE IdIncidente = @incidente ORDER BY IdRestriccion;";
+        command.Parameters.Add("@incidente", SqlDbType.UniqueIdentifier).Value = idIncidente;
+        return await LeerTodas(command, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<RestriccionTramo>> ListarSinRemapearAsync(int idInstantanea, DateTimeOffset ahora, CancellationToken cancellationToken)
+    {
+        if (!SqlRuteo.Configurado(configuration)) return [];
+        await using var connection = SqlCuentaRepository.Open(configuration);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT {Columnas}
+            FROM dbo.RestriccionesTramo
+            WHERE IdInstantanea <> @instantanea AND Activa = 1 AND (Hasta IS NULL OR Hasta > @ahora)
+            ORDER BY IdRestriccion;
+            """;
+        command.Parameters.Add("@instantanea", SqlDbType.Int).Value = idInstantanea;
+        command.Parameters.Add("@ahora", SqlDbType.DateTime2).Value = ahora.UtcDateTime;
+        return await LeerTodas(command, cancellationToken);
+    }
+
+    private static async Task<IReadOnlyList<RestriccionTramo>> LeerTodas(SqlCommand command, CancellationToken cancellationToken)
+    {
+        var result = new List<RestriccionTramo>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) result.Add(Leer(reader));
+        return result;
+    }
+
     /// <summary>Desde/Hasta are DATETIME2(0): whole seconds, like the engine (Unix seconds).</summary>
     private static DateTime TruncarSegundos(DateTimeOffset value) =>
         DateTimeOffset.FromUnixTimeSeconds(value.ToUnixTimeSeconds()).UtcDateTime;

@@ -117,6 +117,7 @@ builder.Services.AddApiAuthentication(builder.Configuration);
 builder.Services.AddAlertaCuentas(builder.Configuration);
 builder.Services.AddAccountRateLimiting(builder.Configuration);
 builder.Services.AddAlertaRuteo(builder.Configuration);
+builder.Services.AddAlertaIncidentes(builder.Configuration);
 var app = builder.Build();
 app.UseCors(ApiOrigins.CorsPolicy);
 app.UseCrossSiteRequestGuard();
@@ -126,10 +127,13 @@ app.UseAuthorization();
 // After authorization so that endpoints authorized with the Alerta scheme expose the account to the per-account limiter.
 app.UseRateLimiter();
 app.UseMapResponseCompression();
+// WebSockets for the SignalR hub /hubs/operacion (Alerta Cruceña, Etapa 5).
+app.UseWebSockets();
 
 app.MapLocalAuth();
 app.MapAlertaCuentas();
 app.MapAlertaRuteo();
+app.MapAlertaIncidentes();
 
 app.MapPost("/api/migrations/validate", async ([FromForm] IFormFileCollection files, ShapefileMigrationService migration, CancellationToken cancellationToken) =>
 {

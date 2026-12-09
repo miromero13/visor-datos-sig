@@ -17,9 +17,9 @@ GO
      instantánea vieja y la API no las aplica (hay que volver a validarlas).
      Factor: milésimas (1000 = sin cambio, >= 1000), solo para Penalizacion,
      igual que el contrato de la red vial (sección 4).
-   - IdIncidente: NULL por ahora. La Etapa 5 (T12) crea dbo.Incidentes
-     (IdIncidente UNIQUEIDENTIFIER) y agrega la FK
-     FK_RestriccionesTramo_Incidente con un script posterior.
+   - IdIncidente: el incidente que creó la restricción (Etapa 5). La FK
+     FK_RestriccionesTramo_Incidente la agrega 14_Incidentes.sql, que crea
+     dbo.Incidentes (IdIncidente UNIQUEIDENTIFIER).
    - RutasSolicitadas: una fila por cada POST /api/rutas, solo para métricas
      operativas (D37): sin IdCuenta ni coordenadas exactas; el origen se
      guarda solo como celda H3 de resolución 7 (BIGINT, contrato sección 7).

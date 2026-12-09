@@ -23,7 +23,8 @@ public sealed class DatabaseScriptRunner(IConfiguration configuration)
         "10_Asignaciones_Tracking.sql",
         "11_Red_Vial.sql",
         "12_Ruteo.sql",
-        "13_cuentas.sql"
+        "13_cuentas.sql",
+        "14_Incidentes.sql"
     ];
 
     internal static IReadOnlyList<string> Scripts => ScriptFiles;

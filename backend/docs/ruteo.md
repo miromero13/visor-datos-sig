@@ -9,12 +9,12 @@ La API sirve el grafo vial de `alerta-core` (Rust, D43) por P/Invoke
 ## Tablas
 
 `--migrate-database` ejecuta, en orden, `10_Asignaciones_Tracking.sql`,
-`11_Red_Vial.sql`, `12_Ruteo.sql` y `13_cuentas.sql` (todos idempotentes).
+`11_Red_Vial.sql`, `12_Ruteo.sql`, `13_cuentas.sql` y `14_Incidentes.sql` (todos idempotentes).
 
 | Tabla | Notas |
 |---|---|
 | `RedVialTramos` (script 11) | **Versionada por instantánea**: PK `(IdInstantanea, IdTramo)`. `alerta-build --load-db` ya no borra las instantáneas anteriores. La vigente es la del único `ArchivosGrafo` con `Vigente = 1` (vista `dbo.RedVialTramosVigentes`). Una base creada con la primera versión del script (PK solo en `IdTramo`) se migra sola al volver a ejecutarlo. |
-| `RestriccionesTramo` (script 12) | `Bloqueo` o `Penalizacion` de un tramo de una instantánea (FK `(IdInstantanea, IdTramo)`), vigente si `Activa = 1` y `Desde ≤ t < Hasta` (UTC, segundos enteros; `Hasta` NULL = hasta darla de baja). `Factor` en milésimas (≥ 1000, solo `Penalizacion`). `IdIncidente` es NULL por ahora: la Etapa 5 (T12) crea `dbo.Incidentes` y agrega `FK_RestriccionesTramo_Incidente`. |
+| `RestriccionesTramo` (script 12) | `Bloqueo` o `Penalizacion` de un tramo de una instantánea (FK `(IdInstantanea, IdTramo)`), vigente si `Activa = 1` y `Desde ≤ t < Hasta` (UTC, segundos enteros; `Hasta` NULL = hasta darla de baja). `Factor` en milésimas (≥ 1000, solo `Penalizacion`). `IdIncidente` es el incidente que la creó; `14_Incidentes.sql` agrega `FK_RestriccionesTramo_Incidente`. |
 | `RutasSolicitadas` (script 12) | Una fila por `POST /api/rutas`: `Fecha`, `Canal` (App, Web), `Motor` (osrm, grafo), `Resultado` (Ruta, SinRuta, FueraDeRed) y `CeldaH3Origen` (H3 resolución 7). **Sin cuenta ni coordenadas exactas** (D37). |
 
 ### Recarga de la red y restricciones
@@ -29,8 +29,8 @@ cargar una instantánea nueva, `alerta-build` (en la misma transacción):
 4. informa cuántas re-mapeó y cuántas no (`restricciones re-mapeadas …; sin re-mapear …`).
 
 Las que no se re-mapean quedan en la instantánea vieja: la API solo aplica las de la
-instantánea del grafo cargado, así que hay que volver a validarlas (T12 deberá
-mostrarlas a quien valida). Recargar la **misma** instantánea actualiza sus tramos y
+instantánea del grafo cargado, así que hay que volver a validarlas: el equipo las ve en
+`GET /api/restricciones/sin-remapear` y en `restriccionesSinRemapear` de la bandeja (ver `incidentes.md`). Recargar la **misma** instantánea actualiza sus tramos y
 borra los que ya no están, salvo los que tienen restricciones.
 
 ## Grafo en memoria (`GrafoVigenteService`)
@@ -53,8 +53,10 @@ borra los que ya no están, salvo los que tienen restricciones.
 
 ## Gestión de restricciones (`RestriccionService`, sin endpoint público)
 
-`AgregarAsync(NuevaRestriccion)`, `ExpirarAsync(id)` y `ListarActivasAsync()`. La
-Etapa 5 (T12) los llama al validar un incidente cuyo tipo afecta el ruteo (D29, D39).
+`AgregarAsync(NuevaRestriccion)`, `ExpirarAsync(id)`, `ListarActivasAsync()`,
+`ListarDeIncidenteAsync(id)`, `ExpirarDeIncidenteAsync(id)` y `ListarSinRemapearAsync()`.
+`IncidenteService` (Etapa 5) los usa al validar, resolver, expirar o renovar un incidente cuyo
+tipo afecta el ruteo (D29, D39; ver `incidentes.md`).
 `AgregarAsync` rechaza (`ArgumentException`) un tramo que no está en el grafo
 cargado, una penalización con factor menor a 1000 o sin factor, un bloqueo con factor
 y `Hasta ≤ Desde`; sin grafo cargado lanza `GrafoNoDisponibleException`. La
