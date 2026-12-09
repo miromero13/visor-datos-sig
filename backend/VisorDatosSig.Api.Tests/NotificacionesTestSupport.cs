@@ -133,8 +133,13 @@ internal sealed class InMemoryNotificaciones(InMemoryCuentas cuentas) : ILugarRe
         lock (sync) return Task.FromResult<IReadOnlyList<DispositivoPush>>(Dispositivos.Where(d => d.Activo && Activa(d.IdCuenta) && cuentasPedidas.Contains(d.IdCuenta)).ToList());
     }
 
+    /// <summary>When set, the next validator listing throws it once (a storage failure in the middle of a send).</summary>
+    public Exception? FallaUnaVezAlListarValidadores { get => falla; set => falla = value; }
+    private Exception? falla;
+
     public Task<IReadOnlyList<DispositivoPush>> ListarActivosDeValidadoresAsync(CancellationToken cancellationToken)
     {
+        if (Interlocked.Exchange(ref falla, null) is { } error) throw error;
         lock (sync)
             return Task.FromResult<IReadOnlyList<DispositivoPush>>(Dispositivos
                 .Where(d => d.Activo && d.AvisosPendientes && Activa(d.IdCuenta) && cuentas.Cuentas[d.IdCuenta].Roles.Contains(RolesAlerta.Validador)).ToList());
@@ -160,7 +165,14 @@ internal sealed class InMemoryNotificaciones(InMemoryCuentas cuentas) : ILugarRe
     {
         lock (sync)
         {
-            if (Enviadas.Any(e => e.Tipo == tipo && e.IdCuenta == idCuenta && e.IdIncidente == idIncidente)) return Task.FromResult<long?>(null);
+            var previa = Enviadas.FindIndex(e => e.Tipo == tipo && e.IdCuenta == idCuenta && e.IdIncidente == idIncidente);
+            if (previa >= 0 && Enviadas[previa].Resultado == ResultadosNotificacion.Fallido)
+            {
+                // A failed send is claimed again by the outbox retry (T30); any other result is never sent twice.
+                Enviadas[previa] = Enviadas[previa] with { Fecha = ahora, Resultado = ResultadosNotificacion.Pendiente };
+                return Task.FromResult<long?>(Enviadas[previa].Id);
+            }
+            if (previa >= 0) return Task.FromResult<long?>(null);
             var id = nextNotificacion++;
             Enviadas.Add((id, tipo, idCuenta, idIncidente, ahora, ResultadosNotificacion.Pendiente));
             return Task.FromResult<long?>(id);
@@ -178,6 +190,75 @@ internal sealed class InMemoryNotificaciones(InMemoryCuentas cuentas) : ILugarRe
             if (i >= 0) Enviadas[i] = Enviadas[i] with { Resultado = resultado };
         }
         return Task.CompletedTask;
+    }
+}
+
+/// <summary>A row of the in-memory <c>dbo.NotificacionesPendientes</c>.</summary>
+internal sealed record FilaBandeja(long IdTrabajo, string Tipo, string Datos, string Estado, int Intentos, DateTimeOffset ProximoIntento, DateTimeOffset FechaCreacion, DateTimeOffset? FechaFin, string? UltimoError);
+
+/// <summary>In-memory <c>dbo.NotificacionesPendientes</c> (script 20) with the semantics of SqlBandejaNotificaciones.</summary>
+internal sealed class InMemoryBandejaNotificaciones : IBandejaNotificaciones
+{
+    private readonly object sync = new();
+    private long next = 1;
+    public List<FilaBandeja> Filas { get; } = new();
+
+    public FilaBandeja[] Snapshot() { lock (sync) return Filas.ToArray(); }
+
+    public Task<long> AgregarAsync(SolicitudNotificacion solicitud, DateTimeOffset ahora, CancellationToken cancellationToken)
+    {
+        lock (sync)
+        {
+            var fila = new FilaBandeja(next++, solicitud.Tipo, solicitud.ToJson(), EstadosTrabajoNotificacion.Pendiente, 0, ahora, ahora, null, null);
+            Filas.Add(fila);
+            return Task.FromResult(fila.IdTrabajo);
+        }
+    }
+
+    public Task<IReadOnlyList<TrabajoNotificacion>> TomarAsync(DateTimeOffset ahora, DateTimeOffset bloqueadoHasta, int maximo, CancellationToken cancellationToken)
+    {
+        lock (sync)
+        {
+            var tomados = new List<TrabajoNotificacion>();
+            foreach (var fila in Filas.Where(f => f.Estado == EstadosTrabajoNotificacion.Pendiente && f.ProximoIntento <= ahora)
+                         .OrderBy(f => f.ProximoIntento).ThenBy(f => f.IdTrabajo).Take(maximo).ToList())
+            {
+                var tomada = fila with { Intentos = fila.Intentos + 1, ProximoIntento = bloqueadoHasta };
+                Filas[Filas.IndexOf(fila)] = tomada;
+                tomados.Add(new TrabajoNotificacion(tomada.IdTrabajo, SolicitudNotificacion.FromJson(tomada.Datos), tomada.Intentos));
+            }
+            return Task.FromResult<IReadOnlyList<TrabajoNotificacion>>(tomados);
+        }
+    }
+
+    public Task ReprogramarAsync(long idTrabajo, DateTimeOffset proximoIntento, string error, CancellationToken cancellationToken)
+    {
+        Actualizar(idTrabajo, f => f.Estado == EstadosTrabajoNotificacion.Pendiente ? f with { ProximoIntento = proximoIntento, UltimoError = error } : f);
+        return Task.CompletedTask;
+    }
+
+    public Task FinalizarAsync(long idTrabajo, string estado, DateTimeOffset ahora, string? error, CancellationToken cancellationToken)
+    {
+        Actualizar(idTrabajo, f => f.Estado == EstadosTrabajoNotificacion.Pendiente ? f with { Estado = estado, FechaFin = ahora, UltimoError = error } : f);
+        return Task.CompletedTask;
+    }
+
+    public Task<int> PurgarAsync(DateTimeOffset finalizadosAntesDe, CancellationToken cancellationToken)
+    {
+        lock (sync) return Task.FromResult(Filas.RemoveAll(f => f.Estado != EstadosTrabajoNotificacion.Pendiente && f.FechaFin < finalizadosAntesDe));
+    }
+
+    /// <summary>Simulates a process that took a row and stopped before finishing it (the row stays taken until the lease ends).</summary>
+    public void Tomada(long idTrabajo, DateTimeOffset bloqueadoHasta, int intentos) =>
+        Actualizar(idTrabajo, f => f with { Intentos = intentos, ProximoIntento = bloqueadoHasta });
+
+    private void Actualizar(long idTrabajo, Func<FilaBandeja, FilaBandeja> cambio)
+    {
+        lock (sync)
+        {
+            var i = Filas.FindIndex(f => f.IdTrabajo == idTrabajo);
+            if (i >= 0) Filas[i] = cambio(Filas[i]);
+        }
     }
 }
 
@@ -215,6 +296,7 @@ internal sealed class NotificacionesHost : IAsyncDisposable
     public required GridH3 H3 { get; init; }
     public required GridVecindad Vecindad { get; init; }
     public required FakePushSender Sender { get; init; }
+    public required InMemoryBandejaNotificaciones Bandeja { get; init; }
 
     public AlertaHost Host => Incidentes.Host;
     public ColaNotificaciones Cola => Host.App.Services.GetRequiredService<ColaNotificaciones>();
@@ -225,12 +307,14 @@ internal sealed class NotificacionesHost : IAsyncDisposable
         var h3 = new GridH3();
         var vecindad = new GridVecindad();
         var sender = new FakePushSender();
+        var bandeja = new InMemoryBandejaNotificaciones();
         InMemoryNotificaciones? datos = null;
         var incidentes = await IncidentesHost.StartAsync(grafo: grafo, settings: settings, extra: (s, configuration) =>
         {
             s.AddSingleton<IH3Indexer>(h3);
             s.AddSingleton<IH3Vecindad>(vecindad);
             s.AddSingleton<IPushSender>(sender);
+            s.AddSingleton<IBandejaNotificaciones>(bandeja);
             s.AddSingleton(sp =>
             {
                 datos ??= new InMemoryNotificaciones(sp.GetRequiredService<ICuentaRepository>() as InMemoryCuentas ?? throw new InvalidOperationException());
@@ -253,7 +337,8 @@ internal sealed class NotificacionesHost : IAsyncDisposable
             Datos = incidentes.Host.App.Services.GetRequiredService<InMemoryNotificaciones>(),
             H3 = h3,
             Vecindad = vecindad,
-            Sender = sender
+            Sender = sender,
+            Bandeja = bandeja
         };
     }
 

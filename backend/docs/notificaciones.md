@@ -19,6 +19,10 @@ después de `14_Incidentes.sql` y antes de `16_Idempotencia_Incidentes.sql` y
 | `UX_NotificacionesEnviadas_TipoCuentaIncidente` (único, filtrado) | Una sola notificación por tipo, cuenta e incidente. |
 | `IX_Incidentes_FotoVigente` (filtrado) | El trabajo de retención encuentra las fotos vencidas sin recorrer la tabla. |
 
+`ScriptDatabase/20_Notificaciones_Outbox.sql` (T30, idempotente, después de
+`19_Alerta_Lluvia.sql`) crea la bandeja durable `NotificacionesPendientes`; ver «Bandeja
+durable de notificaciones» más abajo.
+
 `SuscripcionesZona` no se usa para los avisos de incidentes: la zona se calcula con
 `LugaresGuardados.CeldaH3`. Queda para las alertas de lluvia (Etapa 9). Al borrar un lugar
 también se borran sus suscripciones.
@@ -150,10 +154,47 @@ Un observador que falla queda en el log y nunca hace fallar el reporte ni la tra
 `CuadrillaService` llama a cada `IOrdenCuadrillaObservador` después de crear o reasignar
 una orden; `NotificacionObservador` implementa los dos ganchos.
 
-`NotificacionObservador` solo encola el trabajo en `ColaNotificaciones` (en memoria,
-10 000 trabajos). `NotificacionHostedService` lo procesa en segundo plano, de a uno, así
-FCM nunca demora una validación. Lo que siga en la cola cuando la API se detiene se pierde
-(todavía no hay outbox).
+`NotificacionObservador` solo guarda el aviso en la bandeja durable (`ColaNotificaciones`
+→ `IBandejaNotificaciones`) y despierta al despachador, así FCM nunca demora una validación.
+La alerta de lluvia (`AlertaLluviaService`) usa la misma bandeja.
+
+## Bandeja durable de notificaciones (T30)
+
+Cada aviso (reporte pendiente, aviso por zona, cambio de estado del reporte, orden de
+cuadrilla y alerta de lluvia) se guarda en `dbo.NotificacionesPendientes`
+(`ScriptDatabase/20_Notificaciones_Outbox.sql`) **antes** de enviarse, así sobrevive a un
+reinicio de la API.
+
+- **Qué guarda (`Datos`, JSON):** solo referencias: el id del incidente y, para el aviso a
+  la cuenta reportante, el estado al que llegó; el id de la orden; el nivel, los milímetros
+  y las celdas H3 de la alerta. Nunca una cuenta, un token, una descripción ni coordenadas
+  (§14.1). Al enviar, el despachador lee el incidente, su tipo y la orden como están en ese
+  momento: una cuenta eliminada entre medio no recibe nada. Si el incidente o la orden ya no
+  existen, la fila queda `Descartado`.
+- **Despachador (`NotificacionHostedService`):** se despierta al guardar un aviso o cada
+  `Notificaciones__Outbox__IntervaloSegundos` (15). Toma las filas vencidas de a 20 con un
+  bloqueo de 10 minutos (`ProximoIntento`, `UPDLOCK, READPAST`): dos instancias nunca toman
+  la misma, y si la API se detiene mientras envía, la fila se retoma al vencer el bloqueo.
+- **Resultado de la fila (`Estado`):**
+  - `Completado`: enviado, o nadie a quien avisar;
+  - `NoConfigurado`: FCM sin configurar; se procesa una vez (las filas de
+    `NotificacionesEnviadas` quedan `NoConfigurado`) y no se reintenta;
+  - reintento: si alguna cuenta quedó `Fallido` por un error transitorio de un dispositivo
+    (no por un token inválido) o si falla el almacenamiento, la fila vuelve a `Pendiente`
+    con `ProximoIntento` = ahora + `Notificaciones__Outbox__RetrasoBaseSegundos` (30) ×
+    2^(intento − 1), como mucho 1 h, y `UltimoError` con el tipo del error (nunca su texto);
+  - `Fallido`: después de `Notificaciones__Outbox__MaxIntentos` (8) intentos; no se toma más;
+  - las filas terminadas se borran a los `Notificaciones__Outbox__DiasConservacion` (7) días.
+- **Deduplicación:** se mantiene la de `NotificacionesEnviadas`. Un reintento solo vuelve a
+  reclamar las filas de esa clave con `Resultado = Fallido` (vuelven a `Pendiente`, con el
+  mismo id); `Enviado`, `SinDispositivos`, `NoConfigurado` y `Pendiente` nunca se envían de
+  nuevo. Una fila `Pendiente` es un envío que pudo haber salido antes de un corte: no se
+  repite (a lo sumo una vez por cuenta).
+- **Tokens inválidos:** se siguen desactivando en el momento (`UNREGISTERED`); no provocan
+  reintento.
+- **Límite conocido:** el aviso se guarda después de guardar el cambio del incidente, no en
+  la misma transacción. Si SQL Server falla justo entre las dos escrituras, el cambio queda y
+  ese aviso se pierde (queda en el log `Notificaciones: no se pudo guardar el aviso …`).
 
 ## FCM HTTP v1 (`FcmHttpV1Sender`, detrás de `IPushSender`)
 
@@ -237,6 +278,10 @@ disponibles. Volvé a intentar en unos minutos.»
   `Fcm__MaxParalelo` (10), `Fcm__TamanoLote` (500), `Fcm__RetrasoBaseMilisegundos` (1000).
 - Lugares y avisos, opcionales: `Lugares__MaxPorCuenta` (10), `Notificaciones__AnillosH3`
   (1), `Notificaciones__LoteCuentas` (500).
+- Bandeja durable (T30), opcionales: `Notificaciones__Outbox__MaxIntentos` (8; 1 a 50),
+  `Notificaciones__Outbox__RetrasoBaseSegundos` (30; 1 a 3600),
+  `Notificaciones__Outbox__IntervaloSegundos` (15; 1 a 3600),
+  `Notificaciones__Outbox__DiasConservacion` (7; 1 a 365).
 - Retención, opcionales: `Retencion__IntervaloSegundos` (3600), `Retencion__LoteMaximo`
   (200).
 - Son valores de partida configurables, no cifras medidas.
@@ -254,7 +299,14 @@ disponibles. Volvé a intentar en unos minutos.»
   - `VecindadH3Tests` y `NotificacionZonaH3Tests` (`NativeH3Vecindad`: `k = 1` avisa a la
     celda del incidente y sus 6 vecinas y no a un lugar a 2 anillos);
   - `LogoutDispositivoTests` (logout con `idDispositivo`);
-  - `NotificacionesScriptTests`.
-- **Con SQL Server en contenedor (solo CI):** `SqlNotificacionRepositoryTests`
+  - `NotificacionOutboxTests` (T30: el aviso se guarda antes de enviarse, una fila tomada por
+    un proceso detenido se envía al vencer el bloqueo, reintento con espera exponencial,
+    máximo de intentos, reintento solo de las cuentas fallidas, token inválido sin reintento,
+    `NoConfigurado`, falla de almacenamiento y borrado de filas terminadas) con
+    `InMemoryBandejaNotificaciones`;
+  - `NotificacionesScriptTests` y `NotificacionesOutboxScriptTests`.
+- **Con SQL Server en contenedor (solo CI):** `SqlBandejaNotificacionesTests` (bandeja:
+  bloqueo, reintento, fin y borrado; JSON inválido rechazado; nuevo reclamo de una fila
+  `Fallido`), `SqlNotificacionRepositoryTests`
   (repositorios, deduplicación, fotos vencidas y `SqlDatosDeCuenta`, V21) y
   `SqlCuadrillaRepositoryTests` (`SqlLugarRepository.ActualizarAsync`).

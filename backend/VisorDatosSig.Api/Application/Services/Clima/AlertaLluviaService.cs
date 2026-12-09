@@ -12,7 +12,7 @@ public sealed record ResultadoPrioridades(AlertaLluvia? Alerta, bool AlertaActiv
 /// <summary>
 /// Rain alert service (plan E9.4, §7.5, §8; D8, D23, D35, P9; T26):
 /// polls Open-Meteo, evaluates calibrated thresholds (never invented; NULL until an administrator sets them with a
-/// source), sends the "Alerta de lluvia" zone push through <see cref="NotificacionService"/> on level change, builds
+/// source), queues the "Alerta de lluvia" zone push in the notification outbox (<see cref="ColaNotificaciones"/>) on level change, builds
 /// the prioritized list of sumideros and canales near high-susceptibility segments (<c>SusceptibilidadTramo</c>), and
 /// turns them into preventive crew orders through <see cref="CuadrillaService.CrearPreventivaAsync"/>.
 /// </summary>
@@ -25,7 +25,7 @@ public sealed class AlertaLluviaService(
     GrafoVigenteService grafos,
     IH3Indexer h3,
     IH3Vecindad vecindad,
-    NotificacionService notificaciones,
+    ColaNotificaciones notificaciones,
     NotificacionOptions notificacionOptions,
     CuadrillaService cuadrillas,
     IOperacionEventos eventos,
@@ -150,7 +150,8 @@ public sealed class AlertaLluviaService(
                 try
                 {
                     var celdas = await CeldasAfectadasAsync(cancellationToken);
-                    await notificaciones.AvisarAlertaLluviaAsync(guardada, celdas, cancellationToken);
+                    // Through the durable outbox (T30): stored now, sent and retried by the notification dispatcher.
+                    await notificaciones.EncolarAsync(SolicitudNotificacion.DeAlertaLluvia(guardada.IdAlerta, guardada.Nivel, guardada.PrecipitacionMm, celdas));
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {

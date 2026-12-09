@@ -314,7 +314,8 @@ public static class AnalisisEndpoints
                     },
                     meta = new { }
                 });
-            }));
+            }))
+            .RequireRateLimiting(AccountRateLimits.PublicoPorIp);
 
         app.MapGet("/api/public/accesibilidad", (string? bbox, string? servicio, AccesibilidadService accesibilidad, DatosAnalisis datos, AnalisisOptions options, ILogger<AccesibilidadService> logger, CancellationToken cancellationToken) =>
             Seguro(logger, "la accesibilidad pública", async () =>
@@ -327,7 +328,8 @@ public static class AnalisisEndpoints
                 if (baseR is null || actual is null) return Problem(503, RuteoEndpoints.SinGrafo);
                 var poblacion = await datos.PoblacionAsync(cancellationToken);
                 return Results.Ok(new { data = Respuesta(actual, baseR, tipo, caja, poblacion, options), meta = new { } });
-            }));
+            }))
+            .RequireRateLimiting(AccountRateLimits.PublicoPorIp);
 
         // ---- Equipo: Validador o Administrador (plan §8) ----
 

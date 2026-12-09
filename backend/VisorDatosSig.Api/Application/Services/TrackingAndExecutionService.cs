@@ -54,7 +54,7 @@ public sealed class TrackingAndExecutionService : IFieldTaskExecutor
     private string ConnectionString =>
         _configuration.GetConnectionString("DefaultConnection")
         ?? _configuration.GetConnectionString("MigrationDb")
-        ?? throw new InvalidOperationException("Connection string is not configured.");
+        ?? throw new ConexionNoConfiguradaException();
 
     public async Task IngestTrackingAsync(int idUsuario, IngestTrackingPointDto point, CancellationToken cancellationToken)
     {

@@ -107,7 +107,7 @@ public sealed class ReportJobWorker(ReportJobQueue queue, IServiceScopeFactory s
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            job.Error = exception is ExportTooLargeException or ArgumentException ? exception.Message : "No se pudo generar el reporte. Intentá nuevamente.";
+            job.Error = exception is ExportTooLargeException or ArgumentException ? ErroresPublicos.Detalle(exception, ErroresPublicos.ErrorReporte) : ErroresPublicos.ErrorReporte;
             job.Status = ReportJobStatus.Failed;
             logger.LogError(exception, "Background report failed. Job={JobId} User={UserId}", job.Id, job.UserId);
         }

@@ -263,17 +263,33 @@ public sealed class SqlDispositivoPushRepository(IConfiguration configuration) :
 /// </summary>
 public sealed class SqlNotificacionRepository(IConfiguration configuration) : INotificacionRepository
 {
+    /// <summary>
+    /// A Fallido row of the key goes back to Pendiente (outbox retry, T30) and keeps its id; otherwise a new Pendiente row is
+    /// inserted when the key has none. Any other existing result returns no row: never notified twice.
+    /// </summary>
+    private static string Reclamar(string filtroIncidente, string valorIncidente) => $"""
+        SET XACT_ABORT ON;
+        BEGIN TRANSACTION;
+        DECLARE @reclamada TABLE (IdNotificacion BIGINT);
+        UPDATE dbo.NotificacionesEnviadas WITH (UPDLOCK, HOLDLOCK)
+        SET Resultado = 'Pendiente', FechaEnvio = @ahora
+        OUTPUT INSERTED.IdNotificacion INTO @reclamada
+        WHERE Tipo = @tipo AND IdCuenta = @cuenta AND {filtroIncidente} AND Resultado = 'Fallido';
+        IF NOT EXISTS (SELECT 1 FROM @reclamada)
+            INSERT dbo.NotificacionesEnviadas (Tipo, IdCuenta, IdIncidente, FechaEnvio, Resultado)
+            OUTPUT INSERTED.IdNotificacion INTO @reclamada
+            SELECT @tipo, @cuenta, {valorIncidente}, @ahora, 'Pendiente'
+            WHERE NOT EXISTS (SELECT 1 FROM dbo.NotificacionesEnviadas WITH (UPDLOCK, HOLDLOCK)
+                              WHERE Tipo = @tipo AND IdCuenta = @cuenta AND {filtroIncidente});
+        COMMIT TRANSACTION;
+        SELECT IdNotificacion FROM @reclamada;
+        """;
+
     public async Task<long?> ReclamarAsync(string tipo, Guid idCuenta, Guid idIncidente, DateTimeOffset ahora, CancellationToken cancellationToken)
     {
         await using var connection = await SqlNotificaciones.AbrirAsync(configuration, cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT dbo.NotificacionesEnviadas (Tipo, IdCuenta, IdIncidente, FechaEnvio, Resultado)
-            OUTPUT INSERTED.IdNotificacion
-            SELECT @tipo, @cuenta, @incidente, @ahora, 'Pendiente'
-            WHERE NOT EXISTS (SELECT 1 FROM dbo.NotificacionesEnviadas WITH (UPDLOCK, HOLDLOCK)
-                              WHERE Tipo = @tipo AND IdCuenta = @cuenta AND IdIncidente = @incidente);
-            """;
+        command.CommandText = Reclamar("IdIncidente = @incidente", "@incidente");
         command.Parameters.Add("@tipo", SqlDbType.VarChar, 30).Value = tipo;
         command.Parameters.Add("@cuenta", SqlDbType.UniqueIdentifier).Value = idCuenta;
         command.Parameters.Add("@incidente", SqlDbType.UniqueIdentifier).Value = idIncidente;
@@ -292,13 +308,7 @@ public sealed class SqlNotificacionRepository(IConfiguration configuration) : IN
     {
         await using var connection = await SqlNotificaciones.AbrirAsync(configuration, cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT dbo.NotificacionesEnviadas (Tipo, IdCuenta, IdIncidente, FechaEnvio, Resultado)
-            OUTPUT INSERTED.IdNotificacion
-            SELECT @tipo, @cuenta, NULL, @ahora, 'Pendiente'
-            WHERE NOT EXISTS (SELECT 1 FROM dbo.NotificacionesEnviadas WITH (UPDLOCK, HOLDLOCK)
-                              WHERE Tipo = @tipo AND IdCuenta = @cuenta AND IdIncidente IS NULL);
-            """;
+        command.CommandText = Reclamar("IdIncidente IS NULL", "NULL");
         command.Parameters.Add("@tipo", SqlDbType.VarChar, 30).Value = tipo;
         command.Parameters.Add("@cuenta", SqlDbType.UniqueIdentifier).Value = idCuenta;
         command.Parameters.Add("@ahora", SqlDbType.DateTime2).Value = ahora.UtcDateTime;

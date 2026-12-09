@@ -123,7 +123,7 @@ public sealed class AssignmentService : IAssignmentService
     private string ConnectionString =>
         _configuration.GetConnectionString("DefaultConnection")
         ?? _configuration.GetConnectionString("MigrationDb")
-        ?? throw new InvalidOperationException("Connection string is not configured.");
+        ?? throw new ConexionNoConfiguradaException();
 
     public async Task<IReadOnlyList<OperatorWorkloadDto>> GetOperatorsAsync(CancellationToken cancellationToken)
     {

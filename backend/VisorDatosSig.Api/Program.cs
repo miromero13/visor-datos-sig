@@ -116,6 +116,9 @@ builder.Services.AddCustomReports();
 builder.Services.AddApiAuthentication(builder.Configuration);
 builder.Services.AddAlertaCuentas(builder.Configuration);
 builder.Services.AddAccountRateLimiting(builder.Configuration);
+// T30: client address/scheme from trusted proxies only (Traefik) and a request log without query strings (hub token).
+builder.Services.AddProxyForwardedHeaders(builder.Configuration);
+builder.Services.AddRegistroSolicitudes();
 builder.Services.AddAlertaRuteo(builder.Configuration);
 builder.Services.AddAlertaIncidentes(builder.Configuration);
 builder.Services.AddAlertaNotificaciones(builder.Configuration);
@@ -123,6 +126,9 @@ builder.Services.AddAlertaCuadrillas();
 builder.Services.AddAlertaAnalisis(builder.Configuration);
 builder.Services.AddAlertaLluvia(builder.Configuration);
 var app = builder.Build();
+// First: everything after it (CORS, the cross-site guard, authentication, login throttling, rate limits, logs) sees the client.
+app.UseProxyForwardedHeaders();
+app.UseRegistroSolicitudes();
 app.UseCors(ApiOrigins.CorsPolicy);
 app.UseCrossSiteRequestGuard();
 app.UseAntiforgery();
@@ -163,8 +169,8 @@ app.MapPost("/api/migrations/execute", async ([FromForm] IFormFileCollection fil
         audit.Record("ShapefileMigrationCompleted", user.Id, reason: mode);
         return Results.Ok(result);
     }
-    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid migration request", detail: ex.Message); }
-    catch (InvalidDataException ex) { return Results.Problem(statusCode: 400, title: "Shapefile validation failed", detail: ex.Message); }
+    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid migration request", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
+    catch (InvalidDataException ex) { return Results.Problem(statusCode: 400, title: "Shapefile validation failed", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
     catch (OperationCanceledException) { audit.Record("ShapefileMigrationCancelled"); return Results.Problem(statusCode: 400, title: "Migration cancelled"); }
     catch (SqlException exception)
     {
@@ -218,7 +224,7 @@ app.MapGet("/api/search", async (string layer, string? q, int? page, int? pageSi
         return Results.Ok(await search.SearchAsync(layer, q, page ?? 1, pageSize, sortBy, sortDirection, filters, cancellationToken));
     }
     catch (KeyNotFoundException) { return Results.Problem(statusCode: 404, title: "Layer not found"); }
-    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid search query", detail: ex.Message); }
+    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid search query", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
     catch (SqlException exception)
     {
         logger.LogError(exception, "Search query failed in SQL Server. Layer={Layer} Page={Page} PageSize={PageSize}", layer, page ?? 1, pageSize ?? SearchQueryService.DefaultPageSize);
@@ -230,11 +236,11 @@ app.MapGet("/api/search/options/via-types", async (SearchQueryService search, Ca
     try { return Results.Ok(new { data = new { values = await search.GetViaTypesAsync(cancellationToken) } }); }
     catch (SqlException) { return Results.Problem(statusCode: 503, title: "Search options unavailable", detail: "No se pudieron consultar las opciones de vías."); }
 }).RequireAuthorization();
-app.MapGet("/api/layers/{layer}/geojson", async (string layer, string? bbox, int? limit, int? estado, string? nombre, int? afterId, bool? minimal, LayerQueryService query, CancellationToken cancellationToken) =>
+app.MapGet("/api/layers/{layer}/geojson", async (string layer, string? bbox, int? limit, int? estado, string? nombre, int? afterId, bool? minimal, LayerQueryService query, ILogger<Program> logger, CancellationToken cancellationToken) =>
 {
     try { return Results.Ok(await query.GeoJsonAsync(layer, bbox, limit, cancellationToken, estado, nombre, afterId, minimal == true)); }
     catch (KeyNotFoundException) { return Results.Problem(statusCode: 404, title: "Layer not found"); }
-    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid layer query", detail: ex.Message); }
+    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid layer query", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
     catch (SqlException) { return Results.Problem(statusCode: 503, title: "Layer data unavailable", detail: "No se pudieron consultar las capas geográficas."); }
 }).RequireAuthorization();
 app.MapGet("/api/layers/{layer}/extent", async (string layer, LayerQueryService query, CancellationToken cancellationToken) =>
@@ -284,26 +290,26 @@ app.MapGet("/api/users", async (UserManagementService userService, CancellationT
     catch (SqlException) { return Results.Problem(statusCode: 503, title: "Database unavailable", detail: "No se pudieron consultar los usuarios."); }
 }).RequireAuthorization("Administrator");
 
-app.MapPost("/api/users", async (CreateUserRequest request, UserManagementService userService, CancellationToken cancellationToken) =>
+app.MapPost("/api/users", async (CreateUserRequest request, UserManagementService userService, ILogger<Program> logger, CancellationToken cancellationToken) =>
 {
     try
     {
         var created = await userService.CreateUserAsync(request, cancellationToken);
         return Results.Created($"/api/users/{created?.Id}", created);
     }
-    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ex.Message); }
-    catch (InvalidOperationException ex) { return Results.Problem(statusCode: 409, title: "Conflict", detail: ex.Message); }
+    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
+    catch (InvalidOperationException ex) { return Results.Problem(statusCode: 409, title: "Conflict", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.Conflicto, logger)); }
     catch (SqlException) { return Results.Problem(statusCode: 503, title: "Database unavailable", detail: "Error al crear el usuario."); }
 }).RequireAuthorization("Administrator");
 
-app.MapPut("/api/users/{id:int}", async (int id, UpdateUserRequest request, UserManagementService userService, CancellationToken cancellationToken) =>
+app.MapPut("/api/users/{id:int}", async (int id, UpdateUserRequest request, UserManagementService userService, ILogger<Program> logger, CancellationToken cancellationToken) =>
 {
     try
     {
         var updated = await userService.UpdateUserAsync(id, request, cancellationToken);
         return updated ? Results.NoContent() : Results.NotFound();
     }
-    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ex.Message); }
+    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
     catch (SqlException) { return Results.Problem(statusCode: 503, title: "Database unavailable", detail: "Error al actualizar el usuario."); }
 }).RequireAuthorization("Administrator");
 
@@ -323,26 +329,26 @@ app.MapGet("/api/roles", async (UserManagementService userService, CancellationT
     catch (SqlException) { return Results.Problem(statusCode: 503, title: "Database unavailable", detail: "No se pudieron consultar los roles."); }
 }).RequireAuthorization("Administrator");
 
-app.MapPost("/api/roles", async (CreateRoleRequest request, UserManagementService userService, CancellationToken cancellationToken) =>
+app.MapPost("/api/roles", async (CreateRoleRequest request, UserManagementService userService, ILogger<Program> logger, CancellationToken cancellationToken) =>
 {
     try
     {
         var created = await userService.CreateRoleAsync(request, cancellationToken);
         return Results.Created($"/api/roles/{created?.Id}", created);
     }
-    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ex.Message); }
-    catch (InvalidOperationException ex) { return Results.Problem(statusCode: 409, title: "Conflict", detail: ex.Message); }
+    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
+    catch (InvalidOperationException ex) { return Results.Problem(statusCode: 409, title: "Conflict", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.Conflicto, logger)); }
     catch (SqlException) { return Results.Problem(statusCode: 503, title: "Database unavailable", detail: "Error al crear el rol."); }
 }).RequireAuthorization("Administrator");
 
-app.MapPut("/api/roles/{id:int}", async (int id, UpdateRoleRequest request, UserManagementService userService, CancellationToken cancellationToken) =>
+app.MapPut("/api/roles/{id:int}", async (int id, UpdateRoleRequest request, UserManagementService userService, ILogger<Program> logger, CancellationToken cancellationToken) =>
 {
     try
     {
         var updated = await userService.UpdateRoleAsync(id, request, cancellationToken);
         return updated ? Results.NoContent() : Results.NotFound();
     }
-    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ex.Message); }
+    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
     catch (SqlException) { return Results.Problem(statusCode: 503, title: "Database unavailable", detail: "Error al actualizar el rol."); }
 }).RequireAuthorization("Administrator");
 
@@ -366,7 +372,7 @@ app.MapGet("/api/monitoreo/recorridos", async (int? idUsuario, int? idAsignacion
     catch (SqlException) { return Results.Problem(statusCode: 503, title: "Database unavailable", detail: "Error al consultar telemetría."); }
 }).RequireAuthorization();
 
-app.MapPost("/api/mobile/tracking", async (HttpRequest request, ClaimsPrincipal principal, TrackingAndExecutionService trackingService, CancellationToken cancellationToken) =>
+app.MapPost("/api/mobile/tracking", async (HttpRequest request, ClaimsPrincipal principal, TrackingAndExecutionService trackingService, ILogger<Program> logger, CancellationToken cancellationToken) =>
 {
     try
     {
@@ -394,7 +400,7 @@ app.MapPost("/api/mobile/tracking", async (HttpRequest request, ClaimsPrincipal 
         return Results.Accepted();
     }
     catch (System.Text.Json.JsonException) { return Results.Problem(statusCode: 400, title: "Bad request", detail: "JSON de telemetría inválido."); }
-    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ex.Message); }
+    catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
     catch (SqlException) { return Results.Problem(statusCode: 503, title: "Database unavailable", detail: "Error al registrar posición."); }
 }).RequireAuthorization();
 

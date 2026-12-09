@@ -129,10 +129,11 @@ endpoints que verifican credenciales locales.
 - Los campos vacíos y los errores de infraestructura (`503`) no cuentan.
 - Configuración: `RateLimits__Login__MaxFallosPorUsuario` (5),
   `RateLimits__Login__MaxFallosPorIp` (20), `RateLimits__Login__VentanaSegundos` (900).
-- La IP es `Connection.RemoteIpAddress`. **Detrás de Traefik es la IP del proxy**
-  hasta que la API use `UseForwardedHeaders` con los proxies conocidos (no está
-  configurado todavía; pendiente para el despliegue). Mientras tanto el límite por
-  IP actúa como límite global de fallos; el límite por usuario funciona igual.
+- La IP es `Connection.RemoteIpAddress`. Detrás de Traefik es la IP del cliente
+  cuando el proxy está configurado como confiable (`ForwardedHeaders__KnownProxies` o
+  `ForwardedHeaders__KnownNetworks`, T30; ver `seguridad.md`). Sin esa configuración
+  es la IP del proxy y el límite por IP actúa como límite global de fallos; el
+  límite por usuario funciona igual.
 
 ## Endpoints
 

@@ -28,7 +28,7 @@ public static class AssignmentEndpoints
         app.MapPost("/api/asignaciones/calcular-ruta", async (CalculateRouteRequest request, IAssignmentService assignmentService, ILogger<AssignmentService> logger, CancellationToken cancellationToken) =>
         {
             try { return Results.Ok(await assignmentService.CalculateRouteAsync(request, cancellationToken)); }
-            catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ex.Message); }
+            catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
             catch (SqlException ex)
             {
                 logger.LogError(ex, "Error al calcular la ruta.");
@@ -43,7 +43,7 @@ public static class AssignmentEndpoints
                 var id = await assignmentService.SaveAssignmentAsync(request, cancellationToken);
                 return Results.Created($"/api/asignaciones/{id}", new { idAsignacion = id, message = "Asignación guardada exitosamente." });
             }
-            catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ex.Message); }
+            catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Bad request", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
             catch (SqlException ex)
             {
                 logger.LogError(ex, "Error al guardar la asignación.");

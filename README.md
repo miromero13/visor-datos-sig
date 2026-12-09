@@ -79,6 +79,17 @@ export RateLimits__PorCuenta__WindowSeconds=60
 export RateLimits__Incidentes__PermitLimit=5
 # Ventana en segundos del límite de reportes. Opcional; por defecto 300. No es secreto.
 export RateLimits__Incidentes__WindowSeconds=300
+# Pedidos permitidos por IP en los endpoints anónimos /api/public/*. Opcional; por defecto 300. No es secreto.
+export RateLimits__Publico__PermitLimit=300
+# Ventana en segundos del límite público por IP. Opcional; por defecto 60. No es secreto.
+export RateLimits__Publico__WindowSeconds=60
+# IP de los proxies en los que se confía para X-Forwarded-For/Proto (Traefik), separadas por coma.
+# Opcional; sin valor por defecto (sin proxies ni redes no se aplica ninguna cabecera reenviada). No es secreto.
+export ForwardedHeaders__KnownProxies=<ip-del-proxy>
+# Redes CIDR de confianza para cabeceras reenviadas (la red de Coolify). Opcional; sin valor por defecto. No es secreto.
+export ForwardedHeaders__KnownNetworks=<red-cidr-de-coolify>
+# Cantidad máxima de saltos de proxy que se leen de X-Forwarded-For. Opcional; por defecto 1. No es secreto.
+export ForwardedHeaders__ForwardLimit=1
 
 # --- Variables del host que interpola compose.yaml: api, cuentas de Alerta Cruceña ---
 # IDs de cliente OAuth de Google (Android y web), separados por comas. Opcional; sin valor por defecto (sin él,
@@ -120,6 +131,14 @@ export Lugares__MaxPorCuenta=10
 export Notificaciones__AnillosH3=1
 # Cuentas por lote al armar los avisos (1 a 1000). Opcional; por defecto 500. No es secreto.
 export Notificaciones__LoteCuentas=500
+# Intentos máximos de envío de un aviso de la bandeja persistente antes de marcarlo Fallido. Opcional; por defecto 8. No es secreto.
+export Notificaciones__Outbox__MaxIntentos=8
+# Retraso base en segundos del reintento exponencial (tope 1 h). Opcional; por defecto 30. No es secreto.
+export Notificaciones__Outbox__RetrasoBaseSegundos=30
+# Cada cuántos segundos revisa la bandeja el despachador. Opcional; por defecto 15. No es secreto.
+export Notificaciones__Outbox__IntervaloSegundos=15
+# Días que se conservan los avisos ya terminados antes de purgarlos. Opcional; por defecto 7. No es secreto.
+export Notificaciones__Outbox__DiasConservacion=7
 # Segundos entre pasadas de borrado de fotos vencidas (1 a 604800). Opcional; por defecto 3600. No es secreto.
 export Retencion__IntervaloSegundos=3600
 # Fotos por lote de borrado (1 a 10000). Opcional; por defecto 200. No es secreto.

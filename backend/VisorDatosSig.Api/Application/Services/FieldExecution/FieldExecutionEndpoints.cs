@@ -28,7 +28,7 @@ public static class FieldExecutionEndpoints
     public static IEndpointRouteBuilder MapFieldExecution(this IEndpointRouteBuilder app)
     {
         // Mobile clients authenticate with a Bearer token; browser cookie requests are covered by CrossSiteRequestGuard.
-        app.MapPost("/api/mobile/ejecutar-corte", async (HttpRequest httpRequest, ClaimsPrincipal principal, IFieldTaskExecutor executionService, EvidenceStore evidence, CancellationToken cancellationToken) =>
+        app.MapPost("/api/mobile/ejecutar-corte", async (HttpRequest httpRequest, ClaimsPrincipal principal, IFieldTaskExecutor executionService, EvidenceStore evidence, ILogger<EvidenceStore> logger, CancellationToken cancellationToken) =>
         {
             string? fotoUrl = null;
             try
@@ -85,7 +85,7 @@ public static class FieldExecutionEndpoints
                 }
                 return Results.Ok(result);
             }
-            catch (ArgumentException ex) { DeleteQuietly(evidence, fotoUrl); return Results.Problem(statusCode: 400, title: "Bad request", detail: ex.Message); }
+            catch (ArgumentException ex) { DeleteQuietly(evidence, fotoUrl); return Results.Problem(statusCode: 400, title: "Bad request", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
             catch (SqlException) { DeleteQuietly(evidence, fotoUrl); return Results.Problem(statusCode: 503, title: "Database unavailable", detail: "Error en base de datos al ejecutar corte."); }
         }).DisableAntiforgery().RequireAuthorization();
 

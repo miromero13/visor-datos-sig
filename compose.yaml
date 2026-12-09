@@ -88,6 +88,11 @@ services:
       RateLimits__PorCuenta__WindowSeconds: ${RateLimits__PorCuenta__WindowSeconds:-}
       RateLimits__Incidentes__PermitLimit: ${RateLimits__Incidentes__PermitLimit:-}
       RateLimits__Incidentes__WindowSeconds: ${RateLimits__Incidentes__WindowSeconds:-}
+      RateLimits__Publico__PermitLimit: ${RateLimits__Publico__PermitLimit:-}
+      RateLimits__Publico__WindowSeconds: ${RateLimits__Publico__WindowSeconds:-}
+      ForwardedHeaders__KnownProxies: ${ForwardedHeaders__KnownProxies:-}
+      ForwardedHeaders__KnownNetworks: ${ForwardedHeaders__KnownNetworks:-}
+      ForwardedHeaders__ForwardLimit: ${ForwardedHeaders__ForwardLimit:-}
       # Alerta Cruceña accounts: Google OAuth client IDs (comma form; empty = POST /api/auth/google answers 503) and
       # the e-mails of the first administrators (personal data: only in the deployment configuration).
       GoogleAuth__ClientIds: ${GoogleAuth__ClientIds:-}
@@ -110,6 +115,10 @@ services:
       Lugares__MaxPorCuenta: ${Lugares__MaxPorCuenta:-}
       Notificaciones__AnillosH3: ${Notificaciones__AnillosH3:-}
       Notificaciones__LoteCuentas: ${Notificaciones__LoteCuentas:-}
+      Notificaciones__Outbox__MaxIntentos: ${Notificaciones__Outbox__MaxIntentos:-}
+      Notificaciones__Outbox__RetrasoBaseSegundos: ${Notificaciones__Outbox__RetrasoBaseSegundos:-}
+      Notificaciones__Outbox__IntervaloSegundos: ${Notificaciones__Outbox__IntervaloSegundos:-}
+      Notificaciones__Outbox__DiasConservacion: ${Notificaciones__Outbox__DiasConservacion:-}
       Retencion__IntervaloSegundos: ${Retencion__IntervaloSegundos:-}
       Retencion__LoteMaximo: ${Retencion__LoteMaximo:-}
       # Firebase Cloud Messaging. The service-account JSON is a FILE in the alerta-fcm-data volume (mounted read-only

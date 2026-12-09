@@ -54,7 +54,7 @@ public sealed class UserManagementService(IConfiguration configuration, ILogger<
         if (string.IsNullOrWhiteSpace(connectionString))
         {
             logger.LogError("Database connection string MigrationDb is not configured.");
-            throw new InvalidOperationException("Connection string is not configured.");
+            throw new ConexionNoConfiguradaException();
         }
         return new SqlConnection(connectionString);
     }

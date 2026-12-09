@@ -97,7 +97,7 @@ public sealed class NotificacionZonaTests
         await host.EsperarProcesados(2);
 
         Assert.Equal(HttpStatusCode.OK, (await host.Incidentes.Accion(validador, id, "derivar", new { idEntidad = entidad.GetProperty("idEntidad").GetInt32() })).StatusCode);
-        await host.EsperarProcesados(3);
+        await host.EsperarProcesados(5); // + IncidenteCerca and ReporteDerivado of the derivation
 
         Assert.Equal(["token-cerca"], Assert.Single(host.Sender.Envios).Tokens);
         Assert.Equal(idCerca, Assert.Single(host.Datos.EnviadasSnapshot()).IdCuenta);
@@ -120,7 +120,7 @@ public sealed class NotificacionZonaTests
         await host.RegistrarDispositivoOk(nueva, "token-nueva");
 
         Assert.Equal(HttpStatusCode.OK, (await host.Incidentes.Accion(validador, id, "derivar", new { idEntidad = entidad.GetProperty("idEntidad").GetInt32() })).StatusCode);
-        await host.EsperarProcesados(3);
+        await host.EsperarProcesados(5); // + IncidenteCerca and ReporteDerivado of the derivation
 
         Assert.Equal(["token-nueva"], Assert.Single(host.Sender.Envios).Tokens);
         Assert.Equal((idNueva, ResultadosNotificacion.Enviado), (Assert.Single(host.Datos.EnviadasSnapshot()).IdCuenta, host.Datos.EnviadasSnapshot()[0].Resultado));

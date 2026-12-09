@@ -301,7 +301,7 @@ public sealed class IncidenteService(
                 await DeshacerAsync(creadas, cancellationToken);
                 return exception is GrafoNoDisponibleException
                     ? ResultadoIncidente.Falla(ResultadoAccion.SinGrafo, RuteoEndpoints.SinGrafo)
-                    : ResultadoIncidente.Falla(ResultadoAccion.Invalido, ((ArgumentException)exception).Message.Split(" (Parameter", 2)[0]);
+                    : ResultadoIncidente.Falla(ResultadoAccion.Invalido, ErroresPublicos.Detalle(exception, ErroresPublicos.SolicitudInvalida, logger));
             }
         }
 

@@ -174,9 +174,9 @@ internal sealed class CuadrillasHost : IAsyncDisposable
     public AlertaHost Host => Notificaciones.Host;
     public ManualTime Reloj => Incidentes.Reloj;
 
-    public static async Task<CuadrillasHost> StartAsync(string? grafo = "dos_caminos", Action<IServiceCollection>? services = null, Action<Microsoft.AspNetCore.Builder.WebApplication>? extraMap = null)
+    public static async Task<CuadrillasHost> StartAsync(string? grafo = "dos_caminos", Action<IServiceCollection>? services = null, Action<Microsoft.AspNetCore.Builder.WebApplication>? extraMap = null, IReadOnlyDictionary<string, string?>? settings = null)
     {
-        var n = await NotificacionesHost.StartAsync(grafo: grafo, services: s =>
+        var n = await NotificacionesHost.StartAsync(settings: settings, grafo: grafo, services: s =>
         {
             services?.Invoke(s);
             s.AddSingleton(sp => new InMemoryCuadrillas((InMemoryIncidentes)sp.GetRequiredService<IIncidenteRepository>(), (InMemoryRestricciones)sp.GetRequiredService<IRestriccionRepository>(),

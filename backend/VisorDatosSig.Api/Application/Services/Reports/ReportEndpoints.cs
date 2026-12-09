@@ -125,12 +125,12 @@ public static class ReportEndpoints
     private static async Task<IResult> Handle(ILogger logger, Func<Task<IResult>> action)
     {
         try { return await action(); }
-        catch (KeyNotFoundException ex) { return Results.Problem(statusCode: 404, title: "Layer not found", detail: ex.Message); }
-        catch (ExportTooLargeException ex) { return Results.Problem(statusCode: 422, title: "Report too large", detail: ex.Message); }
-        catch (DuplicateTemplateNameException ex) { return Results.Problem(statusCode: 409, title: "Duplicate template name", detail: ex.Message); }
-        catch (TemplateLimitException ex) { return Results.Problem(statusCode: 409, title: "Template limit reached", detail: ex.Message); }
-        catch (TooManyReportJobsException ex) { return Results.Problem(statusCode: 429, title: "Too many report jobs", detail: ex.Message); }
-        catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid report", detail: ex.Message); }
+        catch (KeyNotFoundException ex) { return Results.Problem(statusCode: 404, title: "Layer not found", detail: ErroresPublicos.Detalle(ex, "La capa solicitada no existe.", logger)); }
+        catch (ExportTooLargeException ex) { return Results.Problem(statusCode: 422, title: "Report too large", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.Conflicto, logger)); }
+        catch (DuplicateTemplateNameException ex) { return Results.Problem(statusCode: 409, title: "Duplicate template name", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.Conflicto, logger)); }
+        catch (TemplateLimitException ex) { return Results.Problem(statusCode: 409, title: "Template limit reached", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.Conflicto, logger)); }
+        catch (TooManyReportJobsException ex) { return Results.Problem(statusCode: 429, title: "Too many report jobs", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.Conflicto, logger)); }
+        catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid report", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
         catch (SqlException exception)
         {
             logger.LogError(exception, "Report query failed in SQL Server.");

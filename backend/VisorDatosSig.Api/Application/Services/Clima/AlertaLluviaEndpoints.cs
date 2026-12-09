@@ -71,7 +71,8 @@ public static class AlertaLluviaEndpoints
                 var ultima = await servicio.ObtenerUltimaAsync(cancellationToken);
                 return Results.Ok(new { data = AlertaDtos.Publica(ultima, options, time.GetUtcNow()), meta = new { } });
             }))
-            .AllowAnonymous();
+            .AllowAnonymous()
+            .RequireRateLimiting(AccountRateLimits.PublicoPorIp);
 
         // ---- Validador / Administrador ----
 

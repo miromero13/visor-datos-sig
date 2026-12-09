@@ -142,7 +142,7 @@ public sealed class SearchQueryService(IConfiguration configuration) : IExportRo
     private async Task<SqlConnection> OpenAsync(CancellationToken token)
     {
         var cs = configuration.GetConnectionString("MigrationDb");
-        if (string.IsNullOrWhiteSpace(cs)) throw new InvalidOperationException("Layer database connection is not configured.");
+        if (string.IsNullOrWhiteSpace(cs)) throw new ConexionNoConfiguradaException();
         var connection = new SqlConnection(cs);
         await connection.OpenAsync(token);
         return connection;

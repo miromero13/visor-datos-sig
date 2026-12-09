@@ -121,8 +121,8 @@ alguno es null).
 
 | Método y ruta | Acceso | Respuesta |
 |---|---|---|
-| `GET /api/public/servicios` | Anónimo | `{ items: [{ id, tipo, nombre, lat, lon, fuente, fecha, osm }], fuente, fecha, nota }`: hospitales y bomberos con fuente y fecha (D8). La forma de cada ítem es la `ServicioEmergencia` de la web (`FuenteServicios` de la Mesa). Sin servicios: `items: []` y `nota`. |
-| `GET /api/public/accesibilidad?servicio=&bbox=` | Anónimo | Escenario **Actual** con diferencia contra la base, población por hexágono si está cargada, fuente y fecha (D8). `servicio` = `Hospital` o `Bomberos` (obligatorio); `bbox` = `minLon,minLat,maxLon,maxLat` (opcional; filtra por centro de celda). |
+| `GET /api/public/servicios` | Anónimo; límite por IP `RateLimits__Publico__*` (T30) | `{ items: [{ id, tipo, nombre, lat, lon, fuente, fecha, osm }], fuente, fecha, nota }`: hospitales y bomberos con fuente y fecha (D8). La forma de cada ítem es la `ServicioEmergencia` de la web (`FuenteServicios` de la Mesa). Sin servicios: `items: []` y `nota`. |
+| `GET /api/public/accesibilidad?servicio=&bbox=` | Anónimo; límite por IP `RateLimits__Publico__*` (T30) | Escenario **Actual** con diferencia contra la base, población por hexágono si está cargada, fuente y fecha (D8). `servicio` = `Hospital` o `Bomberos` (obligatorio); `bbox` = `minLon,minLat,maxLon,maxLat` (opcional; filtra por centro de celda). |
 | `GET /api/analisis/accesibilidad?escenario=&servicio=&bbox=` | Validador, Administrador | `escenario` = `Base`, `Actual` (por defecto) o el número de un escenario guardado. Para uno guardado lee `ResultadosAccesibilidad` y compara con la base vigente solo si el grafo y los servicios son los mismos (`comparacionBase` lo dice). 404 «El escenario no existe.». |
 | `POST /api/analisis/escenarios` | Validador, Administrador; límite `RateLimits__PorCuenta__*` | Calcula y guarda un escenario **Simulado**; 201 con `Location: /api/analisis/accesibilidad?escenario={id}&servicio=Hospital` y `{ escenario, resultados: { Hospital: { hexagonos, resumen }, Bomberos: {…} }, calculo }`. Auditoría `AlertaEscenarioGuardado` (cuenta, id, tramos, ms). |
 | `GET /api/analisis/escenarios` | Validador, Administrador | Los últimos `Analisis__MaxEscenarios` (100): `{ id, tipo, nombre, fecha, instante, cantidadTramos, grafo, calculoMs }`. |
@@ -231,8 +231,10 @@ Usa además las de otros módulos: `ConnectionStrings__MigrationDb` (SQL Server)
 `Ruteo__DirectorioGrafo` y `Ruteo__MaxAjusteMetros` (ajuste de los servicios a la red),
 `Ruteo__MaxTramosPorConsulta` (tramos por escenario) y `RateLimits__PorCuenta__PermitLimit` /
 `RateLimits__PorCuenta__WindowSeconds` (límite de `POST /api/analisis/escenarios`). Los
-endpoints públicos no tienen límite por cuenta (como `GET /api/public/incidentes`); Base y
-Actual salen de la caché mientras no cambien grafo, servicios o restricciones.
+endpoints públicos no tienen límite por cuenta: tienen el límite por IP de cliente
+`RateLimits__Publico__PermitLimit` / `RateLimits__Publico__WindowSeconds` (300 cada 60 s, T30;
+ver `seguridad.md`), como `GET /api/public/incidentes`; Base y Actual salen de la caché
+mientras no cambien grafo, servicios o restricciones.
 
 ## Pruebas
 

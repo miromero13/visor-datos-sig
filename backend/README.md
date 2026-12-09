@@ -131,6 +131,22 @@ export RateLimits__Login__VentanaSegundos=900
 export RateLimits__PorCuenta__PermitLimit=30
 # Ventana en segundos del límite por cuenta. Opcional; por defecto 60. No es secreto.
 export RateLimits__PorCuenta__WindowSeconds=60
+# Solicitudes por IP de cliente a /api/public/* en cada ventana (amplio a propósito: en la feria muchos teléfonos
+# comparten una IP). Opcional; por defecto 300. No es secreto.
+export RateLimits__Publico__PermitLimit=300
+# Ventana en segundos del límite público por IP. Opcional; por defecto 60. No es secreto.
+export RateLimits__Publico__WindowSeconds=60
+
+# --- Proxy inverso (Traefik de Coolify; ver docs/seguridad.md) ---
+# IPs del proxy en las que se confía para X-Forwarded-For y X-Forwarded-Proto, separadas por comas. Opcional; sin
+# valor por defecto (sin esta ni KnownNetworks se ignoran las cabeceras y la IP es la del par TCP). Una IP inválida
+# detiene el arranque. No es secreto.
+export ForwardedHeaders__KnownProxies=<ip-del-proxy>
+# Redes CIDR del proxy en las que se confía (por ejemplo la red Docker de Coolify), separadas por comas. Opcional;
+# sin valor por defecto. Una red inválida detiene el arranque. No es secreto.
+export ForwardedHeaders__KnownNetworks=<red-cidr-del-proxy>
+# Cantidad de proxies delante de la API (1 a 10). Opcional; por defecto 1. No es secreto.
+export ForwardedHeaders__ForwardLimit=1
 
 # --- Cuentas de Alerta Cruceña (Google) ---
 # IDs de cliente OAuth (Android y web) aceptados como audiencia del ID token de Google: separados por comas en
@@ -183,6 +199,15 @@ export Lugares__MaxPorCuenta=10
 export Notificaciones__AnillosH3=1
 # Cuentas por lote al armar los avisos (1 a 1000). Opcional; por defecto 500. No es secreto.
 export Notificaciones__LoteCuentas=500
+# Intentos de cada aviso de la bandeja antes de marcarlo Fallido (1 a 50). Opcional; por defecto 8. No es secreto.
+export Notificaciones__Outbox__MaxIntentos=8
+# Espera en segundos antes del primer reintento; se duplica en cada intento hasta 1 h (1 a 3600). Opcional; por
+# defecto 30. No es secreto.
+export Notificaciones__Outbox__RetrasoBaseSegundos=30
+# Segundos entre revisiones de la bandeja cuando nadie la despierta (1 a 3600). Opcional; por defecto 15. No es secreto.
+export Notificaciones__Outbox__IntervaloSegundos=15
+# Días que se conservan los avisos terminados antes de borrarlos (1 a 365). Opcional; por defecto 7. No es secreto.
+export Notificaciones__Outbox__DiasConservacion=7
 # Ruta del JSON de la cuenta de servicio de Firebase, montado como archivo. Opcional; sin valor por defecto (sin él o
 # sin Fcm__ProjectId no se envían avisos push). La ruta no es secreta; el archivo sí.
 export Fcm__CredentialsFile=<ruta-al-archivo>

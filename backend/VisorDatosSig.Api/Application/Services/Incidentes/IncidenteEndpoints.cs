@@ -227,7 +227,8 @@ public static class IncidenteEndpoints
                     data = new { type = "FeatureCollection", features = lista.Select(i => IncidenteDtos.Publico(i, tipos.GetValueOrDefault(i.IdTipo), Entidad(i, entidades))) },
                     meta = new { }
                 });
-            }));
+            }))
+            .RequireRateLimiting(AccountRateLimits.PublicoPorIp);
 
         app.MapGet("/api/public/tipos-incidente", (IncidenteService servicio, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
             Seguro(logger, "el catálogo", async () =>
@@ -257,7 +258,8 @@ public static class IncidenteEndpoints
                     },
                     meta = new { }
                 });
-            }));
+            }))
+            .RequireRateLimiting(AccountRateLimits.PublicoPorIp);
 
         // ---- Equipo ----
 

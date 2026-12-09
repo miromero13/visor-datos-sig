@@ -38,6 +38,8 @@ public static class NotificacionEndpoints
         services.TryAddSingleton<ILugarRepository, SqlLugarRepository>();
         services.TryAddSingleton<IDispositivoPushRepository, SqlDispositivoPushRepository>();
         services.TryAddSingleton<INotificacionRepository, SqlNotificacionRepository>();
+        // Durable outbox (T30, script 20): every notification is stored before it is sent and retried after failures.
+        services.TryAddSingleton<IBandejaNotificaciones, SqlBandejaNotificaciones>();
         services.TryAddSingleton<IIncidenteFotosRepository, SqlIncidenteFotosRepository>();
         services.TryAddSingleton<IPushSender>(sp => new FcmHttpV1Sender(
             sp.GetRequiredService<FcmOptions>(),
@@ -46,6 +48,7 @@ public static class NotificacionEndpoints
             sp.GetRequiredService<ILogger<FcmHttpV1Sender>>()));
         services.TryAddSingleton<ColaNotificaciones>();
         services.TryAddSingleton<NotificacionService>();
+        services.TryAddSingleton<DespachadorNotificaciones>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IIncidenteObservador, NotificacionObservador>());
         // Etapa 7: the push of a new crew order to the assigned account.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IOrdenCuadrillaObservador, NotificacionObservador>());

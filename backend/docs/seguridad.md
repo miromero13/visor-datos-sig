@@ -80,5 +80,84 @@ modelo de propietarios de las credenciales.
 por usuario normalizado y por IP (`LoginAttemptThrottle`): al pasar el límite
 responden `429` con `Retry-After` sin verificar la contraseña. Un ingreso
 correcto bajo el límite responde igual que antes. La IP es
-`Connection.RemoteIpAddress`: detrás de Traefik hace falta `UseForwardedHeaders`
-(pendiente). Detalle y configuración en `cuentas.md`.
+`Connection.RemoteIpAddress`: detrás de Traefik es la del cliente solo si el proxy
+está configurado como confiable (ver «Proxy inverso» más abajo). Detalle y
+configuración en `cuentas.md`.
+
+## Endurecimiento para publicar (Etapa 11, T30)
+
+### Proxy inverso: IP y esquema del cliente
+
+En producción la API corre detrás de Traefik (Coolify). `ProxyForwardedHeaders`
+aplica `X-Forwarded-For` y `X-Forwarded-Proto` **solo** si el par TCP directo es
+un proxy configurado:
+
+- `ForwardedHeaders__KnownProxies`: IPs del proxy, separadas por comas;
+- `ForwardedHeaders__KnownNetworks`: redes CIDR, separadas por comas (por ejemplo la
+  red Docker de Coolify, que se ve con `docker network inspect coolify`);
+- `ForwardedHeaders__ForwardLimit` (1): proxies delante de la API.
+
+Sin ninguna de las dos listas no se agrega el middleware y las cabeceras se
+ignoran, como antes; tampoco se confía en loopback (el valor por defecto de
+ASP.NET Core). Una entrada inválida detiene el arranque con el nombre de la
+variable. No uses `ASPNETCORE_FORWARDEDHEADERS_ENABLED`: confía en cualquier
+origen.
+
+Con el proxy configurado, `Connection.RemoteIpAddress` es la IP que vio Traefik
+(se toma la última de `X-Forwarded-For`, la que agrega el proxy; lo que el cliente
+escribió a la izquierda no se usa) y `Request.Scheme` es `https`. El middleware va
+primero en `Program.cs`, antes de CORS, la guarda de solicitudes entre sitios, la
+autenticación, `LoginAttemptThrottle`, los límites por IP y el registro de
+solicitudes. Una cabecera falsificada por alguien que no es el proxy no cambia
+nada (`ProxyForwardedHeadersTests`).
+
+### Errores internos fuera de las respuestas
+
+Ninguna respuesta HTTP devuelve el texto de una excepción interna.
+`ErroresPublicos.Detalle` deja pasar solo mensajes deliberados: los que lanza el
+código de la API (sus validaciones) o un `ArgumentException` exacto sin nombre de
+parámetro. Todo lo demás (texto del framework, del driver de SQL Server o de una
+biblioteca, por ejemplo «Keyword not supported» o «Value cannot be null.
+(Parameter …)», y la falta de cadena de conexión, `ConexionNoConfiguradaException`)
+se reemplaza por un mensaje fijo con el mismo código de estado y va solo al log:
+
+- 400: «La solicitud no es válida. Revisá los datos e intentá de nuevo.»
+- 409, 422 y 429 de reportes: «No se pudo completar la operación. Revisá los datos e intentá de nuevo.»
+- reportes en segundo plano: «No se pudo generar el reporte. Intentá nuevamente.»
+
+Se aplica a las rutas del módulo de agua (`/api/migrations/*`, `/api/search`,
+`/api/layers/*`, `/api/users`, `/api/roles`, `/api/asignaciones/*`, `/api/exports`,
+`/api/reports/*`, `/api/report-templates/*`, `/api/mobile/tracking` y `/api/mobile/ejecutar-corte`) y a la
+validación de incidentes de Alerta Cruceña. La forma de las respuestas no cambia
+(ProblemDetails con el mismo `title` y `status`), así la app GeoIT sigue igual
+(`ErroresPublicosTests`). Las demás rutas de Alerta ya respondían con mensajes fijos.
+
+### Límite por IP en `/api/public/*`
+
+`GET /api/public/incidentes`, `/api/public/tipos-incidente`, `/api/public/servicios`,
+`/api/public/accesibilidad` y `/api/public/clima/alerta` usan la política
+`publico-por-ip`: ventana fija por IP de cliente, `RateLimits__Publico__PermitLimit`
+(300) solicitudes cada `RateLimits__Publico__WindowSeconds` (60) s. Al pasarlo
+responden 429 con `Retry-After` y «Hiciste demasiadas solicitudes seguidas. Esperá
+un momento y volvé a intentar.». El valor es amplio a propósito: en la feria muchos
+teléfonos comparten una IP. Detrás de Traefik la IP es la del cliente solo con el
+proxy configurado; si no, todo el tráfico comparte la IP del proxy
+(`LimitePublicoPorIpTests`).
+
+### Token del hub fuera de los logs
+
+El hub `/hubs/operacion` acepta la sesión como `?access_token=` (los WebSockets del
+navegador no mandan cabeceras). Las líneas de solicitud de ASP.NET Core
+(`Microsoft.AspNetCore.Hosting.Diagnostics`) escriben la URL con la query, así que
+esa categoría se corta por debajo de Warning en el código (`RegistroSolicitudes`),
+después de las reglas de configuración: `Logging__LogLevel__*` no la vuelve a
+encender. En su lugar la API escribe su propia línea, solo con la ruta:
+«HTTP {método} {ruta} respondió {estado} en {ms} ms» (`RegistroSolicitudesTests`).
+
+**Advertencia para el despliegue:** el registro de acceso de Traefik (fuera de la
+API) guarda la URL completa si está activado. Antes de publicar, en Coolify, dejalo
+desactivado o configurá Traefik para no guardar la query
+(por ejemplo `--accesslog.fields.names.RequestPath=drop`; a verificar contra la
+versión de Traefik que usa Coolify); si no, el token
+del hub queda en ese log. El token vence con la sesión de acceso (minutos), pero el
+log no debe guardarlo.

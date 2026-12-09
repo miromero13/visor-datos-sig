@@ -17,6 +17,13 @@ namespace VisorDatosSig.Api;
 public static class AccountRateLimits
 {
     public const string PorCuenta = "por-cuenta";
+    /// <summary>
+    /// Anonymous <c>/api/public/*</c> endpoints (T30): fixed window per client IP (<c>Connection.RemoteIpAddress</c>, the real
+    /// client behind a trusted proxy, see <see cref="ProxyForwardedHeaders"/>). <c>RateLimits:Publico:PermitLimit</c> (300)
+    /// requests per <c>RateLimits:Publico:WindowSeconds</c> (60). Generous on purpose: at the fair many phones share one
+    /// address. Starting values, configurable, not measured.
+    /// </summary>
+    public const string PublicoPorIp = "publico-por-ip";
     public const string RejectedDetail = "Hiciste demasiadas solicitudes seguidas. Esperá un momento y volvé a intentar.";
 
     public static IServiceCollection AddAccountRateLimiting(this IServiceCollection services, IConfiguration configuration)
@@ -34,6 +41,9 @@ public static class AccountRateLimits
                 await Results.Problem(statusCode: StatusCodes.Status429TooManyRequests, title: "Too Many Requests", detail: RejectedDetail).ExecuteAsync(context.HttpContext);
             };
             options.AddPorCuentaPolicy(PorCuenta, permit, window);
+            options.AddPorIpPolicy(PublicoPorIp,
+                ReadPositive(configuration, "RateLimits:Publico:PermitLimit", 300),
+                TimeSpan.FromSeconds(ReadPositive(configuration, "RateLimits:Publico:WindowSeconds", 60)));
         });
         return services;
     }
@@ -49,6 +59,24 @@ public static class AccountRateLimits
                 AutoReplenishment = true
             })
             : RateLimitPartition.GetNoLimiter("sin-cuenta"));
+        return options;
+    }
+
+    /// <summary>Fixed window per client IP address (IPv4-mapped IPv6 counted as IPv4); a request without address shares one bucket.</summary>
+    public static RateLimiterOptions AddPorIpPolicy(this RateLimiterOptions options, string policyName, int permitLimit, TimeSpan window)
+    {
+        options.AddPolicy(policyName, context =>
+        {
+            var ip = context.Connection.RemoteIpAddress;
+            var key = (ip?.IsIPv4MappedToIPv6 == true ? ip.MapToIPv4() : ip)?.ToString() ?? "sin-ip";
+            return RateLimitPartition.GetFixedWindowLimiter(policyName + "|" + key, _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = permitLimit,
+                Window = window,
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+        });
         return options;
     }
 

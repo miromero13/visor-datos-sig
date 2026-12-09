@@ -332,6 +332,9 @@ internal sealed class AlertaHost : IAsyncDisposable
             builder.Services.AddApiAuthentication(builder.Configuration);
             builder.Services.AddAlertaCuentas(builder.Configuration);
             builder.Services.AddAccountRateLimiting(builder.Configuration);
+            // Same order as Program.cs (T30): trusted proxies and the request log without query strings.
+            builder.Services.AddProxyForwardedHeaders(builder.Configuration);
+            builder.Services.AddRegistroSolicitudes();
         }, app =>
         {
             app.Use((context, next) =>
@@ -339,6 +342,8 @@ internal sealed class AlertaHost : IAsyncDisposable
                 if (IPAddress.TryParse(context.Request.Headers[TestRemoteIpHeader].ToString(), out var ip)) context.Connection.RemoteIpAddress = ip;
                 return next(context);
             });
+            app.UseProxyForwardedHeaders();
+            app.UseRegistroSolicitudes();
             app.UseCors(ApiOrigins.CorsPolicy);
             app.UseCrossSiteRequestGuard();
             app.UseAuthentication();

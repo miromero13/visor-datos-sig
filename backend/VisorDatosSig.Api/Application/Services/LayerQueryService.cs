@@ -243,7 +243,7 @@ public sealed class LayerQueryService(IConfiguration configuration)
     private async Task<SqlConnection> OpenAsync(CancellationToken cancellationToken)
     {
         var cs = configuration.GetConnectionString("MigrationDb");
-        if (string.IsNullOrWhiteSpace(cs)) throw new InvalidOperationException("Layer database connection is not configured.");
+        if (string.IsNullOrWhiteSpace(cs)) throw new ConexionNoConfiguradaException();
         var connection = new SqlConnection(cs);
         await connection.OpenAsync(cancellationToken);
         return connection;

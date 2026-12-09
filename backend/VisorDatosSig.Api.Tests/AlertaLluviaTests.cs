@@ -20,7 +20,7 @@ public sealed class AlertaLluviaTests
     private static readonly (double Lat, double Lon) SobreTramo60 = IncidentesHost.SobreTramo60;
     private static readonly (double Lat, double Lon) Lejos = (-17.70, -63.10);
 
-    private sealed class FakeOpenMeteo : IOpenMeteoClient
+    internal sealed class FakeOpenMeteo : IOpenMeteoClient
     {
         public LecturaOpenMeteo? Siguiente { get; set; }
         public Exception? Throw { get; set; }
@@ -34,7 +34,7 @@ public sealed class AlertaLluviaTests
         }
     }
 
-    private sealed class InMemoryAlertaLluvia : IAlertaLluviaRepository, IRedDrenajeRepository
+    internal sealed class InMemoryAlertaLluvia : IAlertaLluviaRepository, IRedDrenajeRepository
     {
         private readonly object sync = new();
         private int nextId = 1;
@@ -82,7 +82,7 @@ public sealed class AlertaLluviaTests
         }
     }
 
-    private sealed class FakeSusceptibilidad(IReadOnlyList<SusceptibilidadFila> filas) : ISusceptibilidadRepository
+    internal sealed class FakeSusceptibilidad(IReadOnlyList<SusceptibilidadFila> filas) : ISusceptibilidadRepository
     {
         public Task<IReadOnlyList<SusceptibilidadFila>> ListarAsync(int idInstantanea, CancellationToken cancellationToken) =>
             Task.FromResult(filas);
@@ -274,6 +274,10 @@ public sealed class AlertaLluviaTests
         Assert.Equal(25m, amarilla.Umbral);
         Assert.Equal("Eventos históricos SCZ", amarilla.FuenteUmbral);
 
+        // Sent by the outbox dispatcher (T30): the level change stores the notice, the dispatcher sends it.
+        await host.Notificaciones.EsperarProcesados(1);
+        var fila = Assert.Single(host.Notificaciones.Bandeja.Snapshot());
+        Assert.Equal((TiposNotificacion.AlertaLluvia, EstadosTrabajoNotificacion.Completado), (fila.Tipo, fila.Estado));
         var envio1 = Assert.Single(host.Notificaciones.Sender.Envios);
         Assert.Equal(["token-zona"], envio1.Tokens);
         Assert.Equal(NotificacionService.TituloAlertaLluvia, envio1.Mensaje.Titulo);
@@ -294,6 +298,7 @@ public sealed class AlertaLluviaTests
         meteo.Siguiente = new LecturaOpenMeteo(host.Reloj.Now, AlertaLluviaOptions.FuenteOpenMeteo, 20m, 65m, 25m);
         var naranja = await servicio.SondearAsync(CancellationToken.None);
         Assert.Equal(NivelesAlertaLluvia.Naranja, naranja.Nivel);
+        await host.Notificaciones.EsperarProcesados(2);
         Assert.Equal(2, host.Notificaciones.Sender.Envios.Count);
     }
 

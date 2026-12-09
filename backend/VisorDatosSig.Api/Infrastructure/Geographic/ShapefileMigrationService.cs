@@ -325,7 +325,8 @@ public sealed class ShapefileMigrationService(IConfiguration configuration, ILog
         catch { Directory.Delete(root, true); throw; }
     }
 
-    private static string SafeMessage(Exception exception) => exception is InvalidDataException ? exception.Message : "The supplied Shapefile is malformed or unreadable.";
+    private static string SafeMessage(Exception exception) => exception is InvalidDataException ? ErroresPublicos.Detalle(exception, MalformedShapefile) : MalformedShapefile;
+    private const string MalformedShapefile = "The supplied Shapefile is malformed or unreadable.";
     private sealed record StagingColumn(string Name, string SqlType, Type DataType);
     private sealed record LayerDefinition(string Table, string[] Columns, string[] SourceFields)
     {

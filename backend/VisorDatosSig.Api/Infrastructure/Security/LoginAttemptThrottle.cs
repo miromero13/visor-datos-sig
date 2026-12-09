@@ -13,7 +13,8 @@ namespace VisorDatosSig.Api;
 /// its login only; the IP counter keeps running, so a valid account cannot be used to reset an attacker's address.
 /// Configuration: <c>RateLimits:Login:MaxFallosPorUsuario</c> (5), <c>RateLimits:Login:MaxFallosPorIp</c> (20),
 /// <c>RateLimits:Login:VentanaSegundos</c> (900). In-memory, per API instance.
-/// Behind Traefik, RemoteIpAddress is the proxy until the API uses <c>UseForwardedHeaders</c> (not configured yet).
+/// Behind Traefik, RemoteIpAddress is the client only when the proxy is configured as trusted
+/// (<c>ForwardedHeaders:KnownProxies</c>/<c>KnownNetworks</c>, <see cref="ProxyForwardedHeaders"/>); otherwise it is the proxy.
 /// </summary>
 public sealed class LoginAttemptThrottle(IConfiguration configuration, TimeProvider time)
 {

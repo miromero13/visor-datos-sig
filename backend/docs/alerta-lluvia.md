@@ -33,9 +33,11 @@ Registrado en `DatabaseScriptRunner` después de `18_Analisis.sql`, idempotente:
   - publica `AlertaLluviaActualizada` en `/hubs/operacion` al equipo;
   - calcula las celdas H3 de resolución 9 de los tramos con susceptibilidad `Alta` o
     `Muy alta` (`SusceptibilidadTramo`) expandidas `Notificaciones__AnillosH3` anillos;
-  - llama a `NotificacionService.AvisarAlertaLluviaAsync`, que avisa a las cuentas activas
-    con lugares guardados (`RecibirAvisos = 1`) en esas celdas y registra cada envío en
-    `NotificacionesEnviadas` (`Tipo = AlertaLluvia:<idAlerta>`).
+  - guarda el aviso en la bandeja durable de notificaciones (T30, `NotificacionesPendientes`,
+    ver `notificaciones.md`) con el id de la alerta, el nivel, los milímetros y las celdas; el
+    despachador avisa a las cuentas activas con lugares guardados (`RecibirAvisos = 1`) en esas
+    celdas, registra cada envío en `NotificacionesEnviadas` (`Tipo = AlertaLluvia:<idAlerta>`) y
+    reintenta los envíos fallidos.
 
 ## Lista priorizada y órdenes preventivas
 
@@ -51,7 +53,7 @@ Registrado en `DatabaseScriptRunner` después de `18_Analisis.sql`, idempotente:
 
 | Método y ruta | Acceso | Propósito |
 |---|---|---|
-| `GET /api/public/clima/alerta` | Anónimo | Nivel actual (o `SinUmbralCalibrado` / `SinDatos`), fuente Open-Meteo, fecha, atribución P9 y marca `desactualizado`. |
+| `GET /api/public/clima/alerta` | Anónimo; límite por IP `RateLimits__Publico__*` (T30) | Nivel actual (o `SinUmbralCalibrado` / `SinDatos`), fuente Open-Meteo, fecha, atribución P9 y marca `desactualizado`. |
 | `GET /api/clima/alerta/prioridades` | `Validador`, `Administrador` | Lista priorizada de drenajes y sumideros cerca de tramos de alta susceptibilidad (solo con alerta activa). |
 | `POST /api/clima/alerta/ordenes-preventivas` | `Validador`, `Administrador` | Crea una orden preventiva en `CuadrillaService` durante una alerta activa. |
 | `GET /api/admin/clima/umbrales` | `Administrador` | Consulta los umbrales y si hay calibración vigente. |

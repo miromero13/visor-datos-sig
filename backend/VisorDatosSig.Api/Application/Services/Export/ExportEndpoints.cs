@@ -28,8 +28,8 @@ public static class ExportEndpoints
                 return Results.File(file.Content, file.ContentType, file.FileName);
             }
             catch (KeyNotFoundException) { return Results.Problem(statusCode: 404, title: "Layer not found", detail: "La capa solicitada no existe."); }
-            catch (ExportTooLargeException ex) { return Results.Problem(statusCode: 422, title: "Export too large", detail: ex.Message); }
-            catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid export request", detail: ex.Message); }
+            catch (ExportTooLargeException ex) { return Results.Problem(statusCode: 422, title: "Export too large", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
+            catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid export request", detail: ErroresPublicos.Detalle(ex, ErroresPublicos.SolicitudInvalida, logger)); }
             catch (SqlException exception)
             {
                 logger.LogError(exception, "Export query failed in SQL Server. Layer={Layer}", request.Layer);

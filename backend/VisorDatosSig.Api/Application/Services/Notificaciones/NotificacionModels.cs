@@ -127,13 +127,14 @@ public interface INotificacionRepository
 {
     /// <summary>
     /// Records (<paramref name="tipo"/>, account, incident) with <see cref="ResultadosNotificacion.Pendiente"/> and returns its id,
-    /// or null when that triple was already recorded (never notify twice). Atomic.
+    /// or null when that triple was already recorded (never notify twice). A row whose result is
+    /// <see cref="ResultadosNotificacion.Fallido"/> is claimed again (back to Pendiente, same id) for the outbox retry. Atomic.
     /// </summary>
     Task<long?> ReclamarAsync(string tipo, Guid idCuenta, Guid idIncidente, DateTimeOffset ahora, CancellationToken cancellationToken);
 
     /// <summary>
     /// Records (<paramref name="tipo"/>, account) with <c>IdIncidente = NULL</c> (e.g. <c>AlertaLluvia:&lt;id&gt;</c>)
-    /// and returns its id, or null when already claimed. Atomic.
+    /// and returns its id, or null when already claimed; a Fallido row is claimed again, like <see cref="ReclamarAsync"/>. Atomic.
     /// </summary>
     Task<long?> ReclamarSinIncidenteAsync(string tipo, Guid idCuenta, DateTimeOffset ahora, CancellationToken cancellationToken);
 
@@ -168,8 +169,8 @@ public sealed class NativeH3Vecindad : IH3Vecindad
 
 /// <summary>
 /// Configuration of saved places and notifications (Etapa 8). Environment names: <c>Lugares__MaxPorCuenta</c> (10),
-/// <c>Notificaciones__AnillosH3</c> (k, 1; 0 to 5) and <c>Notificaciones__LoteCuentas</c> (500). Starting values, configurable,
-/// not measured figures.
+/// <c>Notificaciones__AnillosH3</c> (k, 1; 0 to 5), <c>Notificaciones__LoteCuentas</c> (500) and the outbox
+/// <c>Notificaciones__Outbox__*</c> (T30). Starting values, configurable, not measured figures.
 /// </summary>
 public sealed class NotificacionOptions
 {
@@ -180,11 +181,24 @@ public sealed class NotificacionOptions
     public int AnillosH3 { get; init; } = 1;
     public int LoteCuentas { get; init; } = 500;
 
+    /// <summary>Outbox (T30): attempts per notification before it is marked Fallido (<c>Notificaciones__Outbox__MaxIntentos</c>, 8).</summary>
+    public int OutboxMaxIntentos { get; init; } = 8;
+    /// <summary>First retry wait, doubled each attempt up to one hour (<c>Notificaciones__Outbox__RetrasoBaseSegundos</c>, 30).</summary>
+    public TimeSpan OutboxRetrasoBase { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>How often the dispatcher looks at the outbox without being woken (<c>Notificaciones__Outbox__IntervaloSegundos</c>, 15).</summary>
+    public TimeSpan OutboxIntervalo { get; init; } = TimeSpan.FromSeconds(15);
+    /// <summary>Days a finished row is kept before it is deleted (<c>Notificaciones__Outbox__DiasConservacion</c>, 7).</summary>
+    public TimeSpan OutboxConservacion { get; init; } = TimeSpan.FromDays(7);
+
     public static NotificacionOptions From(IConfiguration configuration) => new()
     {
         MaxLugaresPorCuenta = Entero(configuration, "Lugares:MaxPorCuenta", 10, 1, 1000),
         AnillosH3 = Entero(configuration, "Notificaciones:AnillosH3", 1, 0, MaxAnillosH3),
-        LoteCuentas = Entero(configuration, "Notificaciones:LoteCuentas", 500, 1, 1000)
+        LoteCuentas = Entero(configuration, "Notificaciones:LoteCuentas", 500, 1, 1000),
+        OutboxMaxIntentos = Entero(configuration, "Notificaciones:Outbox:MaxIntentos", 8, 1, 50),
+        OutboxRetrasoBase = TimeSpan.FromSeconds(Entero(configuration, "Notificaciones:Outbox:RetrasoBaseSegundos", 30, 1, 3600)),
+        OutboxIntervalo = TimeSpan.FromSeconds(Entero(configuration, "Notificaciones:Outbox:IntervaloSegundos", 15, 1, 3600)),
+        OutboxConservacion = TimeSpan.FromDays(Entero(configuration, "Notificaciones:Outbox:DiasConservacion", 7, 1, 365))
     };
 
     internal static int Entero(IConfiguration configuration, string key, int fallback, int min, int max) =>
