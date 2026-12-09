@@ -21,10 +21,13 @@ valores inventados: lo que no esté confirmado se deja vacío y la aplicación l
 ## Configuración de producción
 
 - [ ] Registros DNS de `alerta.devhooh.com` y `api-alerta.devhooh.com` y dominios en Coolify ([runbook](despliegue.md), paso 1).
-- [ ] Correos de las primeras administradoras para `AlertaCrucena__AdministradoresIniciales`: **a definir**.
+- [ ] Primera cuenta administradora: `ADMIN_EMAIL` y `ADMIN_PASSWORD` en Coolify; cambiar la contraseña al primer
+      ingreso y borrar la variable ([runbook](despliegue.md), paso 8): **a definir** quién.
+- [ ] Correos de Google de otras administradoras para `AlertaCrucena__AdministradoresIniciales` (opcional): **a definir**.
 - [ ] Decidir la URL de API del bundle web (`VITE_API_BASE_URL`: `api-sig` actual o `api-alerta`): **a definir**.
-- [ ] Base existente: aplicar los scripts 11–19 (o esperar el cambio de `init`): decisión **a definir**
-      ([runbook](despliegue.md), paso 3.4).
+- [ ] Base existente: respaldo probado antes del primer redeploy; `init` aplica solo los scripts 11–21 que falten
+      ([runbook](despliegue.md), paso 3.4). Si conserva las cuentas precargadas `admin`, `Juan` o `Pedro`,
+      desactivarlas (`ScriptDatabase/03_Crear_Usuario.md`).
 - [ ] Umbral de accesibilidad con su fuente (`Analisis__UmbralMinutos`, `Analisis__UmbralJustificacion`): **a definir**.
 - [ ] Umbrales de alerta de lluvia (sembrados en NULL; una administradora los carga con fuente obligatoria por
       `PUT /api/admin/clima/umbrales`, `backend/docs/alerta-lluvia.md`): **a definir** con eventos históricos.

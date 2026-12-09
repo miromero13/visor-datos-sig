@@ -10,15 +10,17 @@ con alertas al equipo, y registro centralizado de errores sin datos personales. 
 |---|---|---|
 | `GET https://alerta.devhooh.com/healthz` | 200, cuerpo `ok` | nginx de la web responde (no depende de la API) |
 | `GET https://sig.devhooh.com/healthz` | 200, cuerpo `ok` | Mismo contenedor, dominio del módulo de agua |
+| `GET https://api-alerta.devhooh.com/healthz` | 200, `"estado":"ok"`; `listo`, `baseDatos` y `grafo` en `true` | API viva; `baseDatos` = SQL Server responde en 3 s; `grafo` = hay grafo vial vigente. Avisar si alguno queda en `false` |
 | `GET https://api-alerta.devhooh.com/api/public/tipos-incidente` | 200 con JSON | API arriba y leyendo SQL Server |
 | `GET https://api-sig.devhooh.com/api/public/tipos-incidente` | 200 con JSON | Mismo servicio por el dominio del agua |
 | `POST https://api-alerta.devhooh.com/hubs/operacion/negotiate?negotiateVersion=1` sin sesión | 401 o 403, nunca 404 ni 502 | El proxy llega al hub (la respuesta exacta depende de la guarda de origen; **a verificar** la primera vez) |
 | Certificados TLS de los cuatro dominios | Vencen en más de 14 días | Renovación automática de Coolify |
 
-La API no tiene un endpoint de salud propio y su imagen no trae `curl` ni `wget`, por eso `compose.yaml` no le
-define `healthcheck`. **Pendiente informado:** un `/healthz` de la API (cambio del backend) permitiría que Coolify
-la marque como no saludable. Intervalo y canal de aviso: **a definir** (por ejemplo, cada 1–5 minutos con aviso
-después de 2 fallos seguidos).
+La API tiene `GET /healthz` (anónimo, sin detalle: `backend/docs/seguridad.md`). Su imagen no trae `curl` ni `wget`;
+el healthcheck de contenedor se haría con el propio binario, `dotnet /app/VisorDatosSig.Api.dll --healthcheck`
+(bloque propuesto en `backend/docs/sqlserver-compose.md`; todavía no está en `compose.yaml`, **a verificar** con
+Docker). Intervalo y canal de aviso: **a definir** (por ejemplo, cada 1–5 minutos con aviso después de 2 fallos
+seguidos).
 
 ## Contenedores (Coolify)
 

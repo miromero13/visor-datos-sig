@@ -6,6 +6,23 @@ using Microsoft.Data.SqlClient;
 using Microsoft.IdentityModel.Tokens;
 using VisorDatosSig.Api;
 
+if (args.Length > 0 && args[0] == Salud.Comando)
+{
+    // Compose healthcheck of the API image (no curl or wget in it): GET /healthz on the internal port.
+    Environment.ExitCode = await Salud.ComprobarAsync(args.Length > 1 ? args[1] : Salud.UrlPorDefecto, Console.Error);
+    return;
+}
+
+if (args.Length > 0 && args[0] == AdministradorInicial.Comando)
+{
+    // One-time first water-module administrator on a database prepared with --migrate-database (T35): the password is
+    // one line on standard input, read only after the login is accepted.
+    var adminBuilder = WebApplication.CreateBuilder(args.Skip(2).ToArray());
+    Environment.ExitCode = await AdministradorInicial.RunAsync(new SqlAdministradorInicialStore(adminBuilder.Configuration),
+        args.Length > 1 ? args[1] : null, Console.In.ReadLine, Console.Out, Console.Error);
+    return;
+}
+
 if (args.Length > 0 && args[0] == "--migrate-database")
 {
     string? specificScript = null;
@@ -66,7 +83,7 @@ if (containerMode is not null)
     if (args.Skip(1).SequenceEqual(new[] { "--help" }))
     {
         Console.WriteLine("--container-api: start API with runtime MSSQL_SA_PASSWORD and Jwt__SigningKey (>=32 UTF-8 bytes).");
-        Console.WriteLine("--container-bootstrap: initialize a fresh internal VisorDatosSIG database once; requires MSSQL_SA_PASSWORD and SIG_BOOTSTRAP_ADMIN_PASSWORD (>=16 characters, upper/lower/digit/symbol); optional SIG_BOOTSTRAP_ADMIN_USERNAME (default sig-admin; script-seeded logins are reserved); refuses unmarked existing databases.");
+        Console.WriteLine("--container-bootstrap: initialize a fresh internal VisorDatosSIG database once; requires MSSQL_SA_PASSWORD and SIG_BOOTSTRAP_ADMIN_PASSWORD (>=16 characters, upper/lower/digit/symbol); optional SIG_BOOTSTRAP_ADMIN_USERNAME (default sig-admin; admin, Juan and Pedro are reserved); refuses unmarked existing databases; on a marked database applies only the pending idempotent scripts (11+) recorded in dbo.ScriptsAplicados.");
         return;
     }
     try
@@ -102,7 +119,6 @@ builder.Services.AddSingleton<AuthService>();
 builder.Services.AddSingleton<ILocalCredentialVerifier>(sp => sp.GetRequiredService<AuthService>());
 builder.Services.AddSingleton<AuthAuditService>();
 builder.Services.AddScoped<ShapefileMigrationService>();
-builder.Services.AddScoped<CodigoFijoSimulationService>();
 builder.Services.AddScoped<LayerQueryService>();
 builder.Services.AddScoped<SearchQueryService>();
 builder.Services.AddScoped<UserManagementService>();
@@ -125,7 +141,17 @@ builder.Services.AddAlertaNotificaciones(builder.Configuration);
 builder.Services.AddAlertaCuadrillas();
 builder.Services.AddAlertaAnalisis(builder.Configuration);
 builder.Services.AddAlertaLluvia(builder.Configuration);
+builder.Services.AddAlertaMetricas();
+builder.Services.AddSalud();
+builder.Services.AddAdministradorEntorno();
 var app = builder.Build();
+// T35 (S12): first administrator from ADMIN_EMAIL + ADMIN_PASSWORD (or ADMIN_PASSWORD_FILE). An incomplete or weak
+// configuration, or a failed creation, stops the API with one fixed line; an existing account is never changed.
+if (!await AdministradorEntorno.AplicarAsync(app.Services, Console.Error))
+{
+    Environment.ExitCode = 1;
+    return;
+}
 // First: everything after it (CORS, the cross-site guard, authentication, login throttling, rate limits, logs) sees the client.
 app.UseProxyForwardedHeaders();
 app.UseRegistroSolicitudes();
@@ -140,6 +166,7 @@ app.UseMapResponseCompression();
 // WebSockets for the SignalR hub /hubs/operacion (Alerta Cruceña, Etapa 5).
 app.UseWebSockets();
 
+app.MapSalud();
 app.MapLocalAuth();
 app.MapAlertaCuentas();
 app.MapAlertaRuteo();
@@ -148,6 +175,7 @@ app.MapAlertaNotificaciones();
 app.MapAlertaCuadrillas();
 app.MapAlertaAnalisis();
 app.MapAlertaLluvia();
+app.MapAlertaMetricas();
 
 app.MapPost("/api/migrations/validate", async ([FromForm] IFormFileCollection files, ShapefileMigrationService migration, CancellationToken cancellationToken) =>
 {
@@ -185,35 +213,6 @@ app.MapPost("/api/migrations/execute", async ([FromForm] IFormFileCollection fil
         return Results.Problem(statusCode: 500, title: "Migration failed", detail: "La migración no pudo completarse. Revisá la consola del backend para ver el detalle técnico.");
     }
 }).DisableAntiforgery().RequireAuthorization("Administrator");
-
-app.MapPost("/api/migrations/codigos-fijos/simulate-states", async (SimulationRequest request, CodigoFijoSimulationService simulation, ClaimsPrincipal principal, AuthAuditService audit, ILogger<Program> logger, CancellationToken cancellationToken) =>
-{
-    if (!request.Confirmed) return Results.Problem(statusCode: 400, title: "Confirmation required", detail: "Confirmá explícitamente la simulación antes de continuar.");
-    var user = JwtTokenService.UserFromPrincipal(principal);
-    try
-    {
-        var result = await simulation.SimulateAsync(cancellationToken);
-        audit.Record("FixedCodeStatesSimulated", user.Id, reason: $"records:{result.Total}");
-        return Results.Ok(result);
-    }
-    catch (OperationCanceledException)
-    {
-        audit.Record("FixedCodeStatesSimulationCancelled", user.Id);
-        return Results.Problem(statusCode: 400, title: "Simulation outcome uncertain", detail: "La solicitud se interrumpió. Verificá los datos antes de volver a ejecutar; no se puede confirmar el resultado.");
-    }
-    catch (SqlException exception)
-    {
-        logger.LogError(exception, "Fixed-code state simulation failed.");
-        audit.Record("FixedCodeStatesSimulationFailed", user.Id, reason: $"sql:{exception.Number}");
-        return Results.Problem(statusCode: 502, title: "Simulation database error", detail: "La base de datos no pudo completar la simulación. Verificá los datos antes de volver a ejecutar.");
-    }
-    catch (Exception exception)
-    {
-        logger.LogError(exception, "Fixed-code state simulation failed.");
-        audit.Record("FixedCodeStatesSimulationFailed", user.Id, reason: exception.GetType().Name);
-        return Results.Problem(statusCode: 500, title: "Simulation failed", detail: "No se pudo confirmar el resultado de la simulación. Verificá los datos antes de volver a ejecutar.");
-    }
-}).RequireAuthorization("Administrator");
 
 app.MapGet("/api/layers", (LayerQueryService layers) => Results.Ok(layers.Catalog())).RequireAuthorization();
 app.MapGet("/api/search", async (string layer, string? q, int? page, int? pageSize, string? sortBy, string? sortDirection, HttpRequest request, SearchQueryService search, ILogger<Program> logger, CancellationToken cancellationToken) =>
@@ -416,5 +415,4 @@ catch (Exception) when (containerMode is not null)
 
 public sealed record LoginRequest(string Login, string Password, bool RememberMe);
 public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
-public sealed record SimulationRequest(bool Confirmed);
 public partial class Program;

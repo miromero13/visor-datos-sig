@@ -1,9 +1,14 @@
 # SQL Server Express en Compose
 
 `compose.yaml` agrupa SQL Server 2022 Express, inicializador, API y frontend en
-`visor-datos-sig`. Solo frontend (`sig.devhooh.com`) y API
-(`api-sig.devhooh.com`, puerto interno 8080) tienen dominio público.
-`map-server` (`maps.devhooh.com`) sigue separado; Alerta Cruceña no se modifica.
+`visor-datos-sig`, para el módulo de agua y Alerta Cruceña. Solo frontend y API tienen dominio público (D22):
+
+| Servicio | Dominios | Puerto interno |
+|---|---|---|
+| `frontend` | `sig.devhooh.com` (VisorDatosSIG) y `alerta.devhooh.com` (Alerta Cruceña) | 80 |
+| `api` | `api-sig.devhooh.com` (módulo de agua) y `api-alerta.devhooh.com` (Alerta Cruceña, app Android) | 8080 |
+
+`map-server` (`maps.devhooh.com`) es otro recurso y no se modifica.
 No se conecta a la base anterior ni se transfieren datos.
 
 ## Requisitos y secretos automáticos de ejecución
@@ -93,7 +98,17 @@ conservan el soporte de entorno existente, pero no son la ruta de producción.
    esperan y vuelven a comprobar el estado bajo ese bloqueo.
 4. API ejecuta `--container-api` solo después de init exitoso. El frontend es
    independiente y puede mostrar el login mientras se prepara la API.
-5. `sig-evidence-data` conserva `/app/uploads/evidencias` en los redeploys.
+5. Volúmenes de datos de la API (sin rutas del host):
+
+   | Volumen | Ruta en `api` | Contenido |
+   |---|---|---|
+   | `sig-evidence-data` | `/app/uploads/evidencias` | Fotos de ejecución del módulo de agua |
+   | `alerta-fotos-data` | `/app/uploads/incidentes` | Fotos de reportes y de ejecuciones de cuadrilla (Alerta Cruceña) |
+   | `alerta-grafo-data` | `/app/grafo` (solo lectura) | Archivos `.graph` de `alerta-build`; los escribe `scripts/ops/alerta-build-en-red.sh` |
+   | `alerta-fcm-data` | `/app/fcm` (solo lectura) | JSON de la cuenta de servicio de Firebase (dueño 10001, modo 0400) |
+
+   Los cuatro se respaldan junto con la base ([respaldos](../../docs/fair/operacion/respaldos.md)).
+   `sig-evidence-data` conserva `/app/uploads/evidencias` en los redeploys.
    No se montan datos de sistemas remotos ni rutas del host. Ese directorio ya
    no se sirve como estático: las fotos se descargan solo con sesión por
    `GET /api/evidencias/{archivo}`. Un volumen nuevo hereda dueño 10001 y modo
@@ -101,29 +116,39 @@ conservan el soporte de entorno existente, pero no son la ruta de producción.
    aceptando escrituras, pero conviene ajustarlo una vez con
    `chown -R 10001:10001` y `chmod 0750` sobre el directorio del volumen.
 
-## Inicialización única y cuentas semilla
+## Inicialización y scripts pendientes
 
-Solo si falta `VisorDatosSIG` **y** no existen otras bases de usuario, init usa
+**Base nueva.** Solo si falta `VisorDatosSIG` **y** no existen otras bases de usuario, init usa
 el `DatabaseScriptRunner` existente con `/app/ScriptDatabase` y timeout de
-**600 segundos por comando** (`MIGRATION_COMMAND_TIMEOUT=600`). La imagen incluye
-los scripts originales, sin cambios para volverlos idempotentes.
+**600 segundos por comando** (`MIGRATION_COMMAND_TIMEOUT=600`) para correr todos los scripts (`01` a `21`).
 
-El script 07 contiene dos cuentas activas con hashes/salts estáticos versionados:
-no son credenciales seguras para producción. En la base recién creada, antes del
-marcador y antes de habilitar API, init desactiva **todas** las cuentas creadas por
-los scripts. Luego crea un único administrador con el servicio existente
-`UserManagementService` (PBKDF2-SHA256, sal aleatoria, 100000 iteraciones), rol
-`Administrador` y todos los permisos de menú activos. Si el nombre elegido ya
-existe como semilla, la validación de unicidad falla de forma segura: no se
-reactiva esa cuenta ni se reemplaza su contraseña. No reutilizar nombres semilla.
+Ningún script crea cuentas (T35): `01` y `07` solo cargan el catálogo de roles. Antes del marcador y antes de habilitar
+la API, init igual desactiva cualquier cuenta que exista (resguardo) y crea un único administrador con el servicio
+existente `UserManagementService` (PBKDF2-SHA256, sal aleatoria, 100000 iteraciones), rol `Administrador` y todos los
+permisos de menú activos. Los nombres `admin`, `Juan` y `Pedro` (las cuentas precargadas de versiones anteriores, con
+contraseñas publicadas) están reservados. Después anota en `dbo.ScriptsAplicados` (script `21`) los scripts `11` a `21`.
+La cuenta administradora de `ADMIN_EMAIL` + `ADMIN_PASSWORD` (S12) no la crea init sino la API al arrancar, con la base
+ya inicializada (`cuentas.md`).
 
-Solo tras completar scripts, endurecimiento de cuentas y verificación del esquema
+Solo tras completar scripts, registro, endurecimiento de cuentas y verificación del esquema
 se crea `dbo.ContainerDatabaseVersion` con una única fila de versión 1.
 Cualquier fallo de seguridad impide el marcador y el inicio de API.
-Una base existente con marcador válido y esquema requerido se acepta sin volver
-a ejecutar scripts ni modificar usuarios, contraseñas, roles o menús. Cambiar el
-secreto inicial en un redeploy **no restablece** el administrador; gestionar
-contraseñas existentes mediante la funcionalidad normal de la aplicación.
+
+**Base ya inicializada** (marcador válido y esquema requerido). Init no vuelve a correr los scripts `01` a `10` del
+módulo de agua (no son idempotentes) ni toca usuarios, contraseñas, roles o menús. Aplica, en orden, solo los scripts
+idempotentes (`11` en adelante) que falten en `dbo.ScriptsAplicados`, y anota cada uno recién cuando terminó bien:
+
+- una base creada antes de los scripts de Alerta Cruceña recibe `11` a `21` en el primer redeploy;
+- una base al día no corre nada (el segundo arranque es un no-op);
+- si un script falla, init termina con código 1, ese script queda sin anotar y la API no arranca; el siguiente intento
+  retoma desde ese script. Todos los scripts `11+` crean solo lo que falta (`IF OBJECT_ID … IS NULL`, `IF NOT EXISTS`) y
+  ninguno borra filas existentes.
+
+Una base marcada antes de este cambio no tiene `dbo.ScriptsAplicados`: init la crea vacía (script `21`) y aplica `11` a
+`21`; los que ya estaban se re-aplican sin efecto porque son idempotentes. Cambiar el secreto inicial en un redeploy
+**no restablece** el administrador; gestionar contraseñas existentes mediante la funcionalidad normal de la aplicación.
+Si la base tiene las cuentas precargadas de versiones anteriores, desactivarlas con el procedimiento de
+`ScriptDatabase/03_Crear_Usuario.md`.
 Las claves siguen siendo necesarias para init y se cargan automáticamente desde
 sus archivos. No hay rotación automática: la contraseña SA también está persistida
 en SQL y no se puede cambiar simplemente regenerando el archivo.
@@ -136,8 +161,8 @@ por un arranque root. Confirmar estos metadatos si cambia la imagen upstream.
 ## Fallos y recuperación manual
 
 Una base existente sin marcador válido (incluida inicialización parcial), esquema
-incompleto u otra base de usuario hace fallar init con salida no cero. No hay
-DROP, TRUNCATE, reset ni reintento automático de scripts. Un fallo parcial deja
+incompleto u otra base de usuario hace fallar init con salida no cero, antes de correr cualquier script. No hay
+DROP, TRUNCATE ni reset; en una base marcada, el único reintento es el de los scripts idempotentes pendientes. Un fallo parcial deja
 la base para diagnóstico humano y mantiene API bloqueada.
 
 **Antes de cualquier recuperación, respaldar la base, las evidencias y los TRES
@@ -165,7 +190,23 @@ secretos y puede consultarse con `dotnet VisorDatosSig.Api.dll --container-api -
 o `dotnet VisorDatosSig.Api.dll --container-bootstrap --help` dentro de la imagen.
 El comando existente `--migrate-database [directorio] [archivo.sql] [--timeout 600]`
 conserva su comportamiento y configuración anteriores; **no** tiene las protecciones
-de inicialización única y no debe sustituir `--container-bootstrap`.
+de inicialización única, no anota en `dbo.ScriptsAplicados` y no debe sustituir `--container-bootstrap`.
+
+**Healthcheck de la API.** La imagen no trae `curl` ni `wget`. `GET /healthz` (anónimo, sin detalle; ver
+`docs/seguridad.md`) se comprueba con el propio binario, que sale con 0 si responde 200 en 5 segundos y con 1 si no:
+
+```yaml
+healthcheck:
+  test: ["CMD", "dotnet", "/app/VisorDatosSig.Api.dll", "--healthcheck"]
+  interval: 30s
+  timeout: 10s
+  retries: 3
+  start_period: 60s
+```
+
+Solo comprueba que la API vive. `listo` (base y grafo) va en el cuerpo para el monitoreo: sin grafo vigente la API
+sigue sirviendo al módulo de agua, así que no conviene marcar el contenedor como no saludable por eso. El bloque no
+está en `compose.yaml` todavía (**a verificar** con Docker antes de agregarlo).
 
 Verificación local desde la raíz:
 
@@ -181,7 +222,8 @@ imprime credenciales aleatorias. En hosts sin privilegios simula únicamente
 `chown` y el propietario devuelto por `stat`; los bits de permisos y archivos son
 reales. Por ello no prueba el acceso real de uid 10001 dentro de Docker.
 Las pruebas unitarias .NET verifican guardas, decisiones y preservación del CLI;
-no prueban SQL real. Sigue pendiente validar con Docker autorizado: healthcheck,
+no prueban SQL real; `ContainerDatabaseSqlTests` (solo en CI, con Testcontainers) prueba la base nueva, la base marcada
+sin los scripts `11+` y el segundo arranque sin cambios. Sigue pendiente validar con Docker autorizado: healthcheck,
 bloqueo concurrente, inicialización fresca, login del nuevo administrador,
 rechazo de cuentas semilla, redeploy sin cambios, fallos parciales, backups y
 persistencia de evidencias. No considerar este documento evidencia de despliegue.

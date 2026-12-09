@@ -109,38 +109,14 @@ CREATE TABLE dbo.Vias(
     Geom geometry NULL
 );
 
-INSERT dbo.Usuarios(Login,Nombre,PasswordHash,PasswordSalt,Iteraciones)
-VALUES(
-    N'admin',
-    N'Administrador',
-    0x599F3972C925D7D968B215FB5385865FDF961BCA18BB332E13AB9F014903F89B,
-    0x82A4FC4EE67761C1A4E95BCD6BF9CF9B63344B9E665C839C8F9F654D1718B665,
-    100000
-);
-
+/* Sin cuentas precargadas (T35, S11): el primer administrador lo crea `--container-bootstrap` (clave generada)
+   o `--create-admin` (ver ScriptDatabase/03_Crear_Usuario.md). Solo se carga el catálogo de roles. */
 INSERT dbo.Roles(NombreRol,Descripcion) VALUES
 ('Administrador','Administrador del Sistema'),
 ('Catastro','Rol para crear, modificar y eliminar Manzanas, Lotes, Codigo Fijo y Vias'),
 ('Lecturador','Rol para lecturar medidores'),
 ('Cortador','Rol para cortar servicios'),
 ('Reconexion','Rol para la reconnexion por corte');
-
-INSERT dbo.Usuarios(Login,Nombre,PasswordHash,PasswordSalt,Iteraciones)
-VALUES
-(N'Juan',N'Juan',
- 0xB14BC9A077C4CC29BC030A25AD517456D88224BBB57ECA2C5D977C4E85131676,
- 0x3F2B95B127A4E8C161A840BDF72EA6623E318F7969B3CCF7A7B66BA33A90D89C,100000),
-(N'Pedro',N'Pedro',
- 0xC1BA4D699543F1E1D12C302CD0FD1BB4DDECF6A9C55620B9CC718E918930A528,
- 0xA4E75D92036F1B847CD4298A18D3F16B2746AE50A81683CD375943EE15F7BD01,100000);
-
-INSERT dbo.UsuariosRoles(IdUsuario,IdRol)
-SELECT u.IdUsuario,r.IdRol
-FROM dbo.Usuarios u
-CROSS JOIN dbo.Roles r
-WHERE (u.Login=N'admin' AND r.NombreRol='Administrador')
-   OR (u.Login=N'Juan' AND r.NombreRol='Lecturador')
-   OR (u.Login=N'Pedro' AND r.NombreRol='Cortador');
 
 CREATE SPATIAL INDEX SIX_CodigosFijos_Geom ON dbo.CodigosFijos(Geom)
 USING GEOMETRY_GRID WITH (BOUNDING_BOX=(-180,-90,180,90));
@@ -244,5 +220,4 @@ BEGIN
 END;
 GO
 
-/* Usuario inicial: admin / Admin123!
-   Cambiar la contraseña antes de publicar la aplicación. */
+/* Este script no crea usuarios. Ver ScriptDatabase/03_Crear_Usuario.md. */

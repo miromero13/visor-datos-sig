@@ -114,11 +114,32 @@ internal sealed class InMemoryCuentas : ICuentaRepository
         }
     }
 
+    /// <summary>The account of <c>ADMIN_EMAIL</c> (T35): local user link, email, no Google identity, Administrador by configuration.</summary>
+    public Cuenta AddAdministradorEntorno(int idUsuarioLocal, string email, DateTimeOffset now)
+    {
+        lock (sync)
+        {
+            var cuenta = new Cuenta(Guid.NewGuid(), null, idUsuarioLocal, email, false, null, EstadosCuenta.Activa, now, null, null, [RolesAlerta.Administrador]);
+            Cuentas[cuenta.Id] = cuenta;
+            Asignaciones[(cuenta.Id, RolesAlerta.Administrador)] = (null, now);
+            Registrar(cuenta.Id, RolesAlerta.Administrador, AccionesRol.Asignado, OrigenesRol.Configuracion, now);
+            return cuenta;
+        }
+    }
+
     public Task<Cuenta> UpsertGoogleAsync(GoogleIdentity identity, DateTimeOffset now, CancellationToken cancellationToken)
     {
         lock (sync)
         {
             var existing = Cuentas.Values.FirstOrDefault(c => c.GoogleSub == identity.Subject);
+            // Same rule as SqlCuentaRepository: an active account without Google identity whose email matches (the
+            // ADMIN_EMAIL account) takes this Google identity.
+            if (existing is null && identity.EmailVerified &&
+                Cuentas.Values.FirstOrDefault(c => c.GoogleSub is null && c.Estado == EstadosCuenta.Activa && string.Equals(c.Email, identity.Email, StringComparison.OrdinalIgnoreCase)) is { } porCorreo)
+            {
+                existing = porCorreo with { GoogleSub = identity.Subject };
+                Cuentas[existing.Id] = existing;
+            }
             if (existing is null)
             {
                 existing = new Cuenta(Guid.NewGuid(), identity.Subject, null, identity.Email, identity.EmailVerified, identity.Name, EstadosCuenta.Activa, now, now, null, [RolesAlerta.Ciudadano]);

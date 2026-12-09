@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  actualizarEntidad, actualizarTipo, asignarRoles, crearCuentaLocal, crearEntidad, historialRoles, listarCuentas, listarEntidades, vincularUsuarioLocal,
+  actualizarEntidad, actualizarTipo, asignarRoles, crearCuentaLocal, crearEntidad, historialRoles, listarCuentas, listarEntidades, listarTipos, obtenerMetricas,
+  vincularUsuarioLocal,
 } from "./alertaAdmin";
 
 /** Alerta administration client (T34; backend `docs/incidentes.md`, `docs/cuentas.md`). Fixtures are test data only. */
@@ -36,6 +37,27 @@ describe("alertaAdmin", () => {
     expect(llamada(0)).toEqual({ url: "/api/admin/tipos-incidente/2", method: "PUT", body: { factorPenalizacion: 3000, radioPenalizacionM: 150 } });
     fetchMock.mockResolvedValueOnce(json(400, { detail: "El factor de penalización va en milésimas y debe ser 1000 o más." }));
     await expect(actualizarTipo(2, { factorPenalizacion: 999 })).rejects.toThrow("El factor de penalización va en milésimas y debe ser 1000 o más.");
+  });
+
+  it("lists every incident type with its saved factor, radius and default duration (T35)", async () => {
+    const sumidero = { idTipo: 2, codigo: "SumideroTapado", categoria: "AguaDrenaje", nombre: "Sumidero tapado", restriccionRuteo: "Penalizacion", factorPenalizacion: 3000, radioPenalizacionM: 150, vigenciaPorDefectoHoras: 12, vigenciaHastaResolver: false, muestraAvisoSeguridad: false };
+    fetchMock.mockResolvedValueOnce(json(200, { data: { items: [sumidero] } }));
+    expect(await listarTipos()).toEqual([sumidero]);
+    expect(llamada(0)).toEqual({ url: "/api/admin/tipos-incidente", method: "GET", body: undefined });
+    fetchMock.mockResolvedValueOnce(json(503, { detail: "Los incidentes no están disponibles. Volvé a intentar en unos minutos." }));
+    await expect(listarTipos()).rejects.toThrow("Los incidentes no están disponibles. Volvé a intentar en unos minutos.");
+  });
+
+  it("reads the operational metrics for the default or a given window (T35, D37)", async () => {
+    fetchMock.mockImplementation(async () => json(200, { data: { periodo: { desde: "2026-11-01T00:00:00Z", hasta: "2026-12-01T00:00:00Z" } } }));
+    expect((await obtenerMetricas()).periodo.hasta).toBe("2026-12-01T00:00:00Z");
+    await obtenerMetricas({ desde: "2026-11-01T00:00:00.000Z", hasta: "2026-12-01T00:00:00.000Z" });
+    expect([llamada(0).url, llamada(1).url]).toEqual([
+      "/api/admin/metricas",
+      "/api/admin/metricas?desde=2026-11-01T00%3A00%3A00.000Z&hasta=2026-12-01T00%3A00%3A00.000Z",
+    ]);
+    fetchMock.mockResolvedValueOnce(json(400, { detail: "Indicá desde y hasta como fechas ISO 8601, con desde anterior a hasta y un período de hasta 366 días." }));
+    await expect(obtenerMetricas({ desde: "x" })).rejects.toThrow("Indicá desde y hasta como fechas ISO 8601, con desde anterior a hasta y un período de hasta 366 días.");
   });
 
   it("lists accounts with search and page, changes roles, reads the history and links or creates local accounts", async () => {

@@ -48,6 +48,15 @@ public sealed record UpdateRoleRequest(
 
 public sealed class UserManagementService(IConfiguration configuration, ILogger<UserManagementService> logger)
 {
+    public const int PasswordIterations = 100000;
+
+    /// <summary>PBKDF2-SHA256 with a random 32-byte salt and 100000 iterations: the stored form of every local password.</summary>
+    public static (byte[] Hash, byte[] Salt, int Iterations) HashPassword(string password)
+    {
+        var salt = RandomNumberGenerator.GetBytes(32);
+        return (Rfc2898DeriveBytes.Pbkdf2(password, salt, PasswordIterations, HashAlgorithmName.SHA256, 32), salt, PasswordIterations);
+    }
+
     private SqlConnection CreateConnection()
     {
         var connectionString = configuration.GetConnectionString("MigrationDb");
@@ -133,9 +142,7 @@ public sealed class UserManagementService(IConfiguration configuration, ILogger<
             }
 
             // Hashear contraseña
-            const int iterations = 100000;
-            var salt = RandomNumberGenerator.GetBytes(32);
-            var hash = Rfc2898DeriveBytes.Pbkdf2(request.Password, salt, iterations, HashAlgorithmName.SHA256, 32);
+            var (hash, salt, iterations) = HashPassword(request.Password);
 
             int newUserId;
             DateTime fechaRegistro;

@@ -109,6 +109,8 @@ incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intent
 | `GET /api/restricciones/sin-remapear` | Equipo | Restricciones activas y no vencidas de otra instantánea que la recarga no pudo re-mapear (L22; el ruteo no las aplica), con su incidente: `{ idInstantanea, restricciones: [{ idRestriccion, idTramo, idInstantanea, tipo, factor, desde, hasta, incidente }] }`. 503 sin grafo. |
 | `GET /api/entidades/activas` | Validador o Administrador (`AlertaValidador`) | `{ items: [{ idEntidad, nombre, canalOficialUrl, canalOficialTexto, verificado }] }`: solo las activas, para elegir a quién derivar. Sin `fuenteVerificacion` ni `activa`. 403 para cuadrilla y ciudadanos. |
 | `GET /api/admin/entidades` · `POST /api/admin/entidades` · `PUT /api/admin/entidades/{id}` | Administrador | `{ nombre, canalOficialUrl?, canalOficialTexto?, verificado?, fuenteVerificacion?, activa? }`. URL solo `https://` o `http://`; verificada solo con fuente. Log `AlertaEntidadCreada` / `AlertaEntidadActualizada`. |
+| `GET /api/admin/tipos-incidente` | Administrador | `{ items: [{ idTipo, codigo, categoria, nombre, restriccionRuteo, factorPenalizacion, radioPenalizacionM, vigenciaPorDefectoHoras, vigenciaHastaResolver, muestraAvisoSeguridad }] }`, los 15 tipos por `idTipo`, leídos de `dbo.TiposIncidente` en cada pedido (lo último guardado; factor y radio `null` hasta que se cargan). T35. |
+| `GET /api/admin/metricas` | Administrador | Métricas operativas (D37, D41; abajo). |
 | `PUT /api/admin/tipos-incidente/{id}` | Administrador | `{ factorPenalizacion?, radioPenalizacionM?, vigenciaPorDefectoHoras? }` (null = sin cambio). Factor y radio solo en tipos `Penalizacion`. Log `AlertaTipoIncidenteActualizado` con los valores nuevos (D41). |
 
 ### `Idempotency-Key` en `POST /api/incidentes`
@@ -174,6 +176,41 @@ fallar el reporte ni la transición.
   `Incidentes__FusionVentanaMinutos` (180), `sugerenciaFusion` trae el más cercano
   (`{ id, codigoSeguimiento, distanciaM, fechaReporte }`). Nunca se fusiona solo.
 
+## Métricas operativas: `GET /api/admin/metricas` (T35, D37, D41)
+
+Solo Administrador. `?desde=&hasta=` en ISO 8601 (`2026-11-01` o `2026-11-01T00:00:00Z`; sin zona se toma UTC);
+sin ellos, los últimos 30 días hasta ahora. `desde` < `hasta` y a lo sumo 366 días; si no, `400` «Indicá desde y
+hasta como fechas ISO 8601, con desde anterior a hasta y un período de hasta 366 días.» sin leer la base. Un fallo de
+la base es `503` «Las métricas no están disponibles. Volvé a intentar en unos minutos.».
+
+```text
+data: {
+  periodo: { desde, hasta },
+  incidentes: {
+    total,
+    porEstado: { Pendiente, Validado, Derivado, Resuelto, Expirado, Rechazado, Fusionado },
+    porCategoria: [{ categoria, nombre, cantidad }],              // las 4 categorías
+    porTipo: [{ idTipo, codigo, nombre, categoria, cantidad, vigenciaPorDefectoHoras,
+                horasHastaValidar, horasHastaDerivar, horasHastaResolver }]   // los 15 tipos
+  },
+  rutas: { total, items: [{ canal, motor, resultado, cantidad }] },          // dbo.RutasSolicitadas
+  ordenesCuadrilla: { total, porEstado: { Asignada, Observada, Completada, Cancelada }, porTipo: { Correctiva, Preventiva } }
+}
+```
+
+- Ventana: incidentes por `FechaReporte`, rutas por `Fecha`, órdenes por `FechaAsignacion`, en `[desde, hasta)`.
+- Cada `horasHasta*` es `{ muestras, p50, p90 }` en horas con dos decimales, interpolando entre rangos como
+  `PERCENTILE_CONT` de SQL Server; sin muestras, `p50` y `p90` son `null` (nunca se inventa una cifra).
+  Validar: `FechaValidacion − FechaReporte`; derivar: `FechaDerivacion − FechaReporte`; resolver: `FechaCierre −
+  FechaReporte` **solo** de los `Resuelto` (expirar, rechazar o fusionar también cierran, pero no resuelven).
+  `horasHastaResolver` frente a `vigenciaPorDefectoHoras` es el informe para recalibrar las vigencias (D41, PT-49,
+  V36); el cambio se hace con `PUT /api/admin/tipos-incidente/{id}` y queda en el log.
+- Sin datos personales: las consultas leen solo tipo, estado y fechas de `dbo.Incidentes`, y conteos agrupados de
+  `dbo.RutasSolicitadas` y `dbo.OrdenesCuadrilla`; nunca cuenta, validador, coordenadas, celda, texto ni foto. Sin
+  conteo por zona todavía (D37 lo menciona; `CeldaH3` existe pero no se agrega para no exponer ubicaciones finas).
+- Pruebas: `MetricasTests` (en memoria) y, contra SQL Server en CI, `ContainerDatabaseSqlTests` (las consultas
+  corren sobre el esquema real).
+
 ## Configuración en producción (solo nombres)
 
 - `Incidentes__FotosPath` (opcional; por defecto `{ContentRoot}/uploads/incidentes`).
@@ -184,7 +221,8 @@ fallar el reporte ni la transición.
   `Incidentes__IdempotenciaDias` (7; de 7 a 365), `Ruteo__MaxTramosPorConsulta` (200; ver `ruteo.md`).
   Son valores de partida configurables, no cifras medidas.
 - Antes de validar un canal desbordado o un sumidero tapado, una administradora debe
-  fijar su factor y radio con `PUT /api/admin/tipos-incidente/{id}`.
+  fijar su factor y radio con `PUT /api/admin/tipos-incidente/{id}` (los valores guardados se ven con
+  `GET /api/admin/tipos-incidente` y en «Tipos de incidente» de `/panel/admin`).
 
 ## Pruebas
 

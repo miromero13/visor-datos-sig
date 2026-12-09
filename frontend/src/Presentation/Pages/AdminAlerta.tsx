@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import type { CuentaAlerta } from "@/Application/Services/alertaAuth";
 import { CuentasAdmin } from "@/Presentation/Components/Alerta/Admin/CuentasAdmin";
 import { EntidadesAdmin } from "@/Presentation/Components/Alerta/Admin/EntidadesAdmin";
+import { MetricasAdmin } from "@/Presentation/Components/Alerta/Admin/MetricasAdmin";
 import { TiposIncidenteAdmin } from "@/Presentation/Components/Alerta/Admin/TiposIncidenteAdmin";
 import { UmbralesAdmin } from "@/Presentation/Components/Alerta/Admin/UmbralesAdmin";
 
@@ -11,13 +12,14 @@ const PESTANAS = [
   { id: "tipos", nombre: "Tipos de incidente" },
   { id: "cuentas", nombre: "Cuentas y roles" },
   { id: "umbrales", nombre: "Umbrales de lluvia" },
+  { id: "metricas", nombre: "Métricas" },
 ] as const;
 type Pestana = (typeof PESTANAS)[number]["id"];
 
 /**
  * Administration of Alerta Cruceña at `/panel/admin` (Administrador only; T34), in its own lazily loaded chunk:
  * responsible entities, incident types (default duration, penalty factor and radius), accounts and roles, and rain
- * thresholds with an on-demand Open-Meteo reading. `PanelPage` keeps every other role out. `children` is the account box.
+ * thresholds with an on-demand Open-Meteo reading, and operational metrics (T35, D37, D41). `PanelPage` keeps every other role out. `children` is the account box.
  */
 export default function AdminAlerta({ cuenta, children }: { cuenta: CuentaAlerta; children?: ReactNode }) {
   const [pestana, setPestana] = useState<Pestana>("entidades");
@@ -69,6 +71,7 @@ export default function AdminAlerta({ cuenta, children }: { cuenta: CuentaAlerta
           {pestana === "tipos" && <TiposIncidenteAdmin />}
           {pestana === "cuentas" && <CuentasAdmin yo={cuenta} />}
           {pestana === "umbrales" && <UmbralesAdmin />}
+          {pestana === "metricas" && <MetricasAdmin />}
         </section>
       </main>
     </div>

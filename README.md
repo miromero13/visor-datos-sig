@@ -100,6 +100,20 @@ export GoogleAuth__ClientIds=<id-cliente-android>,<id-cliente-web>
 # por defecto. No es secreto, pero es dato personal: solo en la configuración del recurso de Coolify.
 export AlertaCrucena__AdministradoresIniciales=<correo-1>,<correo-2>
 
+# --- Variables del host que interpola compose.yaml: api, administrador inicial (T35; backend/docs/cuentas.md) ---
+# Correo de la primera cuenta administradora: al arrancar, la API crea una sola cuenta con este correo como usuario
+# local, rol Administrador en Alerta Cruceña y en el módulo de agua; nunca cambia una cuenta que ya exista. Opcional;
+# sin valor por defecto (sin él no se crea nada). Si se da solo una de las dos, la API no arranca. Hasta 50 caracteres.
+# No es secreto, pero es dato personal: solo en la configuración del recurso de Coolify.
+export ADMIN_EMAIL=<correo-de-la-administradora>
+# Contraseña inicial de esa cuenta (al menos 16 caracteres con mayúscula, minúscula, dígito y símbolo; si no, la API no
+# arranca). Opcional; sin valor por defecto. Secreto: nunca en un archivo versionado; cambiarla en la web al primer
+# ingreso y después borrar la variable de Coolify.
+export ADMIN_PASSWORD=<secreto>
+# Ruta a un archivo con esa contraseña (gana sobre ADMIN_PASSWORD). Opcional; sin valor por defecto. No es secreto (es
+# una ruta; el archivo sí lo es y tiene que estar montado en el contenedor api).
+export ADMIN_PASSWORD_FILE=<ruta-al-archivo>
+
 # --- Variables del host que interpola compose.yaml: api, ruteo ---
 # Tolerancia en metros para decidir que una ruta cruza un tramo restringido. Opcional; por defecto 15. No es secreto.
 export Ruteo__ToleranciaMetros=15

@@ -30,10 +30,31 @@ public sealed class DatabaseScriptRunner(IConfiguration configuration)
         "17_Cuadrillas.sql",
         "18_Analisis.sql",
         "19_Alerta_Lluvia.sql",
-        "20_Notificaciones_Outbox.sql"
+        "20_Notificaciones_Outbox.sql",
+        "21_Scripts_Aplicados.sql"
     ];
 
     internal static IReadOnlyList<string> Scripts => ScriptFiles;
+
+    /// <summary>First script that is safe to apply again on an existing database (T35); 01–10 are not.</summary>
+    public const string PrimerScriptIdempotente = "11_Red_Vial.sql";
+
+    /// <summary>Creates <c>dbo.ScriptsAplicados</c>, the registry of the scripts applied by the container initialization.</summary>
+    public const string ScriptRegistro = "21_Scripts_Aplicados.sql";
+
+    /// <summary>
+    /// Scripts 11 onwards, in order: every one guards what it creates, so the container initialization applies the ones
+    /// missing from <c>dbo.ScriptsAplicados</c> to an already-initialized database. The water-module scripts 01–10 are
+    /// never re-run there.
+    /// </summary>
+    public static IReadOnlyList<string> ScriptsIdempotentes { get; } = ScriptFiles.SkipWhile(s => s != PrimerScriptIdempotente).ToArray();
+
+    /// <summary>The idempotent scripts not yet recorded as applied, in migration order.</summary>
+    public static IReadOnlyList<string> Pendientes(IEnumerable<string> aplicados)
+    {
+        var hechos = aplicados.ToHashSet(StringComparer.Ordinal);
+        return ScriptsIdempotentes.Where(s => !hechos.Contains(s)).ToArray();
+    }
 
     private static readonly Regex GoLine = new(@"^\s*GO\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex CommandTimeoutRegex = new(

@@ -38,6 +38,7 @@ const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
   if (url === "/api/admin/entidades" && method === "GET") return json(200, { data: { items: entidades } });
   if (url === "/api/admin/entidades" && method === "POST") return json(201, { data: { idEntidad: 9, ...JSON.parse(String(init!.body)) } });
   if (url.startsWith("/api/admin/entidades/") && method === "PUT") return json(200, { data: { idEntidad: Number(url.split("/").pop()), ...JSON.parse(String(init!.body)) } });
+  if (url === "/api/admin/tipos-incidente") return json(200, { data: { items: catalogo.categorias.flatMap((c) => c.tipos.map((t) => ({ ...t, categoria: c.categoria, factorPenalizacion: null, radioPenalizacionM: null }))) } });
   if (url.startsWith("/api/admin/tipos-incidente/")) {
     const body = JSON.parse(String(init!.body));
     return json(200, { data: { ...tipo(2, "SumideroTapado", "Sumidero tapado", "Penalizacion", body.vigenciaPorDefectoHoras ?? 24), categoria: "AguaDrenaje", factorPenalizacion: body.factorPenalizacion ?? null, radioPenalizacionM: body.radioPenalizacionM ?? null } });
@@ -89,9 +90,9 @@ describe("/panel/admin role gate", () => {
     expect(pedidosAdmin()).toEqual([]);
   });
 
-  it("gives an administrator the four sections as tabs", async () => {
+  it("gives an administrator the five sections as tabs", async () => {
     await abrirAdmin();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Entidades responsables", "Tipos de incidente", "Cuentas y roles", "Umbrales de lluvia"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Entidades responsables", "Tipos de incidente", "Cuentas y roles", "Umbrales de lluvia", "Métricas"]);
     expect(screen.getByRole("link", { name: "Volver a la Sala" })).toHaveAttribute("href", "/panel");
   });
 });

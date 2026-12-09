@@ -11,10 +11,9 @@ public sealed class NotificacionesOutboxScriptTests
     private static string Script => File.ReadAllText(Path.Combine(ScriptsDirectory, Nombre));
 
     [Fact]
-    public void The_outbox_script_runs_last_after_19_Alerta_Lluvia()
+    public void The_outbox_script_runs_after_19_Alerta_Lluvia()
     {
         var scripts = DatabaseScriptRunner.Scripts.ToList();
-        Assert.Equal(Nombre, scripts[^1]);
         Assert.Equal(scripts.IndexOf("19_Alerta_Lluvia.sql") + 1, scripts.IndexOf(Nombre));
         Assert.Equal(scripts.OrderBy(s => s, StringComparer.Ordinal), scripts);
         Assert.True(File.Exists(Path.Combine(ScriptsDirectory, Nombre)));

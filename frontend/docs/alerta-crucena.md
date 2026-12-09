@@ -15,7 +15,7 @@ mismo frontend que el módulo de agua. Plan: Etapa 5, §5.2, §5.3 y §16 de
 | `/privacidad`, `/condiciones` | Borradores legales sin revisión (D36). | Ninguna. |
 | `/panel` | Ingreso del equipo y, con un rol del equipo, la Sala de situación (PT-21). | Cuenta de Alerta (Google o cuenta local vinculada, D30). |
 | `/panel/escenarios` | Mesa de escenarios (PT-64), con el mismo ingreso y los mismos roles que `/panel`. | Cuenta de Alerta con rol del equipo. |
-| `/panel/admin` | Administración de Alerta Cruceña (T34): entidades, tipos de incidente, cuentas y roles, umbrales de lluvia. | Cuenta de Alerta con rol Administrador; otro rol del equipo ve un aviso; sin sesión, el ingreso de `/panel`. |
+| `/panel/admin` | Administración de Alerta Cruceña (T34, T35): entidades, tipos de incidente, cuentas y roles, umbrales de lluvia, métricas. | Cuenta de Alerta con rol Administrador; otro rol del equipo ve un aviso; sin sesión, el ingreso de `/panel`. |
 | `/sig` | Portada de VisorDatosSIG (antes en `/`). | Ninguna. |
 | `/login`, `/dashboard`, `/map`, … | Módulo de agua, sin cambios (V10). | Sesión del agua. |
 
@@ -244,7 +244,7 @@ cuadrilla no la ve ni pide nada):
 Solo con rol Administrador; la página va en su propio chunk (`AdminAlerta-*.js`, carga diferida desde
 `PanelPage`). La Sala muestra el enlace «Administración» solo a administradores. Con otro rol del
 equipo, la URL directa dice «La administración de Alerta Cruceña es solo para personas con rol
-Administrador…» con «Volver a la Sala», sin pedir nada a `/api/admin/*`. Cuatro pestañas (flechas
+Administrador…» con «Volver a la Sala», sin pedir nada a `/api/admin/*`. Cinco pestañas (flechas
 izquierda/derecha para moverse entre ellas); todos los mensajes de error de la API se muestran tal cual.
 
 - **Entidades responsables** (`GET/POST /api/admin/entidades`, `PUT /api/admin/entidades/{id}`):
@@ -252,11 +252,12 @@ izquierda/derecha para moverse entre ellas); todos los mensajes de error de la A
   «Activar»/«Desactivar» (manda la entidad completa con `activa` cambiada) y «Nueva entidad» con
   todos los campos vacíos. Sin entidades: «Todavía no hay entidades responsables cargadas. Cargá cada
   una con su nombre y su canal oficial: Alerta Cruceña no sugiere entidades ni contactos.».
-- **Tipos de incidente** (`PUT /api/admin/tipos-incidente/{id}`): un formulario por tipo del catálogo
-  público, con la vigencia por defecto y, en los tipos que penalizan, el factor (milésimas: 1000 = sin
-  recargo) y el radio en metros. Explica que canal desbordado y sumidero tapado no se validan hasta
-  tener factor y radio. Solo se mandan los campos cargados o cambiados; el resultado dice lo que
-  guardó la API («Guardado: factor 3000 (×3), radio 150 m, vigencia 12 h.»).
+- **Tipos de incidente** (`GET /api/admin/tipos-incidente`, `PUT /api/admin/tipos-incidente/{id}`; T35): todos los
+  tipos con los valores guardados, agrupados por categoría; un formulario por tipo con la vigencia por defecto y, en los
+  tipos que penalizan, el factor (milésimas: 1000 = sin recargo) y el radio en metros, que empiezan con lo guardado.
+  Debajo del nombre, «Guardado: factor 3000 (×3), radio 150 m, vigencia 12 h.» (o «factor sin cargar»). Explica que
+  canal desbordado y sumidero tapado no se validan hasta tener factor y radio. Solo se mandan los campos cambiados y no
+  vacíos (vaciar un campo no borra el valor guardado); sin cambios: «Indicá al menos un valor para cambiar.».
 - **Cuentas y roles** (`/api/admin/cuentas*`): búsqueda y páginas de 20; al abrir una cuenta, roles
   con casillas («Guardar roles»; el 409 de la última persona administradora se muestra tal cual),
   historial de roles (quién: «la configuración inicial», «el sistema», vos u otra persona
@@ -266,6 +267,11 @@ izquierda/derecha para moverse entre ellas); todos los mensajes de error de la A
   Amarilla, Naranja y Roja con umbral (mm), ventana (horas), fuente histórica y fecha de calibración;
   se guardan los tres juntos y un umbral vacío deja ese nivel sin calibrar. La API exige la fuente y el
   orden creciente. «Consultar Open-Meteo ahora» muestra «Lectura nueva: &lt;nivel&gt;. &lt;mensaje&gt;» o el error.
+- **Métricas** (`GET /api/admin/metricas?desde&hasta`; T35, D37, D41): período «Últimos 7/30/90/365 días» (30 por
+  defecto). Incidentes reportados en el período, por estado y por categoría; tabla «Tiempo observado por tipo» con
+  reportes, vigencia por defecto y horas hasta validar, derivar y resolver (p50 · p90 y la cantidad de muestras; «Sin
+  datos» sin muestras, nunca un número inventado); rutas pedidas por canal, motor y resultado («No se pidieron rutas en
+  el período.»); órdenes de cuadrilla por estado y por tipo. Sin datos personales ni analítica de terceros.
 - Sin variables de entorno nuevas.
 
 ## Mesa de escenarios (`/panel/escenarios`, PT-64, V40, diseño 02)

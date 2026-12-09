@@ -490,6 +490,12 @@ public static class IncidenteEndpoints
             }))
             .RequireAuthorization(ApiAuthentication.AlertaAdministradorPolicy);
 
+        // T35: the saved defaults of every type (factor, radius, default duration), so the administration shows them.
+        app.MapGet("/api/admin/tipos-incidente", (IIncidenteRepository repositorio, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
+            Seguro(logger, "los tipos de incidente", async () =>
+                Results.Ok(new { data = new { items = (await repositorio.ListarTiposAsync(cancellationToken)).OrderBy(t => t.IdTipo).Select(TipoDto) }, meta = new { } })))
+            .RequireAuthorization(ApiAuthentication.AlertaAdministradorPolicy);
+
         app.MapPut("/api/admin/tipos-incidente/{id:int}", (int id, TipoIncidenteRequest body, System.Security.Claims.ClaimsPrincipal principal, IIncidenteRepository repositorio, AuthAuditService audit, TimeProvider time, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
             Seguro(logger, "el cambio del tipo", async () =>
             {

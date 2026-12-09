@@ -10,6 +10,7 @@ public sealed class ContainerDatabaseSql : IContainerDatabase, IAsyncDisposable
     private readonly DatabaseScriptRunner runner;
     private readonly ContainerDatabaseSettings settings;
     private readonly ConfigurationManager configuration;
+    private readonly string scriptsDirectory;
     private const string SchemaValid = """
         SELECT CASE WHEN NOT EXISTS (
             SELECT 1 FROM (VALUES
@@ -24,9 +25,12 @@ public sealed class ContainerDatabaseSql : IContainerDatabase, IAsyncDisposable
         THEN 1 ELSE 0 END;
         """;
 
-    public ContainerDatabaseSql(ContainerDatabaseSettings settings)
+    public ContainerDatabaseSql(ContainerDatabaseSettings settings) : this(settings, "/app/ScriptDatabase") { }
+
+    internal ContainerDatabaseSql(ContainerDatabaseSettings settings, string scriptsDirectory)
     {
         this.settings = settings;
+        this.scriptsDirectory = scriptsDirectory;
         master = new SqlConnection(new SqlConnectionStringBuilder(settings.ConnectionString)
         { InitialCatalog = "master", Pooling = false }.ConnectionString);
         configuration = new ConfigurationManager();
@@ -66,8 +70,58 @@ public sealed class ContainerDatabaseSql : IContainerDatabase, IAsyncDisposable
     {
         // Runner diagnostics contain only fixed script names/timings; its result may contain
         // raw SQL exceptions. Deliberately discard Message and never log exceptions here.
-        var result = await runner.RunAsync("/app/ScriptDatabase", timeoutOverride: 600);
+        var result = await runner.RunAsync(scriptsDirectory, timeoutOverride: 600);
         return result.Succeeded;
+    }
+
+    public async Task<IReadOnlyCollection<string>> AppliedScriptsAsync()
+    {
+        // The registry comes from its own idempotent script, so the table is defined in one place only.
+        if (!(await runner.RunAsync(scriptsDirectory, DatabaseScriptRunner.ScriptRegistro, timeoutOverride: 600)).Succeeded)
+            throw new InvalidOperationException();
+        await master.ChangeDatabaseAsync("VisorDatosSIG");
+        try
+        {
+            await using var command = master.CreateCommand();
+            command.CommandText = "SELECT Script FROM dbo.ScriptsAplicados;";
+            command.CommandTimeout = 610;
+            var applied = new List<string>();
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync()) applied.Add(reader.GetString(0));
+            return applied;
+        }
+        finally { await master.ChangeDatabaseAsync("master"); }
+    }
+
+    public async Task RecordAppliedAsync(IReadOnlyList<string> scripts)
+    {
+        foreach (var script in scripts) await RecordAsync(script);
+    }
+
+    public async Task<bool> ApplyScriptAsync(string script)
+    {
+        // Same discipline as RunScriptsAsync: the runner message may carry raw SQL text, so only the outcome is used.
+        var result = await runner.RunAsync(scriptsDirectory, script, timeoutOverride: 600);
+        if (!result.Succeeded) return false;
+        await RecordAsync(script);
+        return true;
+    }
+
+    private async Task RecordAsync(string script)
+    {
+        await master.ChangeDatabaseAsync("VisorDatosSIG");
+        try
+        {
+            await using var command = master.CreateCommand();
+            command.CommandTimeout = 610;
+            command.Parameters.Add("@script", System.Data.SqlDbType.NVarChar, 200).Value = script;
+            command.CommandText = """
+                IF NOT EXISTS (SELECT 1 FROM dbo.ScriptsAplicados WHERE Script = @script)
+                    INSERT dbo.ScriptsAplicados (Script) VALUES (@script);
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+        finally { await master.ChangeDatabaseAsync("master"); }
     }
 
     public async Task HardenAsync()
@@ -75,7 +129,8 @@ public sealed class ContainerDatabaseSql : IContainerDatabase, IAsyncDisposable
         await master.ChangeDatabaseAsync("VisorDatosSIG");
         try
         {
-            // Fresh database only: every account so far came from the approved scripts.
+            // Fresh database only. The scripts no longer create accounts (T35); disabling any that exist stays as a guard
+            // so that the generated administrator is the only active account.
             await using (var disable = master.CreateCommand())
             {
                 disable.CommandText = "UPDATE dbo.Usuarios SET Activo = 0;";
@@ -92,11 +147,10 @@ public sealed class ContainerDatabaseSql : IContainerDatabase, IAsyncDisposable
             await using var permissions = master.CreateCommand();
             permissions.CommandTimeout = 600;
             permissions.Parameters.AddWithValue("@id", admin.Id);
-            permissions.CommandText = """
+            permissions.CommandText = $"""
                 SET XACT_ABORT ON;
                 BEGIN TRANSACTION;
-                INSERT dbo.UsuarioMenu(IdUsuario,IdMenu,PuedeVer,PuedeCrear,PuedeEditar,PuedeEliminar)
-                SELECT @id,IdMenu,1,1,1,1 FROM dbo.MenuOpciones WHERE Estado=1;
+                {AdministradorInicial.MenusSql}
                 IF NOT EXISTS (SELECT 1 FROM dbo.MenuOpciones WHERE Estado=1)
                     THROW 51000, 'Bootstrap security setup failed.', 1;
                 IF (SELECT COUNT(*) FROM dbo.Usuarios WHERE Activo=1) <> 1

@@ -2,8 +2,8 @@ import type { CuentaAlerta } from "./alertaAuth";
 import { leer } from "./alertaEquipo";
 
 /**
- * Alerta Cruceña administration (Administrador only; T34): responsible entities and incident types
- * (`backend/docs/incidentes.md`), accounts and roles (`backend/docs/cuentas.md`). The rain thresholds live in
+ * Alerta Cruceña administration (Administrador only; T34, T35): responsible entities and incident types
+ * (`backend/docs/incidentes.md`), accounts and roles (`backend/docs/cuentas.md`), operational metrics. The rain thresholds live in
  * `alertaClima.ts`. API refusals keep their `detail` (`ApiError`), so the screens show them as returned.
  */
 
@@ -18,7 +18,10 @@ export interface EntidadAdmin {
   activa: boolean;
 }
 export type DatosEntidad = Omit<EntidadAdmin, "idEntidad">;
-/** Response of `PUT /api/admin/tipos-incidente/{id}`; `factorPenalizacion` in thousandths (1000 = ×1). */
+/**
+ * An item of `GET /api/admin/tipos-incidente` and the response of `PUT /api/admin/tipos-incidente/{id}`, with the saved
+ * values; `factorPenalizacion` in thousandths (1000 = ×1). Factor and radius stay null until an administrator sets them.
+ */
 export interface TipoAdmin {
   idTipo: number;
   codigo: string;
@@ -53,7 +56,54 @@ export async function listarEntidades(): Promise<EntidadAdmin[]> {
 export const crearEntidad = (datos: DatosEntidad) => leer<EntidadAdmin>("/api/admin/entidades", json("POST", datos));
 export const actualizarEntidad = (id: number, datos: DatosEntidad) => leer<EntidadAdmin>(`/api/admin/entidades/${id}`, json("PUT", datos));
 
+/** Category names of the catalog (`CategoriasIncidente` in the API), in its order. */
+export const CATEGORIAS_INCIDENTE = [
+  { categoria: "AguaDrenaje", nombre: "Agua y drenaje" },
+  { categoria: "TransitoVias", nombre: "Tránsito y vías" },
+  { categoria: "ServiciosLimpieza", nombre: "Servicios y limpieza" },
+  { categoria: "Riesgo", nombre: "Riesgo" },
+] as const;
+
+/** `GET /api/admin/tipos-incidente` (T35): every type with its saved default duration, factor and radius. */
+export async function listarTipos(): Promise<TipoAdmin[]> {
+  return (await leer<{ items: TipoAdmin[] }>("/api/admin/tipos-incidente")).items ?? [];
+}
 export const actualizarTipo = (id: number, cambio: CambioTipo) => leer<TipoAdmin>(`/api/admin/tipos-incidente/${id}`, json("PUT", cambio));
+
+/** Observed hours (p50 = median; p90: 9 of 10 took that long or less); null without samples. */
+export interface MedidaHoras { muestras: number; p50: number | null; p90: number | null }
+export interface MetricaTipo {
+  idTipo: number;
+  codigo: string;
+  nombre: string;
+  categoria: string;
+  cantidad: number;
+  vigenciaPorDefectoHoras: number;
+  horasHastaValidar: MedidaHoras;
+  horasHastaDerivar: MedidaHoras;
+  horasHastaResolver: MedidaHoras;
+}
+/** `GET /api/admin/metricas` (T35, D37, D41): operational metrics from our own data, without personal data. */
+export interface Metricas {
+  periodo: { desde: string; hasta: string };
+  incidentes: {
+    total: number;
+    porEstado: Record<string, number>;
+    porCategoria: { categoria: string; nombre: string; cantidad: number }[];
+    porTipo: MetricaTipo[];
+  };
+  rutas: { total: number; items: { canal: string; motor: string; resultado: string; cantidad: number }[] };
+  ordenesCuadrilla: { total: number; porEstado: Record<string, number>; porTipo: Record<string, number> };
+}
+
+/** Without a window the API uses the last 30 days; `desde`/`hasta` are ISO 8601 (at most 366 days apart). */
+export function obtenerMetricas(periodo: { desde?: string; hasta?: string } = {}): Promise<Metricas> {
+  const params = new URLSearchParams();
+  if (periodo.desde) params.set("desde", periodo.desde);
+  if (periodo.hasta) params.set("hasta", periodo.hasta);
+  const query = params.toString();
+  return leer<Metricas>(`/api/admin/metricas${query ? `?${query}` : ""}`);
+}
 
 export function listarCuentas({ q = "", page = 1, pageSize = CUENTAS_PAGE_SIZE }: { q?: string; page?: number; pageSize?: number } = {}): Promise<PaginaCuentas> {
   const params = new URLSearchParams();

@@ -32,14 +32,19 @@ public sealed class ContainerDatabaseSettings
         {
             var adminPassword = read("SIG_BOOTSTRAP_ADMIN_PASSWORD");
             var username = (read("SIG_BOOTSTRAP_ADMIN_USERNAME") ?? "sig-admin").Trim();
-            if (string.IsNullOrWhiteSpace(adminPassword) || adminPassword.Length < 16 ||
-                !adminPassword.Any(char.IsUpper) || !adminPassword.Any(char.IsLower) ||
-                !adminPassword.Any(char.IsDigit) || !adminPassword.Any(c => !char.IsLetterOrDigit(c) && !char.IsWhiteSpace(c)) ||
-                username.Length is < 1 or > 50 || new[] { "admin", "Juan", "Pedro" }.Contains(username, StringComparer.OrdinalIgnoreCase))
+            if (!AdministradorInicial.ClaveRobusta(adminPassword) || !AdministradorInicial.LoginValido(username))
                 throw new InvalidOperationException("Required container runtime secrets are missing or invalid.");
-            settings.adminRequest = new(username, "Administrador", adminPassword, ["Administrador"]);
+            settings.adminRequest = AdministradorInicial.Solicitud(username, adminPassword!);
         }
         return settings;
+    }
+
+    /// <summary>Settings for an explicit connection (SQL Server tests in CI); the same admin rules as <see cref="Create"/>.</summary>
+    internal static ContainerDatabaseSettings ForConnection(string connectionString, string adminLogin, string adminPassword)
+    {
+        if (!AdministradorInicial.ClaveRobusta(adminPassword) || !AdministradorInicial.LoginValido(adminLogin))
+            throw new InvalidOperationException("Required container runtime secrets are missing or invalid.");
+        return new ContainerDatabaseSettings(connectionString, null) { adminRequest = AdministradorInicial.Solicitud(adminLogin.Trim(), adminPassword) };
     }
 
     public void Apply(Action<string, string?> write)
@@ -68,6 +73,12 @@ public interface IContainerDatabase
     Task<bool> RunScriptsAsync();
     Task HardenAsync();
     Task MarkAsync();
+    /// <summary>Scripts recorded in <c>dbo.ScriptsAplicados</c>; creates the (empty) registry first when it is missing.</summary>
+    Task<IReadOnlyCollection<string>> AppliedScriptsAsync();
+    /// <summary>Records scripts that already ran (fresh database).</summary>
+    Task RecordAppliedAsync(IReadOnlyList<string> scripts);
+    /// <summary>Runs one idempotent script and records it only when it succeeded.</summary>
+    Task<bool> ApplyScriptAsync(string script);
 }
 
 public static class ContainerDatabaseBootstrap
@@ -82,9 +93,14 @@ public static class ContainerDatabaseBootstrap
             if (state.Exists)
             {
                 if (!state.ValidMarker || !state.ValidSchema) throw new InvalidOperationException();
+                // T35: an initialized database gets the idempotent scripts (11+) it is missing, in order. Accounts,
+                // passwords, roles and menus are not touched, and the water-module scripts 01–10 never run again.
+                foreach (var script in DatabaseScriptRunner.Pendientes(await database.AppliedScriptsAsync()))
+                    if (!await database.ApplyScriptAsync(script)) throw new InvalidOperationException();
                 return 0;
             }
             if (!await database.RunScriptsAsync()) throw new InvalidOperationException();
+            await database.RecordAppliedAsync(DatabaseScriptRunner.ScriptsIdempotentes);
             await database.HardenAsync();
             await database.MarkAsync();
             return 0;

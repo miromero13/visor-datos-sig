@@ -39,6 +39,14 @@ public sealed class SqlCuentaRepository(IConfiguration configuration) : ICuentaR
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
             DECLARE @id UNIQUEIDENTIFIER = (SELECT IdCuenta FROM dbo.Cuentas WITH (UPDLOCK, HOLDLOCK) WHERE GoogleSub = @sub);
+            -- T35: an active account without Google identity whose email matches (the ADMIN_EMAIL account) takes this
+            -- verified Google identity, so the first administrator keeps one account whichever way they sign in.
+            IF @id IS NULL AND @verificado = 1
+            BEGIN
+                SET @id = (SELECT TOP (1) IdCuenta FROM dbo.Cuentas WITH (UPDLOCK, HOLDLOCK)
+                           WHERE GoogleSub IS NULL AND Estado = 'Activa' AND LOWER(Email) = LOWER(@email) ORDER BY FechaAlta);
+                IF @id IS NOT NULL UPDATE dbo.Cuentas SET GoogleSub = @sub WHERE IdCuenta = @id;
+            END
             IF @id IS NULL
             BEGIN
                 SET @id = NEWID();

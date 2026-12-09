@@ -161,3 +161,39 @@ desactivado o configurá Traefik para no guardar la query
 versión de Traefik que usa Coolify); si no, el token
 del hub queda en ese log. El token vence con la sesión de acceso (minutos), pero el
 log no debe guardarlo.
+
+## Sin cuentas precargadas ni simulaciones (T35, S11)
+
+- Ningún script de `ScriptDatabase/` crea usuarios. Versiones anteriores de los scripts `01` y `07` creaban `admin`,
+  `Juan` y `Pedro` con contraseñas publicadas en el repositorio; ya no, y `03_Crear_Usuario.md` no publica ninguna
+  contraseña.
+- La primera cuenta administradora sale de `ADMIN_EMAIL` + `ADMIN_PASSWORD` (o `ADMIN_PASSWORD_FILE`) al arrancar la
+  API (S12, `cuentas.md`): una sola cuenta, con rol `Administrador` en Alerta Cruceña y en el módulo de agua, que nunca
+  se sobrescribe. La contraseña cumple la misma política que la de `--container-bootstrap` (16 caracteres con
+  mayúscula, minúscula, dígito y símbolo); no se escribe en logs ni en mensajes, tampoco su largo. Es un secreto en la
+  configuración del recurso: cambiarla en la web al primer ingreso y quitar la variable. Alternativas sin variables:
+  `--container-bootstrap` (clave aleatoria, Compose) y `--create-admin <login>` (clave por la entrada estándar, una
+  sola vez, se niega si ya hay un administrador activo). `admin`, `Juan` y `Pedro` quedan reservados en esos dos.
+- Los scripts nunca borran ni desactivan filas existentes. Una base que todavía tiene esas cuentas se arregla con el
+  procedimiento manual de `ScriptDatabase/03_Crear_Usuario.md` (respaldo, `UPDATE dbo.Usuarios SET Activo = 0 …`,
+  nuevo administrador).
+- Se quitó `POST /api/migrations/codigos-fijos/simulate-states` (y `CodigoFijoSimulationService`): cambiaba al azar
+  el estado de los códigos fijos de la base real. Ahora responde `404` como cualquier ruta inexistente.
+
+## Salud de la API: `GET /healthz` (T35)
+
+Anónimo, sin límite de tasa y con `Cache-Control: no-store`. Responde siempre `200` mientras el proceso vive:
+
+```json
+{ "estado": "ok", "listo": true, "baseDatos": true, "grafo": true }
+```
+
+- `baseDatos`: `ISqlConnectionProbe` abre una conexión a SQL Server en a lo sumo 3 segundos; si falla, tarda más o
+  falta la cadena de conexión, `false`. El motivo no sale en la respuesta (solo en el log, como metadatos del proveedor).
+- `grafo`: hay un grafo vial vigente cargado (`GrafoVigenteService`); sin él, las rutas responden 503.
+- `listo`: las dos anteriores.
+
+No devuelve versión, nombre de servidor, cadena de conexión, mensaje de excepción ni cuentas. Para el healthcheck del
+contenedor (la imagen no trae `curl` ni `wget`): `dotnet /app/VisorDatosSig.Api.dll --healthcheck [url]` pide
+`http://127.0.0.1:8080/healthz` (o la URL dada), sale con `0` ante un `2xx` en 5 segundos y con `1` y la línea fija
+«Health check failed.» si no (`SaludTests`). El bloque de Compose propuesto está en `sqlserver-compose.md`.

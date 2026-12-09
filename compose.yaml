@@ -97,6 +97,12 @@ services:
       # the e-mails of the first administrators (personal data: only in the deployment configuration).
       GoogleAuth__ClientIds: ${GoogleAuth__ClientIds:-}
       AlertaCrucena__AdministradoresIniciales: ${AlertaCrucena__AdministradoresIniciales:-}
+      # First administrator (T35, backend/docs/cuentas.md): created once at API startup when both are set; an existing
+      # account is never changed. ADMIN_PASSWORD is a secret: set it in Coolify, change it on first sign-in, then
+      # remove it. ADMIN_PASSWORD_FILE (wins) only works with a file mounted into this service.
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_PASSWORD_FILE: ${ADMIN_PASSWORD_FILE:-}
       # Road graph (alerta-core): folder of the alerta-grafo-data volume, plus tuning.
       Ruteo__DirectorioGrafo: /app/grafo
       Ruteo__ToleranciaMetros: ${Ruteo__ToleranciaMetros:-}

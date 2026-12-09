@@ -476,6 +476,31 @@ public sealed class IncidenteEndpointTests
     // ---- Administración ----
 
     [Fact]
+    public async Task Administrators_read_every_type_with_its_saved_defaults_T35()
+    {
+        await using var host = await IncidentesHost.StartAsync();
+        var (admin, _) = await host.ConRoles(RolesAlerta.Administrador);
+        var (validador, _) = await host.ConRoles(RolesAlerta.Validador);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Get(null, "/api/admin/tipos-incidente")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Get(validador, "/api/admin/tipos-incidente")).StatusCode);
+
+        var antes = (await IncidentesHost.Data(await host.Get(admin, "/api/admin/tipos-incidente"))).GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(Enumerable.Range(1, 15), antes.Select(t => t.GetProperty("idTipo").GetInt32()));
+        Assert.Equal(
+            ["idTipo", "codigo", "categoria", "nombre", "restriccionRuteo", "factorPenalizacion", "radioPenalizacionM", "vigenciaPorDefectoHoras", "vigenciaHastaResolver", "muestraAvisoSeguridad"],
+            antes[0].EnumerateObject().Select(p => p.Name));
+        var sumidero = antes[1];
+        Assert.Equal(("SumideroTapado", "AguaDrenaje", "Penalizacion", JsonValueKind.Null, JsonValueKind.Null, 168, false),
+            (sumidero.GetProperty("codigo").GetString(), sumidero.GetProperty("categoria").GetString(), sumidero.GetProperty("restriccionRuteo").GetString(),
+             sumidero.GetProperty("factorPenalizacion").ValueKind, sumidero.GetProperty("radioPenalizacionM").ValueKind, sumidero.GetProperty("vigenciaPorDefectoHoras").GetInt32(), sumidero.GetProperty("vigenciaHastaResolver").GetBoolean()));
+        Assert.True(antes[CalleBloqueada - 1].GetProperty("vigenciaHastaResolver").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.OK, (await host.Host.Send(HttpMethod.Put, "/api/admin/tipos-incidente/2", admin, new { factorPenalizacion = 3000, radioPenalizacionM = 150, vigenciaPorDefectoHoras = 12 })).StatusCode);
+        var despues = (await IncidentesHost.Data(await host.Get(admin, "/api/admin/tipos-incidente"))).GetProperty("items")[1];
+        Assert.Equal((3000, 150, 12), (despues.GetProperty("factorPenalizacion").GetInt32(), despues.GetProperty("radioPenalizacionM").GetInt32(), despues.GetProperty("vigenciaPorDefectoHoras").GetInt32()));
+    }
+
+    [Fact]
     public async Task Administrators_manage_entities_and_type_defaults_with_an_audit_line()
     {
         var logs = new CapturedLogs();

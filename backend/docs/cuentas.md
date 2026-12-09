@@ -27,9 +27,47 @@ Y = latitud), borra la columna vieja, renombra `GeomPlano` a `Geom`, la deja
 `geometry` no hace nada. No hace falta ningún paso manual: basta
 `--migrate-database`. Probado en CI (`SqlCuentaRepositoryTests`).
 
-### Primera persona administradora (configuración)
+### Primera persona administradora: `ADMIN_EMAIL` y `ADMIN_PASSWORD` (T35, S12)
 
-El script no crea cuentas. La primera administradora sale de la configuración:
+Ningún script crea cuentas (ni de Alerta Cruceña ni del módulo de agua; las precargadas `admin`, `Juan` y `Pedro` se
+quitaron). En una base nueva, **esta es la forma** de tener la primera cuenta administradora:
+
+- Variables del recurso (o del `.env` local): `ADMIN_EMAIL` y `ADMIN_PASSWORD`, o `ADMIN_PASSWORD_FILE` (ruta a un
+  archivo con la contraseña; gana sobre `ADMIN_PASSWORD`). Se leen con la configuración normal de .NET.
+- Al arrancar la API (también en `--container-api`, después de que `init` aplicó los scripts), si no existe un
+  usuario local con ese login ni una cuenta con ese correo (sin distinguir mayúsculas), crea **en una sola
+  transacción** (bloqueo de aplicación + lectura serializable: varias instancias que arrancan juntas crean una sola):
+  - el usuario local `dbo.Usuarios` con login = el correo (en minúsculas), la contraseña con el mismo hash que todo
+    usuario local (`UserManagementService.HashPassword`: PBKDF2-SHA256, sal aleatoria, 100000 iteraciones), el rol
+    `Administrador` del módulo de agua y todos los menús activos;
+  - la cuenta de Alerta Cruceña vinculada a ese usuario (D30) con ese correo, sin Google, y el rol `Administrador`
+    (historial `AsignadoPor = 'configuracion'`).
+  - Log `AdministradorInicialCreado` (`login = cuenta:<id>`, `reason = usuario:<id>`), sin correo ni contraseña.
+- La persona entra con el correo y la contraseña en el panel (`POST /api/auth/alerta/local`, «Ingresar con usuario
+  local» en `/panel`) y en el módulo de agua (`POST /api/auth/login`). Si después entra con Google con el **mismo
+  correo verificado**, llega a la misma cuenta: `UpsertGoogleAsync` le asigna esa identidad de Google a la cuenta
+  activa sin Google cuyo correo coincide (solo la crea este arranque).
+- **Nunca cambia una cuenta existente**: si el login o el correo ya existen (de un arranque anterior, de Google o de
+  la web), no toca contraseña, roles ni estado y escribe una sola línea: «Administrador inicial: ya existe una cuenta
+  con ADMIN_EMAIL; no se modificó.». Reiniciar la API es un no-op.
+- **La API no arranca** (código 1, una línea fija en la salida de error, sin la contraseña ni su largo) si hay solo
+  una de las dos variables, si `ADMIN_EMAIL` no es un correo de hasta 50 caracteres (`dbo.Usuarios.Login`), si la
+  contraseña no tiene al menos 16 caracteres con mayúscula, minúscula, dígito y símbolo (la misma política que
+  `--container-bootstrap`), si `ADMIN_PASSWORD_FILE` no se puede leer o si la base no permite crear la cuenta.
+- Sin ninguna de las dos no se crea nada; si la base no tiene una cuenta administradora activa, la API lo advierte
+  en el log y arranca igual.
+- **Después del primer ingreso**: cambiar la contraseña en la web («Cambiar contraseña» del perfil del módulo de agua;
+  vale para el panel, que usa el mismo usuario local) y borrar `ADMIN_PASSWORD` del `.env` o de Coolify. Dejarla no
+  cambia nada (la cuenta ya existe), pero el valor viejo seguiría guardado en la configuración del recurso.
+- Bases que todavía tienen las cuentas precargadas `admin`, `Juan` y `Pedro`: desactivarlas con el procedimiento de
+  `ScriptDatabase/03_Crear_Usuario.md`; `ADMIN_EMAIL` no las toca.
+
+Prueban esto `AdministradorEntornoTests` (en memoria) y `ContainerDatabaseSqlTests` (SQL Server, solo CI: una sola
+cuenta con cuatro arranques simultáneos, ingreso local, mismo id al entrar con Google).
+
+### Otras administradoras por correo de Google (configuración)
+
+Además de la anterior, otras administradoras pueden salir de la configuración:
 
 - `AlertaCrucena__AdministradoresIniciales`: correos de Google separados por comas
   (sin distinguir mayúsculas; se ignoran espacios y entradas vacías).
@@ -190,6 +228,7 @@ después de `UseAuthorization()`. No limita solicitudes sin cuenta.
 - `Jwt__SigningKey` (ya existente).
 - `CORS_ALLOWED_ORIGINS` (ya existente; `https://alerta.devhooh.com`).
 - `AlertaCrucena__AdministradoresIniciales`: correos de Google verificados de las primeras administradoras, separados por comas.
+- `ADMIN_EMAIL` y `ADMIN_PASSWORD` (o `ADMIN_PASSWORD_FILE`): primera cuenta administradora con usuario local (arriba).
 - Opcionales: `RateLimits__PorCuenta__PermitLimit`, `RateLimits__PorCuenta__WindowSeconds`,
   `RateLimits__Login__MaxFallosPorUsuario`, `RateLimits__Login__MaxFallosPorIp`, `RateLimits__Login__VentanaSegundos`.
 - Web: `VITE_GOOGLE_CLIENT_ID` (ver `frontend/docs/deployment.md`).
@@ -197,7 +236,7 @@ después de `UseAuthorization()`. No limita solicitudes sin cuenta.
 ## Pruebas
 
 - Sin SQL Server: `GoogleAuthEndpointTests`, `CuentaEndpointTests`,
-  `AdministradoresInicialesTests`, `AdminCuentaLocalTests`, `UltimoAdministradorTests`,
+  `AdministradoresInicialesTests`, `AdministradorEntornoTests`, `AdminCuentaLocalTests`, `UltimoAdministradorTests`,
   `LogoutDispositivoTests`,
   `LoginThrottleTests`, `LocalLoginRegressionTests`, `GoogleSigningKeysTests`,
   `CuentasScriptTests` (JWKS falso y repositorio en memoria).

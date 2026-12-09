@@ -64,6 +64,18 @@ Commands below assume macOS/Linux and a .NET 10 SDK. ASP.NET Core does not load 
     dotnet run --project VisorDatosSig.Api/VisorDatosSig.Api.csproj -- --migrate-database /path/to/ScriptDatabase
     ```
 
+    The scripts create no user account (T35). The first administrator comes from `ADMIN_EMAIL` + `ADMIN_PASSWORD` at
+    API startup (see «Variables de entorno» and `docs/cuentas.md`). Without them, create a water-module administrator
+    once with `--create-admin <login>`, which reads the password as one line on standard input and refuses while an active
+    Administrador exists. Procedure, password rules and what to do with databases that still have the former seeded
+    accounts (`admin`, `Juan`, `Pedro`): `../ScriptDatabase/03_Crear_Usuario.md`.
+
+    ```sh
+    stty -echo; IFS= read -r CLAVE; stty echo
+    printf '%s\n' "$CLAVE" | dotnet run --project VisorDatosSig.Api/VisorDatosSig.Api.csproj -- --create-admin <login>
+    unset CLAVE
+    ```
+
 5. Compile the API and run its tests:
 
    ```sh
@@ -76,6 +88,9 @@ Commands below assume macOS/Linux and a .NET 10 SDK. ASP.NET Core does not load 
    ```sh
    dotnet run --project VisorDatosSig.Api/VisorDatosSig.Api.csproj
    ```
+
+   `GET /healthz` (anonymous) answers `{"estado":"ok","listo":…,"baseDatos":…,"grafo":…}` without any detail; inside
+   the image, `dotnet VisorDatosSig.Api.dll --healthcheck` exits 0 when it answers (see `docs/seguridad.md`).
 
 ## Variables de entorno
 
@@ -158,6 +173,19 @@ export GoogleAuth__ClientIds__1=<id-cliente-web>
 # Correos de Google verificados que reciben el rol Administrador al entrar, separados por comas. Opcional; sin valor
 # por defecto. No es secreto, pero es dato personal: va solo en la configuración del despliegue.
 export AlertaCrucena__AdministradoresIniciales=<correo-1>,<correo-2>
+
+# --- Administrador inicial (T35; ver docs/cuentas.md) ---
+# Correo de la primera cuenta administradora: al arrancar, la API crea una sola cuenta con este correo como usuario
+# local (dbo.Usuarios, rol Administrador del módulo de agua) vinculada a una cuenta de Alerta Cruceña con rol
+# Administrador; nunca cambia una cuenta que ya exista. Opcional; sin valor por defecto (sin él no se crea nada). Si se
+# da solo una de las dos, la API no arranca. Hasta 50 caracteres. No es secreto, pero es dato personal.
+export ADMIN_EMAIL=<correo-de-la-administradora>
+# Contraseña inicial de esa cuenta (al menos 16 caracteres con mayúscula, minúscula, dígito y símbolo; si no, la API no
+# arranca). Opcional; sin valor por defecto. Secreto: cambiarla en la web al primer ingreso y quitar la variable.
+export ADMIN_PASSWORD=<secreto>
+# Ruta a un archivo con esa contraseña; gana sobre ADMIN_PASSWORD. Opcional; sin valor por defecto. No es secreto (el
+# archivo sí lo es).
+export ADMIN_PASSWORD_FILE=<ruta-al-archivo>
 
 # --- Ruteo (red vial, alerta-core) ---
 # Carpeta con los archivos de grafo publicados (ArchivosGrafo.Ruta se resuelve por nombre de archivo). Opcional; sin
