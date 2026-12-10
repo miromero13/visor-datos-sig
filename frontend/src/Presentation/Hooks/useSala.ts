@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ApiError, ESTADOS_ACTIVOS, listarBandeja, restriccionesSinRemapear, restriccionesVigentes,
-  type Bandeja, type FiltroBandeja, type IncidenteEquipo, type RestriccionSinRemapear, type RestriccionVigente,
+  ApiError, ESTADOS_ACTIVOS, listarBandeja, listarDuplicados, restriccionesSinRemapear, restriccionesVigentes,
+  type Bandeja, type FiltroBandeja, type IncidenteEquipo, type ParDuplicado, type RestriccionSinRemapear, type RestriccionVigente,
 } from "@/Application/Services/alertaEquipo";
 import { RESULTADO_TEXTO, listarOrdenesAbiertas, nombreCuadrilla, type EjecucionOrden, type OrdenEquipo } from "@/Application/Services/alertaCuadrillas";
 import { conectarOperacion, type ConexionOperacion, type EstadoConexion, type EventoOperacion } from "@/Infrastructure/Realtime/operacionHub";
@@ -73,6 +73,11 @@ export function eventoDeOperacion(nombre: EventoOperacion, payload: unknown): Om
     }
     case "AlertaLluviaActualizada":
       return { ...base, grupo: "lluvia", titulo: "Alerta de lluvia", detalle: texto(datos.mensaje) };
+    // Crew GPS (C7): positions are not listed in the feed (see `onEvento`); the end of a shift is.
+    case "PosicionCuadrillaActualizada":
+      return { ...base, grupo: "cuadrillas", titulo: "Posición de cuadrilla", detalle: texto(datos.nombre) };
+    case "TurnoCuadrillaTerminado":
+      return { ...base, grupo: "cuadrillas", titulo: "Turno de cuadrilla terminado", detalle: texto(datos.nombre) };
   }
 }
 
@@ -81,9 +86,10 @@ let secuenciaEvento = 0;
 /**
  * State of the Sala de situación (PT-21): the inbox with its filters, the map of pending and active incidents, the
  * active and un-remapped restrictions, and the live hub `/hubs/operacion` that keeps them in sync. With `ordenes`
- * (Validador or Administrador, T23) it also loads every open crew order for the map and reacts to the order events.
+ * (Validador or Administrador, T23) it also loads every open crew order for the map and reacts to the order events; with
+ * `duplicados` (same roles, T53) the suggested duplicate pairs of `GET /api/incidentes/duplicados` (C3).
  */
-export function useSala({ ordenes = false }: { ordenes?: boolean } = {}) {
+export function useSala({ ordenes = false, duplicados: conDuplicados = false }: { ordenes?: boolean; duplicados?: boolean } = {}) {
   const [filtro, setFiltro] = useState<FiltroBandeja>({ estados: ["Pendiente"], categoria: null, idTipo: null });
   const [bandeja, setBandeja] = useState<Bandeja | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -105,6 +111,9 @@ export function useSala({ ordenes = false }: { ordenes?: boolean } = {}) {
   const filtroRef = useRef(filtro);
   filtroRef.current = filtro;
   const conexionRef = useRef<ConexionOperacion | null>(null);
+  /** Suggested duplicate pairs (C3); null until loaded or when the role cannot list them. */
+  const [duplicados, setDuplicados] = useState<ParDuplicado[] | null>(null);
+  const [errorDuplicados, setErrorDuplicados] = useState("");
   /** Live events feed, newest first (T41b); starts empty each session. */
   const [eventos, setEventos] = useState<EventoSala[]>([]);
 
@@ -135,13 +144,19 @@ export function useSala({ ordenes = false }: { ordenes?: boolean } = {}) {
       listarOrdenesAbiertas()
         .then((result) => { if (activo) setOrdenesAbiertas(result); })
         .catch(() => { if (activo) setOrdenesAbiertas(null); });
+    if (conDuplicados)
+      listarDuplicados()
+        .then((result) => { if (activo) { setDuplicados(result); setErrorDuplicados(""); } })
+        .catch((cause) => { if (activo) setErrorDuplicados(mensaje(cause, "No pudimos cargar los duplicados sugeridos.")); });
     return () => { activo = false; };
-  }, [version, ordenes]);
+  }, [version, ordenes, conDuplicados]);
 
   useEffect(() => {
     let timer: number | undefined;
     const programar = () => { window.clearTimeout(timer); timer = window.setTimeout(recargar, SALA_RECARGA_MS); };
     const onEvento = (nombre: EventoOperacion, payload: unknown) => {
+      // A crew position arrives every few seconds: it moves markers (T58), it is not news for the feed nor a reload.
+      if (nombre === "PosicionCuadrillaActualizada") return;
       const evento: EventoSala = { id: `ev-${++secuenciaEvento}-${Date.now()}`, at: new Date().toISOString(), ...eventoDeOperacion(nombre, payload) };
       setEventos((previous) => [evento, ...previous].slice(0, SALA_EVENTOS_MAX));
       if (nombre === "IncidenteReportado") {
@@ -164,6 +179,7 @@ export function useSala({ ordenes = false }: { ordenes?: boolean } = {}) {
         programar();
         return;
       }
+      if (nombre === "TurnoCuadrillaTerminado") return;
       if (nombre === "AlertaLluviaActualizada") {
         const mensaje = (payload as { mensaje?: string } | null)?.mensaje;
         if (mensaje) setAnuncio(`Alerta de lluvia: ${mensaje}`);
@@ -196,6 +212,6 @@ export function useSala({ ordenes = false }: { ordenes?: boolean } = {}) {
 
   return {
     filtro, setFiltro, bandeja, cargando, error, mapa, vigentes, sinRemapear, grafoNoDisponible, conexion, anuncio, setAnuncio, nuevos, cambio,
-    ordenesAbiertas, cambioOrden, eventos, version, recargar, cargarMas, reconectar: () => void conexionRef.current?.reintentar(),
+    ordenesAbiertas, cambioOrden, duplicados, errorDuplicados, eventos, version, recargar, cargarMas, reconectar: () => void conexionRef.current?.reintentar(),
   };
 }

@@ -127,7 +127,7 @@ En `/`, debajo de los incidentes:
   del servidor de mapas propio y todo lo demás flota encima como paneles de vidrio: barra superior
   (marca, estado en vivo y hora de Santa Cruz; isla de lluvia con el estado real de
   `/api/public/clima/alerta`; «Buscar o ejecutar… ⌘K», «Capas», «?», enlaces y «Tu cuenta»),
-  panel izquierdo de 360 px (pestañas, detalle del incidente u orden arriba y la cola debajo),
+  panel izquierdo de 360 px («Bandeja de reportes», ver abajo),
   panel derecho de 320 px («Eventos en vivo»), controles de zoom, leyenda y avisos. La cámara
   usa `setPadding` para centrar en el área visible entre los paneles. Debajo de `lg` los paneles
   pasan a una hoja inferior con el selector «Bandeja / Eventos».
@@ -135,16 +135,37 @@ En `/`, debajo de los incidentes:
   lluvia), con filtros y «Pausar flujo». No hay historial en la API: la lista empieza vacía en
   cada sesión.
 - Paleta ⌘K / Ctrl K: acciones, incidentes, órdenes y lugares (Photon del servidor de mapas).
-  Atajos: J/K siguiente y anterior, Esc cierra, 1–4 pestañas, L capas, ? ayuda. «Capas» muestra
+  Atajos: J/K siguiente y anterior, Esc cierra, L capas, ? ayuda; en la tarjeta del reporte
+  activo V valida, R abre los motivos de rechazo, F fusiona con el duplicado sugerido, B/P
+  eligen bloqueo o penalización y 1–4 la vigencia; ← → cambian de pestaña con el foco en las
+  pestañas. Órdenes, Análisis y Lluvia se abren desde el control compacto «Vistas de la Sala» y
+  desde la paleta (ya no con 1–4). «Capas» muestra
   u oculta incidentes, restricciones, órdenes y puntos GPS de ejecuciones.
 - Velocidad: `precargarMapa` (`mapServer.ts`) abre la conexión con el servidor de mapas, carga
   MapLibre, el estilo y la cabecera del PMTiles mientras se verifica la sesión (`/panel`) o al
   entrar al mapa público (`/`).
 - Partes del diseño 01 sin construir porque no hay datos reales ni API: línea de tiempo y
-  «Repetir 6 h», «Deshacer», posición GPS y «En ruta» de cuadrillas, capas Sentinel, pronóstico
-  de lluvia por hora y elegir bloqueo o penalización al validar (lo fija el tipo de incidente).
-- Bandeja: `GET /api/incidentes?estado=&categoria=&idTipo=&page=&pageSize=50`, filtros por
-  estados (varios), categoría y tipo; «Cargar más» pide la página siguiente.
+  «Repetir 6 h», «Deshacer», posición GPS y «En ruta» de cuadrillas, capas Sentinel y
+  pronóstico de lluvia por hora (fases 3–7 de `docs/fair/PLAN_SALA_SITUACION.md`).
+- «Bandeja de reportes» (diseño 01, T53): pestañas **Pendientes / Validados / Duplicados** con
+  contadores (total de la bandeja, incidentes Validado o Derivado del mapa y pares de
+  duplicados) y el aviso «Atajos activos». Carga con esqueleto; un error se muestra en línea con
+  «Reintentar».
+  - Pendientes: `GET /api/incidentes?estado=Pendiente&page=&pageSize=50`. Arriba, la **tarjeta
+    del reporte activo** (el elegido o el primero de la cola): código, tipo, «hace N min», lugar
+    («Tramo N · barrio a verificar», o «Lugar a verificar» sin tramo sugerido: la API no da el
+    barrio), nota ciudadana entre comillas, foto (o «Sin foto adjunta»), origen («Reporte
+    ciudadano», «Reporte de cuadrilla», «Cargado por el equipo»), aviso «Posible duplicado de X:
+    a N m, N min de diferencia» con «Fusionar F» (la sugerencia del detalle) y «Corregir tipo».
+    Debajo, «En cola · N pendientes» con el actual resaltado y «Cargar más». Vacía: «Bandeja al
+    día» con «Ver N restricciones vigentes».
+  - Validados: código, tipo, la restricción realmente creada (Bloqueo o Penalización ×N, leída
+    del detalle), el tramo, «vigente hasta HH:MM» u «hasta resolver», y «Resolver». Vacía: «Sin
+    restricciones vigentes».
+  - Duplicados (Validador o Administrador): `GET /api/incidentes/duplicados` (pares pendientes a
+    ≤ 400 m y ≤ 60 min) con «Fusionar» (el más reciente se fusiona en el anterior, como la sugerencia del detalle). Vacía: «Sin
+    duplicados sugeridos».
+  - Debajo de las pestañas sigue el resumen de restricciones y las que hay que re-mapear.
 - Mapa: `GET /api/incidentes?estado=Pendiente,Validado,Derivado&pageSize=200`; color por
   estado. Tocar un punto abre el incidente.
 - Restricciones en el mapa: `GET /api/restricciones/vigentes?geometria=1` dibuja cada
@@ -153,8 +174,12 @@ En `/`, debajo de los incidentes:
   Sala. Una restricción sin geometría en el grafo cargado (`geometria: null`) no se dibuja y el
   resumen lo cuenta («N tramos sin geometría en la red vial vigente»). El punto del incidente
   ya no lleva anillo.
-- Tramos sugeridos: al abrir un incidente Pendiente se dibujan sus `tramosSugeridosGeometria`
-  (línea punteada cian); al abrir otro incidente o cerrar el detalle se borran.
+- Tramos afectados de la tarjeta: los sugeridos (`tramosSugeridosGeometria`, con largo y
+  distancia al punto calculados de la geometría), los elegidos en el mapa («Elegir en el mapa»,
+  alerta-core en WebAssembly ajusta el toque al tramo) y los buscados por nombre con
+  `GET /api/tramos/buscar?q=&lat=&lon=&limite=8` (combobox: 2 letras mínimo, ↑ ↓ Enter Esc;
+  muestra largo, índice y nivel de susceptibilidad). Los marcados se dibujan en el mapa (línea
+  punteada cian). Sin ninguno marcado: «Asociá al menos un tramo antes de validar.»
 - Tiempo real: `@microsoft/signalr` contra `/hubs/operacion` con `withCredentials`. La web
   usa la cookie `alerta-crucena.access`, que el hub acepta en el negotiate y en el WebSocket;
   el token nunca queda en JavaScript. Si el primer intento falla se renueva la sesión una vez
@@ -165,10 +190,15 @@ En `/`, debajo de los incidentes:
 - Detalle: foto privada pedida con la sesión y mostrada como `blob:` (solo equipo),
   descripción, derivación, restricciones del incidente.
 - Acciones según estado y rol:
-  - Pendiente (Validador o Administrador): **validar** (tipo, vigencia «la del tipo»,
-    «otra duración» en horas o «hasta que se resuelva» solo en los tipos que lo permiten;
-    tramos sugeridos para confirmar), **fusionar** (sugerencia de la API u otro incidente
-    de la bandeja o del mapa) y **rechazar** (motivo opcional).
+  - Pendiente (Validador o Administrador), en la tarjeta: **validar** con «Restricción para el
+    ruteo» Bloqueo B / Penalización ×N P (por defecto `tipoRestriccionSugerido`; se manda
+    `tipoRestriccion` solo si se cambia), «Vigencia» 2 h / 6 h / 12 h / Al resolver (teclas 1–4,
+    «vence a las HH:MM» en hora de Santa Cruz; sin elegir rige la del tipo y «Al resolver» solo
+    en los tipos que lo admiten) y los tramos marcados; **fusionar** con la sugerencia de la API
+    (o desde «Duplicados») y **rechazar** con uno de tres motivos, que se manda en `motivo`:
+    «Falso o broma», «Fuera de zona» o «Sin información». «Siguiente J» pasa al próximo. Sin
+    conexión en tiempo real (hub reconectando o caído, o `conectado={false}`) no se valida:
+    «Sin conexión en tiempo real: reconectá antes de validar. No se guardó nada.»
   - Validado (Validador o Administrador): **derivar** a una entidad activa de
     `GET /api/entidades/activas` (validadores y administradores por igual). Sin entidades:
     «Todavía no hay entidades responsables cargadas. Una persona administradora tiene que

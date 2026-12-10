@@ -31,8 +31,15 @@ import { AtajosSala } from "./AtajosSala";
 import { CapasSala } from "./CapasSala";
 import { EventosEnVivo } from "./EventosEnVivo";
 import { PaletaComandos, type AccionPaleta } from "./PaletaComandos";
-import { BandejaFiltros } from "./BandejaFiltros";
+import { BandejaDuplicados } from "./BandejaDuplicados";
+import { BandejaError } from "./BandejaError";
+import { BandejaEsqueleto } from "./BandejaEsqueleto";
 import { BandejaLista } from "./BandejaLista";
+import { BandejaPestanas, type PestanaBandeja, type PestanaConContador } from "./BandejaPestanas";
+import { BandejaTarjeta } from "./BandejaTarjeta";
+import { BandejaVacio } from "./BandejaVacio";
+import { BandejaValidados } from "./BandejaValidados";
+import { lineasDe, type ToqueMapa } from "./Bandeja/bandejaFormato";
 import { ControlesMapaAlerta } from "@/Presentation/Components/Alerta/ControlesMapaAlerta";
 import { IncidenteDetalle } from "./IncidenteDetalle";
 import { LluviaIsla } from "./LluviaIsla";
@@ -58,25 +65,34 @@ const TODAS_LAS_CAPAS: Record<GrupoCapaSala, boolean> = { incidentes: true, rest
 
 interface Remapeo { restriccion: RestriccionSinRemapear; tramos: number[] }
 
-/** Current time in Santa Cruz (HH:mm), refreshed every 30 s. */
+/** Current time in Santa Cruz (HH:mm), refreshed every 30 s; it also ages the reports of the inbox. */
 function useHoraSantaCruz() {
   const [ahora, setAhora] = useState(() => new Date());
   useEffect(() => {
     const id = window.setInterval(() => setAhora(new Date()), 30_000);
     return () => window.clearInterval(id);
   }, []);
-  return { texto: HORA_SANTA_CRUZ.format(ahora), iso: ahora.toISOString() };
+  return { texto: HORA_SANTA_CRUZ.format(ahora), iso: ahora.toISOString(), fecha: ahora };
 }
 
 /**
  * Sala de situación of `/panel` (PT-21, design 01): live inbox and map in sync, incident detail and the review
  * actions, restrictions drawn on their segments and the re-validation of the ones a graph reload could not re-map.
  * `children` is the account box (session, local link, account deletion). `dependenciasMotor` loads alerta-core in
- * WebAssembly, only when someone picks segments on the map.
+ * WebAssembly, only when someone picks segments on the map. The left panel is the «Bandeja de reportes» of design 01
+ * (T53): Pendientes with the active report card and the queue, Validados and Duplicados. `conectado` (default true) lets
+ * the realtime connection state of the Sala block validation; the hub state of `useSala` blocks it too. `lineaTiempo` is
+ * the slot of the bottom timeline (design 01 `.scrubber`).
  */
-export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuenta: CuentaAlerta; children?: ReactNode; dependenciasMotor?: DependenciasMotorSala }) {
+export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado = true, lineaTiempo }: {
+  cuenta: CuentaAlerta;
+  children?: ReactNode;
+  dependenciasMotor?: DependenciasMotorSala;
+  conectado?: boolean;
+  lineaTiempo?: ReactNode;
+}) {
   const revisa = cuenta.roles.some((rol) => ROLES_REVISORES.includes(rol));
-  const s = useSala({ ordenes: revisa });
+  const s = useSala({ ordenes: revisa, duplicados: revisa });
   const administra = cuenta.roles.includes("Administrador");
   const [vista, setVista] = useState<"bandeja" | "ordenes" | "analisis" | "lluvia">("bandeja");
   const [ordenSeleccionada, setOrdenSeleccionada] = useState<string | null>(null);
@@ -88,6 +104,10 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
   const [geometriaRemapeo, setGeometriaRemapeo] = useState<TramosGeoJson | null>(null);
   const [eligiendo, setEligiendo] = useState(false);
   const [avisoMapa, setAvisoMapa] = useState("");
+  const [pestana, setPestana] = useState<PestanaBandeja>("pendientes");
+  /** Picking segments on the map for the active report card, and the last tap snapped to a segment. */
+  const [eligiendoTarjeta, setEligiendoTarjeta] = useState(false);
+  const [toque, setToque] = useState<ToqueMapa | null>(null);
   const [movil, setMovil] = useState<"bandeja" | "eventos">("bandeja");
   const [paletaAbierta, setPaletaAbierta] = useState(false);
   const [capasAbiertas, setCapasAbiertas] = useState(false);
@@ -114,6 +134,15 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
     maxBounds: LIMITES_BOLIVIA,
     minZoom: ZOOM_MINIMO_BOLIVIA,
     onClick: (point, screen) => {
+      if (eligiendoTarjeta) {
+        if (motor.estado.estado !== "listo") return;
+        const ajuste = motor.estado.motor.ajustar(point);
+        if (!ajuste) { setAvisoMapa("No hay un tramo a menos de 50 m de donde tocaste."); return; }
+        setAvisoMapa("");
+        const lineas = lineasDe(motor.estado.motor.geometriaTramo(ajuste.idTramo));
+        setToque((previo) => ({ n: (previo?.n ?? 0) + 1, idTramo: ajuste.idTramo, lineas }));
+        return;
+      }
       if (remapeo && eligiendo) {
         if (motor.estado.estado !== "listo") return;
         const ajuste = motor.estado.motor.ajustar(point);
@@ -190,7 +219,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
   useEffect(() => {
     if (!map) return;
     dibujarRestriccionesSala(map, s.vigentes ?? []);
-    dibujarTramosPropuestos(map, "sugeridos", seleccionado ? sugeridos : null);
+    dibujarTramosPropuestos(map, "sugeridos", sugeridos);
     dibujarTramosPropuestos(map, "remapeo", remapeo ? geometriaRemapeo : null);
     dibujarOrdenesSala(map, s.ordenesAbiertas ?? [], ordenSeleccionada);
     dibujarIncidentesSala(map, s.mapa, seleccionado);
@@ -230,6 +259,8 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
     setOrdenSeleccionada(null);
     setSeleccionado(id);
     const item = s.mapa.find((candidate) => candidate.id === id) ?? s.bandeja?.items.find((candidate) => candidate.id === id);
+    // A pending report opens on the active card of «Pendientes».
+    if (revisa && item?.estado === "Pendiente") { setVista("bandeja"); setPestana("pendientes"); }
     if (map && item) map.easeTo({ center: [item.lon, item.lat] });
   };
 
@@ -246,31 +277,58 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
   const verPunto = (lat: number, lon: number) => map?.easeTo({ center: [lon, lat], zoom: 17 });
   const observadas = s.ordenesAbiertas?.filter((o) => o.estado === "Observada").length ?? 0;
   const ordenDeSeleccionado = (id: string) => s.ordenesAbiertas?.find((o) => o.incidente?.id === id) ?? null;
-  const pestana = (activa: boolean) => `rounded-lg px-3 py-1.5 text-sm font-medium ${activa ? sala.activo : `border ${sala.bordeFuerte} ${sala.texto} ${sala.hover}`}`;
+  const vistaChip = "h-7 rounded-full border border-[var(--a-borde-fuerte)] px-2.5 text-[11.5px] font-medium text-[var(--a-tenue)] hover:text-[var(--a-texto)] aria-selected:border-transparent aria-selected:bg-[var(--a-acento)] aria-selected:text-[var(--a-tinta-acento)]";
 
   const items = s.bandeja?.items ?? [];
-  const soloPendientes = s.filtro.estados.length === 1 && s.filtro.estados[0] === "Pendiente" && !s.filtro.categoria && !s.filtro.idTipo;
   const candidatos = [...s.mapa, ...items.filter((item) => !s.mapa.some((m) => m.id === item.id))];
+  const validados = s.mapa.filter((item) => item.estado === "Validado" || item.estado === "Derivado");
+  const elegido = seleccionado ? candidatos.find((item) => item.id === seleccionado) ?? null : null;
+  const elegidoPendiente = elegido?.estado === "Pendiente";
+  // Reviewers work a pending report on the active card; anything else (or a crew member) opens the full detail.
+  const conDetalle = (ordenSeleccionada && revisa) || (seleccionado && !(revisa && elegidoPendiente));
+  const activo = revisa ? (elegidoPendiente ? elegido : items.find((item) => item.estado === "Pendiente") ?? null) : null;
+  const enBandeja = !revisa || vista === "bandeja";
+  const conTarjeta = !!activo && enBandeja && pestana === "pendientes" && !conDetalle;
+  const enVivo = conectado && s.conexion !== "desconectado" && s.conexion !== "reconectando";
+  const actualEnCola = conTarjeta ? activo?.id ?? null : seleccionado;
 
-  const conDetalle = (ordenSeleccionada && revisa) || seleccionado;
+  // Picking on the map belongs to one card: a new active report starts without it.
+  const idActivo = conTarjeta ? activo?.id : undefined;
+  useEffect(() => { setEligiendoTarjeta(false); setAvisoMapa(""); }, [idActivo]);
+  const elegirTarjeta = (valor: boolean) => {
+    setEligiendoTarjeta(valor);
+    setAvisoMapa("");
+    if (valor) { setEligiendo(false); void motor.cargar(); }
+  };
 
   const moverSeleccion = (paso: 1 | -1) => {
     if (items.length === 0) return;
-    const actual = items.findIndex((item) => item.id === seleccionado);
-    const siguiente = actual < 0 ? (paso === 1 ? 0 : items.length - 1) : Math.min(items.length - 1, Math.max(0, actual + paso));
+    const actual = items.findIndex((item) => item.id === actualEnCola);
+    const siguiente = actual < 0 ? (paso === 1 ? 0 : items.length - 1) : (actual + paso + items.length) % items.length;
     abrir(items[siguiente].id);
+  };
+  const hechoEnTarjeta = (mensaje: string) => {
+    s.setAnuncio(mensaje);
+    setSeleccionado(null);
+    s.recargar();
   };
   useAtajosSala({
     siguiente: () => moverSeleccion(1),
     anterior: () => moverSeleccion(-1),
     cerrar: () => { if (capasAbiertas) setCapasAbiertas(false); else cerrarDetalle(); },
-    vista: (n) => { if (revisa) setVista(VISTAS[n - 1]); },
+    // 1–4 choose the duration on the active report card (design 01); the views stay on their tabs and in the palette.
+    vista: () => {},
     capas: () => setCapasAbiertas((abierta) => !abierta),
     ayuda: () => setAyudaAbierta(true),
     paleta: () => setPaletaAbierta(true),
   });
+  const pestanas: PestanaConContador[] = [
+    { id: "pendientes", etiqueta: "Pendientes", n: s.bandeja ? s.bandeja.total : null },
+    { id: "validados", etiqueta: "Validados", n: validados.length },
+    ...(revisa ? [{ id: "duplicados" as const, etiqueta: "Duplicados", n: s.duplicados ? s.duplicados.length : null }] : []),
+  ];
   const acciones: AccionPaleta[] = [
-    ...(revisa ? VISTAS.map((v, i) => ({ id: `vista-${v}`, etiqueta: `Ir a ${TITULO_VISTA[v]}`, atajo: String(i + 1), ejecutar: () => setVista(v) })) : []),
+    ...(revisa ? VISTAS.map((v) => ({ id: `vista-${v}`, etiqueta: `Ir a ${TITULO_VISTA[v]}`, ejecutar: () => setVista(v) })) : []),
     { id: "capas", etiqueta: "Mostrar u ocultar capas del mapa", atajo: "L", ejecutar: () => setCapasAbiertas(true) },
     { id: "centrar", etiqueta: "Volver a Santa Cruz", ejecutar: () => map?.easeTo({ center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 12 }) },
     { id: "escenarios", etiqueta: "Abrir la Mesa de escenarios", ejecutar: () => navigate("/panel/escenarios") },
@@ -352,26 +410,36 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
       </div>
 
       <section
-        aria-label="Bandeja"
-        className={`${sala.glass} absolute ${hojaMovil} z-10 ${movil === "bandeja" ? "flex" : "hidden"} flex-col overflow-hidden lg:inset-x-auto lg:bottom-4 lg:left-4 lg:top-[84px] lg:flex lg:h-fit lg:w-[360px]`}
+        id="bandeja-de-reportes"
+        aria-label="Bandeja de reportes"
+        tabIndex={-1}
+        className={`${sala.glass} absolute ${hojaMovil} z-10 ${movil === "bandeja" ? "flex" : "hidden"} flex-col overflow-hidden lg:inset-x-auto lg:bottom-4 lg:left-4 lg:top-[84px] lg:flex lg:h-auto lg:w-[360px]`}
       >
-        <div className={`grid shrink-0 gap-2 border-b ${sala.borde} p-3`}>
-          <h2 className="m-0 text-sm font-semibold">{TITULO_VISTA[revisa ? vista : "bandeja"]}</h2>
-          {revisa && (
-            <div role="tablist" aria-label="Vistas de la Sala" className="flex flex-wrap gap-2">
-              <button type="button" role="tab" aria-selected={vista === "bandeja"} className={pestana(vista === "bandeja")} onClick={() => setVista("bandeja")}>Bandeja</button>
-              <button type="button" role="tab" aria-selected={vista === "ordenes"} className={pestana(vista === "ordenes")} onClick={() => setVista("ordenes")}>
-                {observadas > 0 ? `Órdenes · ${observadas === 1 ? "1 observada" : `${observadas} observadas`}` : "Órdenes"}
-              </button>
-              <button type="button" role="tab" aria-selected={vista === "analisis"} className={pestana(vista === "analisis")} onClick={() => setVista("analisis")}>Análisis</button>
-              <button type="button" role="tab" aria-selected={vista === "lluvia"} className={pestana(vista === "lluvia")} onClick={() => setVista("lluvia")}>Lluvia</button>
-            </div>
-          )}
+        <div className="flex shrink-0 items-center justify-between gap-2 px-3.5 pb-2 pt-3">
+          <h2 className="m-0 text-[13px] font-semibold tracking-[0.02em] text-[var(--a-tenue)]">{enBandeja ? "Bandeja de reportes" : TITULO_VISTA[vista]}</h2>
+          {revisa && enBandeja && <span className="text-xs text-[var(--a-tenue)]">Atajos activos</span>}
         </div>
+        {revisa && (
+          // Órdenes, Análisis and Lluvia stay reachable as a compact control until they move into the design 01 surfaces (D3, T58).
+          <div role="tablist" aria-label="Vistas de la Sala" className="flex shrink-0 flex-wrap gap-1 px-2.5 pb-2">
+            <button type="button" role="tab" aria-selected={vista === "bandeja"} className={vistaChip} onClick={() => setVista("bandeja")}>Bandeja</button>
+            <button type="button" role="tab" aria-selected={vista === "ordenes"} className={vistaChip} onClick={() => setVista("ordenes")}>
+              {observadas > 0 ? `Órdenes · ${observadas === 1 ? "1 observada" : `${observadas} observadas`}` : "Órdenes"}
+            </button>
+            <button type="button" role="tab" aria-selected={vista === "analisis"} className={vistaChip} onClick={() => setVista("analisis")}>Análisis</button>
+            <button type="button" role="tab" aria-selected={vista === "lluvia"} className={vistaChip} onClick={() => setVista("lluvia")}>Lluvia</button>
+          </div>
+        )}
+        {enBandeja && <BandejaPestanas pestanas={pestanas} activa={pestana} onCambiar={setPestana} panel="bandeja-cuerpo" />}
 
-        <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-3">
+        <div
+          id="bandeja-cuerpo"
+          role={enBandeja ? "tabpanel" : undefined}
+          aria-labelledby={enBandeja ? `bandeja-pestana-${pestana}` : undefined}
+          className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]"
+        >
           {conDetalle && (
-            <section aria-label="Detalle del incidente" className={`${sala.panel} relative p-3 pt-10`}>
+            <section aria-label="Detalle del incidente" className={`${sala.panel} relative m-3 p-3 pt-10`}>
               <button type="button" aria-label="Cerrar detalle" className={`absolute right-2 top-2 grid size-8 place-items-center rounded-lg ${sala.muted} ${sala.hover}`} onClick={cerrarDetalle}>
                 <span aria-hidden="true" className="text-lg leading-none">×</span>
               </button>
@@ -401,7 +469,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
           )}
 
           {servicioSeleccionado && !conDetalle && (
-            <section aria-label="Detalle del servicio" className={`${sala.panel} relative grid gap-1.5 p-3 pt-9 text-xs`}>
+            <section aria-label="Detalle del servicio" className={`${sala.panel} relative m-3 grid gap-1.5 p-3 pt-9 text-xs`}>
               <button type="button" aria-label="Cerrar detalle de servicio" className="absolute right-2 top-2 grid size-8 place-items-center rounded-lg text-[var(--a-tenue)] hover:bg-[var(--a-hover)]" onClick={() => setServicioSeleccionado(null)}>
                 <span aria-hidden="true" className="text-lg leading-none">×</span>
               </button>
@@ -430,27 +498,60 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
           )}
 
           {vista === "ordenes" && revisa ? (
-            <OrdenesPanel version={s.version} seleccionada={ordenSeleccionada} onSeleccionar={abrirOrden} />
+            <div className="grid gap-3 p-3"><OrdenesPanel version={s.version} seleccionada={ordenSeleccionada} onSeleccionar={abrirOrden} /></div>
           ) : vista === "lluvia" && revisa ? (
-            <LluviaPanel version={s.version} onVerPunto={verPunto} onHecho={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }} />
+            <div className="grid gap-3 p-3"><LluviaPanel version={s.version} onVerPunto={verPunto} onHecho={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }} /></div>
           ) : vista === "analisis" && revisa ? (
-            <Suspense fallback={<p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando análisis…</p>}>
-              <AnalisisPanel map={map} styleVersion={styleVersion} catalogo={catalogo} administra={administra} />
-            </Suspense>
+            <div className="grid gap-3 p-3">
+              <Suspense fallback={<p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando análisis…</p>}>
+                <AnalisisPanel map={map} styleVersion={styleVersion} catalogo={catalogo} administra={administra} />
+              </Suspense>
+            </div>
           ) : (<>
-          <h3 className={`${sala.label} m-0`}>En cola</h3>
-          <BandejaFiltros filtro={s.filtro} catalogo={catalogo} onCambiar={s.setFiltro} />
-          {s.error && <p role="alert" className={sala.error}>{s.error}</p>}
-          {s.cargando && !s.bandeja && <p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando bandeja…</p>}
-          {s.bandeja && (
-            <p className={`m-0 text-xs ${sala.muted}`}>{s.bandeja.total === 1 ? "1 incidente" : `${s.bandeja.total} incidentes`}{items.length < s.bandeja.total ? ` · mostrando ${items.length}` : ""}</p>
+          {pestana === "pendientes" && (<>
+            {s.error && <BandejaError mensaje={s.error} onReintentar={s.recargar} />}
+            {s.cargando && !s.bandeja && !s.error && <BandejaEsqueleto />}
+            {conTarjeta && activo && (
+              <BandejaTarjeta
+                key={activo.id}
+                incidente={activo}
+                catalogo={catalogo}
+                cambio={s.cambio?.id === activo.id ? s.cambio.n : 0}
+                conectado={enVivo}
+                ahora={hora.fecha}
+                atajos={!paletaAbierta && !ayudaAbierta}
+                onHecho={hechoEnTarjeta}
+                onAviso={s.setAnuncio}
+                onSiguiente={() => moverSeleccion(1)}
+                onTramos={setSugeridos}
+                eligiendo={eligiendoTarjeta}
+                onEligiendo={elegirTarjeta}
+                motor={motor.estado}
+                avisoMapa={avisoMapa}
+                toqueMapa={toque}
+              />
+            )}
+            {s.bandeja && items.length === 0 && (
+              <BandejaVacio
+                titulo="Bandeja al día"
+                texto="No hay reportes pendientes. Los nuevos reportes llegan acá en tiempo real."
+                accion={{ etiqueta: validados.length === 1 ? "Ver 1 restricción vigente" : `Ver ${validados.length} restricciones vigentes`, onClick: () => setPestana("validados") }}
+              />
+            )}
+            {items.length > 0 && (
+              <BandejaLista items={items} total={s.bandeja?.total ?? items.length} actual={actualEnCola} nuevos={s.nuevos} ahora={hora.fecha} onSeleccionar={abrir} />
+            )}
+            {s.bandeja && items.length < s.bandeja.total && (
+              <div className="px-3.5 pb-3"><button type="button" className={sala.secondary} onClick={() => void s.cargarMas()}>Cargar más</button></div>
+            )}
+          </>)}
+          {pestana === "validados" && (
+            <BandejaValidados incidentes={validados} ahora={hora.fecha} puedeResolver onAbrir={abrir} onHecho={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }} />
           )}
-          {s.bandeja && items.length === 0 && (
-            <p className={`m-0 text-sm ${sala.muted}`}>{soloPendientes ? "No hay reportes pendientes. Cuando llegue uno aparece acá en el momento." : "No hay incidentes con estos filtros."}</p>
+          {pestana === "duplicados" && revisa && (
+            <BandejaDuplicados pares={s.duplicados} error={s.errorDuplicados} onReintentar={s.recargar} onHecho={hechoEnTarjeta} />
           )}
-          <BandejaLista items={items} seleccionado={seleccionado} nuevos={s.nuevos} onSeleccionar={abrir} />
-          {s.bandeja && items.length < s.bandeja.total && <button type="button" className={sala.secondary} onClick={() => void s.cargarMas()}>Cargar más</button>}
-          <div className={`${sala.panel} p-3`}>
+          <div className={`${sala.panel} m-3 p-3`}>
             <h2 className={`${sala.label} m-0 mb-2`}>Restricciones</h2>
             <RestriccionesResumen
               vigentes={s.vigentes}
@@ -459,7 +560,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
               onAbrir={abrir}
               puedeRevalidar={revisa}
               remapeando={remapeo?.restriccion.idRestriccion ?? null}
-              onRemapear={(restriccion) => { cerrarRemapeo(); setRemapeo({ restriccion, tramos: [] }); }}
+              onRemapear={(restriccion) => { cerrarRemapeo(); setEligiendoTarjeta(false); setRemapeo({ restriccion, tramos: [] }); }}
               onHecho={revalidada}
               formularioRemapeo={remapeo && (
                 <RemapearForm
@@ -522,7 +623,16 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
 
       <ControlesMapaAlerta map={map} lib={lib} zoomInicio={12} onAviso={s.setAnuncio} className="absolute bottom-[calc(55dvh+1rem)] right-2 z-10 lg:bottom-[88px] lg:right-[352px]" />
 
-      <ul aria-label="Leyenda del mapa" className={`${sala.glass} absolute bottom-4 left-[392px] right-[352px] z-10 m-0 hidden list-none flex-wrap gap-x-4 gap-y-1 px-3 py-2 text-xs lg:flex`}>
+      {lineaTiempo && (
+        <div className={`${sala.glass} absolute bottom-4 left-[392px] right-[352px] z-10 hidden h-[112px] px-3.5 pb-2 pt-2.5 lg:block`}>{lineaTiempo}</div>
+      )}
+      <ul
+        aria-label="Leyenda del mapa"
+        className={
+          `pointer-events-none absolute left-[392px] z-[9] m-0 hidden max-w-[680px] list-none flex-wrap gap-1.5 p-0 text-[11.5px] lg:flex ${lineaTiempo ? "bottom-[140px]" : "bottom-4"} ` +
+          "[&>li]:pointer-events-auto [&>li]:rounded-full [&>li]:border [&>li]:border-[var(--a-borde)] [&>li]:bg-[var(--a-vidrio)] [&>li]:px-2.5 [&>li]:py-1 [&>li]:text-[var(--a-texto)]"
+        }
+      >
         <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: COLOR_ESTADO.Pendiente }} />Pendiente</li>
         <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: COLOR_ESTADO.Validado }} />Validado</li>
         <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: COLOR_ESTADO.Derivado }} />Derivado</li>

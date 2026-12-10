@@ -1,0 +1,367 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  fusionar, obtenerDetalle, obtenerFoto, rechazar, validar,
+  type DetalleIncidente, type IncidenteEquipo, type SolicitudValidacion, type TipoRestriccion, type TramoBuscado, type TramosGeoJson,
+} from "@/Application/Services/alertaEquipo";
+import type { CatalogoIncidentes } from "@/Application/Services/alertaPublic";
+import type { EstadoMotorSala } from "@/Presentation/Hooks/useMotorSala";
+import { BandejaTramos } from "./BandejaTramos";
+import { bandeja } from "./Bandeja/bandejaEstilos";
+import {
+  MOTIVOS_RECHAZO, ORIGEN_TEXTO, VIGENCIAS, distanciaM, hace, lineasDe, longitudM, momentoLaPaz, textoRestriccion,
+  type OpcionTramo, type ToqueMapa,
+} from "./Bandeja/bandejaFormato";
+import { useAtajosBandeja } from "./Bandeja/useAtajosBandeja";
+
+interface BandejaTarjetaProps {
+  incidente: IncidenteEquipo;
+  catalogo: CatalogoIncidentes | null;
+  /** Bumps when the hub says this incident changed: the detail is read again, the choices on the card stay. */
+  cambio: number;
+  /** Realtime connection up: without it nothing is validated (plan phase 1 item 9). */
+  conectado: boolean;
+  ahora: Date;
+  /** Keyboard shortcuts on (the card is visible on the «Pendientes» tab and no other detail is open). */
+  atajos: boolean;
+  onHecho: (mensaje: string) => void;
+  onAviso: (mensaje: string) => void;
+  onSiguiente: () => void;
+  /** Geometry of the checked segments to draw on the map; null when the card closes. */
+  onTramos: (tramos: TramosGeoJson | null) => void;
+  eligiendo: boolean;
+  onEligiendo: (eligiendo: boolean) => void;
+  motor: EstadoMotorSala;
+  avisoMapa: string;
+  toqueMapa: ToqueMapa | null;
+}
+
+type Vigencia = number | "resolver" | null;
+type Accion = "validar" | "rechazar" | "fusionar";
+const VERBO: Record<Accion, string> = { validar: "validar", rechazar: "rechazar", fusionar: "fusionar" };
+const esRestriccion = (valor: string | null | undefined): valor is TipoRestriccion => valor === "Bloqueo" || valor === "Penalizacion";
+
+/** Suggested segments of the detail with their length and distance to the report, computed from the real geometry. */
+function sugeridos(detalle: DetalleIncidente): OpcionTramo[] {
+  const { incidente, tramosSugeridos, tramosSugeridosGeometria } = detalle;
+  return tramosSugeridos.map((idTramo) => {
+    const lineas = tramosSugeridosGeometria.features.filter((f) => Number(f.properties?.idTramo ?? f.id) === idTramo).flatMap((f) => lineasDe(f.geometry));
+    return {
+      idTramo, origen: "sugerido", nombre: null, lineas,
+      longitudM: lineas.length ? longitudM(lineas) : null,
+      distanciaM: lineas.length ? distanciaM(incidente, lineas) : null,
+      indice: null, nivel: null,
+    };
+  });
+}
+
+/**
+ * Active report card of the «Pendientes» tab (design 01 `.card`): code, type, age, place, citizen note, photo, origin,
+ * duplicate warning with «Fusionar F», «Tramos afectados», restriction (Bloqueo B / Penalización P, C1), duration (1–4)
+ * and Validar V / Rechazar R (three reasons) / Siguiente J. Only real fields: what the API does not know says «a verificar».
+ */
+export function BandejaTarjeta(props: BandejaTarjetaProps) {
+  const { incidente, catalogo, cambio, conectado, ahora, atajos, onHecho, onAviso, onSiguiente, onTramos, eligiendo, onEligiendo, motor, avisoMapa, toqueMapa } = props;
+  const [detalle, setDetalle] = useState<DetalleIncidente | null>(null);
+  const [errorCarga, setErrorCarga] = useState("");
+  const [foto, setFoto] = useState<{ url: string } | { error: string } | null>(null);
+  const [opciones, setOpciones] = useState<OpcionTramo[]>([]);
+  const [marcados, setMarcados] = useState<number[]>([]);
+  const [tipo, setTipo] = useState<TipoRestriccion | null>(null);
+  /** Type corrected by the reviewer (D31); the API then recomputes the segments for the new type. */
+  const [idTipo, setIdTipo] = useState(incidente.idTipo);
+  const [corrigiendo, setCorrigiendo] = useState(false);
+  const [vigencia, setVigencia] = useState<Vigencia>(null);
+  const [motivos, setMotivos] = useState(false);
+  const [faltanTramos, setFaltanTramos] = useState(false);
+  const [sinConexion, setSinConexion] = useState(false);
+  const [enCurso, setEnCurso] = useState<Accion | null>(null);
+  const [errorAccion, setErrorAccion] = useState<{ accion: Accion; mensaje: string; reintentar: () => void } | null>(null);
+  const campoTramo = useRef<HTMLInputElement>(null);
+  const primerMotivo = useRef<HTMLButtonElement>(null);
+  const iniciado = useRef(false);
+  const montado = useRef(true);
+  useEffect(() => () => { montado.current = false; }, []);
+
+  useEffect(() => {
+    let activo = true;
+    obtenerDetalle(incidente.id)
+      .then((result) => { if (activo) { setDetalle(result); setErrorCarga(""); } })
+      .catch((cause) => { if (activo) setErrorCarga(cause instanceof Error && cause.message ? cause.message : "No pudimos cargar el reporte."); });
+    return () => { activo = false; };
+  }, [incidente.id, cambio]);
+
+  // The choices start from the first detail read; later reloads (hub) do not undo what the person marked.
+  useEffect(() => {
+    if (!detalle || iniciado.current) return;
+    iniciado.current = true;
+    const iniciales = sugeridos(detalle);
+    setOpciones(iniciales);
+    setMarcados(iniciales.map((o) => o.idTramo));
+    const sugerido = detalle.tipoRestriccionSugerido ?? detalle.incidente.restriccionRuteo;
+    setTipo(esRestriccion(sugerido) ? sugerido : null);
+  }, [detalle]);
+
+  const fotoUrl = detalle?.incidente.fotoUrl ?? null;
+  useEffect(() => {
+    setFoto(null);
+    if (!fotoUrl) return;
+    let activo = true;
+    let objectUrl: string | null = null;
+    obtenerFoto(fotoUrl)
+      .then((blob) => { if (activo) { objectUrl = URL.createObjectURL(blob); setFoto({ url: objectUrl }); } })
+      .catch((cause) => { if (activo) setFoto({ error: cause instanceof Error ? cause.message : "No pudimos cargar la foto." }); });
+    return () => {
+      activo = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [fotoUrl]);
+
+  // Checked segments on the map.
+  const tramosRef = useRef(onTramos);
+  tramosRef.current = onTramos;
+  useEffect(() => {
+    if (!detalle) return;
+    // A corrected type makes the API recompute the segments: the marked ones are not sent, so they are not drawn.
+    const features = opciones
+      .filter((o) => idTipo === incidente.idTipo && marcados.includes(o.idTramo))
+      .flatMap((o) => o.lineas.map((coordinates): GeoJSON.Feature<GeoJSON.LineString, { idTramo: number }> => ({ type: "Feature", id: o.idTramo, geometry: { type: "LineString", coordinates }, properties: { idTramo: o.idTramo } })));
+    tramosRef.current({ type: "FeatureCollection", features });
+  }, [detalle, opciones, marcados, idTipo, incidente.idTipo]);
+  useEffect(() => () => tramosRef.current(null), []);
+
+  const alternar = (idTramo: number) => {
+    setFaltanTramos(false);
+    setMarcados((previos) => (previos.includes(idTramo) ? previos.filter((t) => t !== idTramo) : [...previos, idTramo]));
+  };
+
+  // A tap on the map (snapped by alerta-core) adds the segment or toggles it.
+  const ultimoToque = useRef(toqueMapa?.n ?? 0);
+  useEffect(() => {
+    if (!toqueMapa || toqueMapa.n === ultimoToque.current) return;
+    ultimoToque.current = toqueMapa.n;
+    const { idTramo, lineas } = toqueMapa;
+    if (!opciones.some((o) => o.idTramo === idTramo)) {
+      setOpciones((previas) => [...previas, { idTramo, origen: "mapa", nombre: null, lineas, longitudM: lineas.length ? longitudM(lineas) : null, distanciaM: null, indice: null, nivel: null }]);
+      setFaltanTramos(false);
+      setMarcados((previos) => [...previos, idTramo]);
+      return;
+    }
+    alternar(idTramo);
+  }, [toqueMapa, opciones]);
+
+  const agregar = (tramo: TramoBuscado) => {
+    setFaltanTramos(false);
+    if (!opciones.some((o) => o.idTramo === tramo.idTramo)) {
+      setOpciones((previas) => [...previas, {
+        idTramo: tramo.idTramo, origen: "busqueda", nombre: tramo.nombre, lineas: lineasDe(tramo.geometria), longitudM: tramo.longitudM,
+        distanciaM: tramo.distanciaM ?? null, indice: tramo.indiceSusceptibilidad ?? null, nivel: tramo.nivelSusceptibilidad ?? null,
+      }]);
+    }
+    setMarcados((previos) => (previos.includes(tramo.idTramo) ? previos : [...previos, tramo.idTramo]));
+  };
+
+  const codigo = incidente.codigoSeguimiento;
+  const tipos = (catalogo?.categorias ?? []).flatMap((c) => c.tipos);
+  const cambiaTipo = idTipo !== incidente.idTipo;
+  const tipoCatalogo = tipos.find((t) => t.idTipo === idTipo);
+  const sugerido = !detalle ? null : cambiaTipo ? tipoCatalogo?.restriccionRuteo ?? null : detalle.tipoRestriccionSugerido ?? detalle.incidente.restriccionRuteo;
+  const restringe = esRestriccion(sugerido);
+  const horasDelTipo = tipoCatalogo?.vigenciaPorDefectoHoras ?? null;
+  const admiteResolver = !!tipoCatalogo?.vigenciaHastaResolver;
+  const elegida = vigencia === null ? VIGENCIAS.findIndex((v) => v.horas !== null && v.horas === horasDelTipo) : VIGENCIAS.findIndex((v) => (vigencia === "resolver" ? v.horas === null : v.horas === vigencia));
+  const horas = vigencia === "resolver" ? null : vigencia ?? horasDelTipo;
+  const hasta = vigencia === "resolver" ? "se levanta al resolver" : horas !== null ? `vence a las ${momentoLaPaz(new Date(ahora.getTime() + horas * 3_600_000), ahora)}` : "la del tipo de incidente";
+
+  async function ejecutar(accion: Accion, enviar: () => Promise<unknown>, mensaje: string, reintentar: () => void) {
+    setEnCurso(accion);
+    setErrorAccion(null);
+    try {
+      await enviar();
+      onHecho(mensaje);
+    } catch (cause) {
+      if (montado.current) setErrorAccion({ accion, mensaje: cause instanceof Error && cause.message ? cause.message : "Volvé a intentar en un momento.", reintentar });
+    } finally {
+      if (montado.current) setEnCurso(null);
+    }
+  }
+
+  function validarReporte() {
+    if (!detalle || enCurso) return;
+    if (!conectado) { setSinConexion(true); return; }
+    setSinConexion(false);
+    const solicitud: SolicitudValidacion = {};
+    if (cambiaTipo) solicitud.idTipo = idTipo;
+    if (restringe) {
+      if (!cambiaTipo) {
+        if (marcados.length === 0) { setFaltanTramos(true); campoTramo.current?.focus(); return; }
+        solicitud.tramos = marcados;
+      }
+      if (tipo && tipo !== sugerido) solicitud.tipoRestriccion = tipo;
+    }
+    if (vigencia === "resolver") solicitud.hastaResolver = true;
+    else if (vigencia !== null) solicitud.vigenciaHoras = vigencia;
+    void ejecutar("validar", () => validar(incidente.id, solicitud), `Incidente ${codigo} validado y publicado.`, validarReporte);
+  }
+
+  function rechazarReporte(motivo: string) {
+    if (enCurso) return;
+    void ejecutar("rechazar", () => rechazar(incidente.id, motivo), `Incidente ${codigo} rechazado.`, () => rechazarReporte(motivo));
+  }
+
+  function fusionarReporte() {
+    if (enCurso || !detalle) return;
+    const destino = detalle.sugerenciaFusion;
+    if (!destino) { onAviso("Este reporte no tiene un duplicado sugerido."); return; }
+    void ejecutar("fusionar", () => fusionar(incidente.id, destino.id), `Incidente ${codigo} fusionado con ${destino.codigoSeguimiento}.`, fusionarReporte);
+  }
+
+  const corregirTipo = (nuevo: number) => {
+    setIdTipo(nuevo);
+    setVigencia(null);
+    const restriccion = nuevo === incidente.idTipo ? detalle?.tipoRestriccionSugerido ?? detalle?.incidente.restriccionRuteo : tipos.find((t) => t.idTipo === nuevo)?.restriccionRuteo;
+    setTipo(esRestriccion(restriccion) ? restriccion : null);
+  };
+  const elegirVigencia = (indice: number) => {
+    const opcion = VIGENCIAS[indice];
+    if (opcion.horas === null && !admiteResolver) return;
+    setVigencia(opcion.horas ?? "resolver");
+  };
+  const alternarMotivos = () => setMotivos((abiertos) => !abiertos);
+  useEffect(() => { if (motivos) primerMotivo.current?.focus(); }, [motivos]);
+
+  useAtajosBandeja({
+    validar: validarReporte,
+    rechazar: alternarMotivos,
+    fusionar: fusionarReporte,
+    restriccion: (t) => { if (restringe) setTipo(t); },
+    vigencia: elegirVigencia,
+  }, atajos);
+
+  const tecla = (t: string, primaria = false) => <kbd className={primaria ? bandeja.teclaPrimaria : bandeja.tecla}>{t}</kbd>;
+  const sugerencia = detalle?.sugerenciaFusion ?? null;
+  const minutosDuplicado = sugerencia ? Math.round(Math.abs(Date.parse(incidente.fechaReporte) - Date.parse(sugerencia.fechaReporte)) / 60_000) : 0;
+  const primerSugerido = opciones.find((o) => o.origen === "sugerido");
+  const lugar = detalle ? (primerSugerido ? `Tramo ${primerSugerido.idTramo} · barrio a verificar` : "Lugar a verificar") : null;
+
+  return (
+    <article aria-label={`Incidente ${codigo}`} className={bandeja.tarjeta}>
+      <div className="flex items-baseline gap-2">
+        <span className={bandeja.codigo}>{codigo}</span>
+        <span className={bandeja.tipo}>{cambiaTipo ? tipoCatalogo?.nombre ?? incidente.tipo : incidente.tipo ?? "Incidente"}</span>
+        <span className={bandeja.hace}>{hace(incidente.fechaReporte, ahora)}</span>
+      </div>
+      {tipos.length > 0 && (
+        corrigiendo ? (
+          <label className="mt-1.5 grid gap-1 text-xs text-[var(--a-tenue)]">
+            Tipo de incidente
+            <select className={bandeja.campo} value={idTipo} onChange={(evento) => corregirTipo(Number(evento.target.value))}>
+              {(catalogo?.categorias ?? []).map((c) => (
+                <optgroup key={c.categoria} label={c.nombre}>
+                  {c.tipos.map((t) => <option key={t.idTipo} value={t.idTipo}>{t.nombre}</option>)}
+                </optgroup>
+              ))}
+              {!tipos.some((t) => t.idTipo === incidente.idTipo) && <option value={incidente.idTipo}>{incidente.tipo ?? "Tipo actual"}</option>}
+            </select>
+          </label>
+        ) : (
+          <button type="button" className="mt-0.5 border-0 bg-transparent p-0 text-xs text-[var(--a-tenue)] underline hover:text-[var(--a-texto)]" onClick={() => setCorrigiendo(true)}>Corregir tipo</button>
+        )
+      )}
+      {errorCarga && <p role="alert" className={bandeja.errorCampo}>{errorCarga}</p>}
+      {lugar && <p className={bandeja.donde}>{lugar}</p>}
+      {!detalle && !errorCarga && <p role="status" className={bandeja.donde}>Cargando reporte…</p>}
+      {incidente.descripcion && <p className={bandeja.nota}>“{incidente.descripcion}”</p>}
+      <div className={bandeja.evidencia}>
+        {incidente.tieneFoto ? (
+          foto && "url" in foto
+            ? <><img src={foto.url} alt={`Foto del reporte ${codigo}`} width={64} height={44} className="h-11 w-16 flex-none rounded-md object-cover" /><span>Foto adjunta</span></>
+            : foto && "error" in foto ? <span role="alert" className="text-[var(--a-tinta-peligro)]">{foto.error}</span> : <span role="status">Cargando foto…</span>
+        ) : <span>Sin foto adjunta</span>}
+        <span className="ml-auto text-right">{ORIGEN_TEXTO[incidente.origen] ?? `Origen: ${incidente.origen}`}</span>
+      </div>
+      {sugerencia && (
+        <div className={bandeja.duplicado}>
+          <p className="m-0 flex-1">
+            Posible duplicado de <b className="font-mono">{sugerencia.codigoSeguimiento}</b>: a {Math.round(sugerencia.distanciaM)} m, {minutosDuplicado} min de diferencia.
+          </p>
+          <button type="button" className={bandeja.boton} aria-busy={enCurso === "fusionar"} onClick={fusionarReporte}>Fusionar {tecla("F")}</button>
+        </div>
+      )}
+
+      {detalle && !restringe && <p className={`${bandeja.mensajeCampo} mt-2.5`}>Este tipo no crea restricciones de ruteo.</p>}
+      {detalle && restringe && cambiaTipo && <p className={`${bandeja.mensajeCampo} mt-2.5`}>Cambiaste el tipo: la API vuelve a calcular los tramos para el tipo nuevo.</p>}
+      {detalle && restringe && (
+        <>
+          {!cambiaTipo && <BandejaTramos
+            opciones={opciones}
+            marcados={marcados}
+            onAlternar={alternar}
+            onAgregar={agregar}
+            punto={{ lat: incidente.lat, lon: incidente.lon }}
+            error={faltanTramos}
+            campoRef={campoTramo}
+            eligiendo={eligiendo}
+            onEligiendo={onEligiendo}
+            motor={motor}
+            avisoMapa={avisoMapa}
+          />}
+          <div className={bandeja.rotulo}><span>Restricción para el ruteo</span></div>
+          <div role="group" aria-label="Tipo de restricción" className={bandeja.fila}>
+            <button type="button" aria-pressed={tipo === "Bloqueo"} className={`${bandeja.eleccion} ${bandeja.eleccionBloqueo}`} onClick={() => setTipo("Bloqueo")}>
+              Bloqueo {tecla("B")}
+            </button>
+            <button type="button" aria-pressed={tipo === "Penalizacion"} className={`${bandeja.eleccion} ${bandeja.eleccionPenal}`} onClick={() => setTipo("Penalizacion")}>
+              {textoRestriccion("Penalizacion", detalle.factorPenalizacion)} {tecla("P")}
+            </button>
+          </div>
+        </>
+      )}
+
+      {detalle && (
+        <>
+          <div className={bandeja.rotulo}><span>Vigencia</span><span className={bandeja.hasta}>{hasta}</span></div>
+          <div role="group" aria-label="Vigencia" className={bandeja.filaVigencia}>
+            {VIGENCIAS.map((v, i) => (
+              <button
+                key={v.etiqueta}
+                type="button"
+                aria-pressed={i === elegida}
+                disabled={v.horas === null && !admiteResolver}
+                title={v.horas === null && !admiteResolver ? "Este tipo de incidente no admite vigencia hasta resolver." : undefined}
+                className={bandeja.eleccion}
+                onClick={() => elegirVigencia(i)}
+              >
+                {v.etiqueta} {tecla(String(i + 1))}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      <div className={bandeja.decidir}>
+        <button type="button" className={bandeja.botonPrimario} aria-busy={enCurso === "validar"} disabled={!detalle} onClick={validarReporte}>
+          {enCurso === "validar" ? "Validando…" : <>Validar {tecla("V", true)}</>}
+        </button>
+        <button type="button" className={bandeja.botonPeligro} aria-expanded={motivos} onClick={alternarMotivos}>Rechazar {tecla("R")}</button>
+        <button type="button" className={bandeja.boton} aria-label="Siguiente reporte" onClick={onSiguiente}>Siguiente {tecla("J")}</button>
+      </div>
+      {motivos && (
+        <div role="group" aria-labelledby={`motivos-${incidente.id}`} className={bandeja.motivos}>
+          <p id={`motivos-${incidente.id}`} className="m-0 mb-0.5 w-full text-xs text-[var(--a-tenue)]">Motivo del rechazo (no se publica)</p>
+          {MOTIVOS_RECHAZO.map((motivo, i) => (
+            <button key={motivo} ref={i === 0 ? primerMotivo : undefined} type="button" className={bandeja.boton} aria-busy={enCurso === "rechazar"} onClick={() => rechazarReporte(motivo)}>{motivo}</button>
+          ))}
+        </div>
+      )}
+      {sinConexion && !conectado && (
+        <div role="alert" className={bandeja.errorEnLinea}><p>Sin conexión en tiempo real: reconectá antes de validar. No se guardó nada.</p></div>
+      )}
+      {errorAccion && (
+        <div role="alert" className={bandeja.errorEnLinea}>
+          <p><b>No se pudo {VERBO[errorAccion.accion]} {codigo}.</b> {errorAccion.mensaje}</p>
+          <button type="button" className={bandeja.boton} onClick={errorAccion.reintentar}>Reintentar</button>
+        </div>
+      )}
+    </article>
+  );
+}

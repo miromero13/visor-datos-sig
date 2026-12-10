@@ -101,6 +101,11 @@ async function abrirSala(roles = ["Ciudadano", "Validador"]) {
   return { map, hub: signalr.connections[0] };
 }
 
+/** Waits until the inbox queue lists the report (its code is also on the active card, T53). */
+async function enCola(codigo: string) {
+  return within(await screen.findByRole("list", { name: "Bandeja de incidentes" })).findByText(codigo);
+}
+
 async function abrirIncidente(codigo: string) {
   const lista = await screen.findByRole("list", { name: "Bandeja de incidentes" });
   fireEvent.click(await within(lista).findByRole("button", { name: new RegExp(codigo) }));
@@ -152,7 +157,7 @@ describe("Sala de situación (PT-21)", () => {
 
   it("adds a report pushed by the hub at once and announces it", async () => {
     const { map, hub } = await abrirSala();
-    await screen.findByText("AC-PEND1-00001");
+    await enCola("AC-PEND1-00001");
     const nuevo = incidente("n1", "AC-NUEVO-00001", "Pendiente");
     act(() => hub.emit("IncidenteReportado", { incidente: nuevo, sugerenciaFusion: null }));
     const lista = screen.getByRole("list", { name: "Bandeja de incidentes" });
@@ -164,25 +169,24 @@ describe("Sala de situación (PT-21)", () => {
 
   it("reloads the lists after a state change pushed by the hub", async () => {
     const { hub } = await abrirSala();
-    await screen.findByText("AC-PEND1-00001");
+    await enCola("AC-PEND1-00001");
     const antes = bandejaCalls();
     act(() => hub.emit("IncidenteEstadoCambiado", { id: "p1", estadoAnterior: "Pendiente", estado: "Rechazado" }));
     await waitFor(() => expect(bandejaCalls()).toBe(antes + 1));
   });
 
+  // T53: the validation form became the active report card of design 01 (duration chips instead of free hours).
   it("validates with the photo, the suggested segment and an adjusted duration", async () => {
     await abrirSala();
     const detalle = await abrirIncidente("AC-PEND1-00001");
     expect(await within(detalle).findByRole("img", { name: "Foto del reporte AC-PEND1-00001" })).toHaveAttribute("src", "blob:foto-p1");
-    expect(within(detalle).getByText("Agua hasta la rodilla")).toBeInTheDocument();
-    const form = within(detalle).getByRole("form", { name: "Validar" });
-    expect(within(form).getByRole("radio", { name: "La del tipo (12 h)" })).toBeChecked();
-    expect(within(form).queryByRole("radio", { name: "Hasta que se resuelva" })).not.toBeInTheDocument();
-    expect(within(form).getByRole("checkbox", { name: "Tramo 120001" })).toBeChecked();
-    fireEvent.click(within(form).getByRole("radio", { name: "Otra duración" }));
-    fireEvent.change(within(form).getByLabelText("Horas"), { target: { value: "6" } });
+    expect(within(detalle).getByText("“Agua hasta la rodilla”")).toBeInTheDocument();
+    expect(await within(detalle).findByRole("checkbox", { name: "Tramo 120001" })).toBeChecked();
+    expect(within(detalle).getByRole("button", { name: "12 h 3" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(detalle).getByRole("button", { name: "Al resolver 4" })).toBeDisabled();
+    fireEvent.click(within(detalle).getByRole("button", { name: "6 h 2" }));
     const antes = bandejaCalls();
-    fireEvent.click(within(form).getByRole("button", { name: "Validar y publicar" }));
+    fireEvent.click(within(detalle).getByRole("button", { name: /^Validar/ }));
     expect(await screen.findByText("Incidente AC-PEND1-00001 validado y publicado.")).toBeInTheDocument();
     expect(posts()).toEqual([["/api/incidentes/p1/validar", { vigenciaHoras: 6, tramos: [120001] }]]);
     await waitFor(() => expect(bandejaCalls()).toBeGreaterThan(antes));
@@ -191,11 +195,12 @@ describe("Sala de situación (PT-21)", () => {
   it("sends the corrected type without segments and offers 'hasta resolver' only where the type allows it", async () => {
     await abrirSala();
     const detalle = await abrirIncidente("AC-PEND1-00001");
-    const form = within(detalle).getByRole("form", { name: "Validar" });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Tipo de incidente" }), { target: { value: "4" } });
-    fireEvent.click(within(form).getByRole("radio", { name: "Hasta que se resuelva" }));
-    expect(within(form).queryByRole("checkbox", { name: "Tramo 120001" })).not.toBeInTheDocument();
-    fireEvent.click(within(form).getByRole("button", { name: "Validar y publicar" }));
+    await within(detalle).findByRole("checkbox", { name: "Tramo 120001" });
+    fireEvent.click(within(detalle).getByRole("button", { name: "Corregir tipo" }));
+    fireEvent.change(within(detalle).getByRole("combobox", { name: "Tipo de incidente" }), { target: { value: "4" } });
+    fireEvent.click(within(detalle).getByRole("button", { name: "Al resolver 4" }));
+    expect(within(detalle).queryByRole("checkbox", { name: "Tramo 120001" })).not.toBeInTheDocument();
+    fireEvent.click(within(detalle).getByRole("button", { name: /^Validar/ }));
     await waitFor(() => expect(posts()).toEqual([["/api/incidentes/p1/validar", { idTipo: 4, hastaResolver: true }]]));
   });
 
@@ -203,24 +208,26 @@ describe("Sala de situación (PT-21)", () => {
     accionStatus = 409;
     await abrirSala();
     const detalle = await abrirIncidente("AC-PEND1-00001");
-    const form = within(detalle).getByRole("form", { name: "Validar" });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Tipo de incidente" }), { target: { value: "7" } });
-    expect(within(form).getByText("Este tipo no crea restricciones de ruteo.")).toBeInTheDocument();
-    fireEvent.click(within(form).getByRole("button", { name: "Validar y publicar" }));
-    expect(await within(form).findByRole("alert")).toHaveTextContent("El incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intentar.");
+    await within(detalle).findByRole("checkbox", { name: "Tramo 120001" });
+    fireEvent.click(within(detalle).getByRole("button", { name: "Corregir tipo" }));
+    fireEvent.change(within(detalle).getByRole("combobox", { name: "Tipo de incidente" }), { target: { value: "7" } });
+    expect(within(detalle).getByText("Este tipo no crea restricciones de ruteo.")).toBeInTheDocument();
+    fireEvent.click(within(detalle).getByRole("button", { name: /^Validar/ }));
+    expect(await within(detalle).findByRole("alert")).toHaveTextContent("El incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intentar.");
     expect(posts()).toEqual([["/api/incidentes/p1/validar", { idTipo: 7 }]]);
   });
 
+  // T53: the free-text reason became the three reasons of design 01.
   it("merges with the suggested report and rejects with a reason", async () => {
     await abrirSala();
     const detalle = await abrirIncidente("AC-PEND1-00001");
-    expect(within(detalle).getByText(/a 35 m/)).toBeInTheDocument();
-    fireEvent.click(within(detalle).getByRole("button", { name: "Fusionar con AC-PREV0-00001" }));
+    expect(await within(detalle).findByText(/a 35 m/)).toBeInTheDocument();
+    fireEvent.click(within(detalle).getByRole("button", { name: "Fusionar F" }));
     await screen.findByText("Incidente AC-PEND1-00001 fusionado con AC-PREV0-00001.");
-    fireEvent.change(within(detalle).getByLabelText(/Motivo/), { target: { value: "Fuera del área" } });
-    fireEvent.click(within(detalle).getByRole("button", { name: "Rechazar reporte" }));
+    fireEvent.click(within(detalle).getByRole("button", { name: "Rechazar R" }));
+    fireEvent.click(within(detalle).getByRole("button", { name: "Fuera de zona" }));
     await screen.findByText("Incidente AC-PEND1-00001 rechazado.");
-    expect(posts()).toEqual([["/api/incidentes/p1/fusionar", { idIncidenteDestino: "p0" }], ["/api/incidentes/p1/rechazar", { motivo: "Fuera del área" }]]);
+    expect(posts()).toEqual([["/api/incidentes/p1/fusionar", { idIncidenteDestino: "p0" }], ["/api/incidentes/p1/rechazar", { motivo: "Fuera de zona" }]]);
   });
 
   const entidadesDePrueba = [
@@ -286,7 +293,8 @@ describe("Sala de situación (PT-21)", () => {
     bandeja = [];
     restriccionesStatus = 503;
     await abrirSala();
-    expect(await screen.findByText("No hay reportes pendientes. Cuando llegue uno aparece acá en el momento.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Bandeja al día" })).toBeInTheDocument();
+    expect(screen.getByText("No hay reportes pendientes. Los nuevos reportes llegan acá en tiempo real.")).toBeInTheDocument();
     expect(await screen.findByText("El ruteo todavía no tiene un grafo vial cargado: no hay restricciones que revisar.")).toBeInTheDocument();
   });
 
@@ -375,7 +383,8 @@ describe("Sala de situación (PT-21)", () => {
     expect(screen.getByText("Tocá el mapa para marcar o desmarcar tramos.")).toBeInTheDocument();
     act(() => map.emit("click", { lngLat: { lat: -17.77, lng: -63.16 }, point: { x: 5, y: 5 } }));
     expect(await within(form).findByRole("checkbox", { name: "Tramo 13" })).toBeChecked();
-    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+    // The tap picked a segment; it did not open an incident (the pending report stays on its card, T53).
+    expect(screen.queryByRole("region", { name: "Detalle del incidente" })).not.toBeInTheDocument();
     fireEvent.click(within(form).getByRole("button", { name: "Re-mapear" }));
     await screen.findByText("La restricción pasó a 2 tramos de la red vial vigente.");
     expect(posts()).toEqual([["/api/restricciones/9/revalidar", { accion: "remapear", tramos: [11, 13] }]]);
@@ -417,17 +426,23 @@ describe("Sala de situación: mapa a pantalla completa y paneles flotantes (T41a
     await waitFor(() => expect(map.setPadding).toHaveBeenCalledWith({ left: 392, right: 352, top: 84, bottom: 76 }));
   });
 
+  // T53: a pending report opens on the active card of «Bandeja de reportes»; other incidents open the detail on top.
   it("shows the selected incident on top of the left panel and closes it with «Cerrar detalle»", async () => {
+    bandeja = [p1, v1];
     await abrirSala();
-    await abrirIncidente("AC-PEND1-00001");
-    const panel = screen.getByRole("region", { name: "Bandeja" });
+    const panel = screen.getByRole("region", { name: "Bandeja de reportes" });
+    expect(within(panel).getByRole("article", { name: "Incidente AC-PEND1-00001" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("region", { name: "Detalle del incidente" })).not.toBeInTheDocument();
+    await abrirIncidente("AC-VALI1-00001");
     const detalle = within(panel).getByRole("region", { name: "Detalle del incidente" });
-    expect(within(detalle).getByRole("article", { name: "Incidente AC-PEND1-00001" })).toBeInTheDocument();
-    expect(within(panel).getByRole("heading", { name: "En cola" })).toBeInTheDocument();
+    expect(within(detalle).getByRole("article", { name: "Incidente AC-VALI1-00001" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("article", { name: "Incidente AC-PEND1-00001" })).not.toBeInTheDocument();
+    expect(within(panel).getByRole("heading", { name: "En cola · 2 pendientes" })).toBeInTheDocument();
     expect(within(panel).getByRole("list", { name: "Bandeja de incidentes" })).toBeInTheDocument();
     fireEvent.click(within(detalle).getByRole("button", { name: "Cerrar detalle" }));
     expect(screen.queryByRole("region", { name: "Detalle del incidente" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("article", { name: "Incidente AC-PEND1-00001" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: "Incidente AC-VALI1-00001" })).not.toBeInTheDocument();
+    expect(within(panel).getByRole("article", { name: "Incidente AC-PEND1-00001" })).toBeInTheDocument();
   });
 
   it("shows the public rain state in the top island and opens the «Lluvia» tab for a reviewer", async () => {
@@ -477,7 +492,7 @@ describe("Sala de situación: mapa a pantalla completa y paneles flotantes (T41a
 
   it("announces in a floating live status and keeps the legend and the events slot", async () => {
     const { hub } = await abrirSala();
-    await screen.findByText("AC-PEND1-00001");
+    await enCola("AC-PEND1-00001");
     act(() => hub.emit("IncidenteReportado", { incidente: incidente("n1", "AC-NUEVO-00001", "Pendiente"), sugerenciaFusion: null }));
     const anuncio = screen.getAllByRole("status").find((el) => el.textContent === "Nuevo reporte: Calle anegada (AC-NUEVO-00001).");
     expect(anuncio).toHaveAttribute("aria-live", "polite");

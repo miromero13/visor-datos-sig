@@ -32,7 +32,21 @@ export interface RestriccionIncidente { idRestriccion: number; idTramo: number; 
 export type TramosGeoJson = GeoJSON.FeatureCollection<GeoJSON.LineString, { idTramo: number }>;
 /** `GET /api/tramos?ids=`: the requested segments that exist, in order, plus the ids the loaded snapshot does not have. */
 export type TramosConsulta = TramosGeoJson & { desconocidos: number[] };
-export interface DetalleIncidente { incidente: IncidenteEquipo; tramosSugeridos: number[]; tramosSugeridosGeometria: TramosGeoJson; sugerenciaFusion: SugerenciaFusion | null; restricciones: RestriccionIncidente[] }
+/** Restriction a validation creates on the routing graph (C1). */
+export type TipoRestriccion = "Bloqueo" | "Penalizacion";
+/**
+ * `tipoRestriccionSugerido` and `factorPenalizacion` (C1) are optional so the Sala keeps working against an API that
+ * does not send them yet: the type then comes from `incidente.restriccionRuteo`.
+ */
+export interface DetalleIncidente {
+  incidente: IncidenteEquipo;
+  tramosSugeridos: number[];
+  tramosSugeridosGeometria: TramosGeoJson;
+  sugerenciaFusion: SugerenciaFusion | null;
+  restricciones: RestriccionIncidente[];
+  tipoRestriccionSugerido?: TipoRestriccion | null;
+  factorPenalizacion?: number | null;
+}
 export interface Bandeja { items: IncidenteEquipo[]; total: number; page: number; pageSize: number; restriccionesSinRemapear: number | null }
 export interface FiltroBandeja { estados: string[]; categoria?: string | null; idTipo?: number | null; page?: number; pageSize?: number }
 /** `GET /api/entidades/activas`: only active entities and what the public label shows. */
@@ -44,7 +58,23 @@ export interface RestriccionSinRemapear { idRestriccion: number; idTramo: number
 export interface RestriccionVigente { idTramo: number; tipo: string; factor: number | null; desde: string; hasta: string | null; geometria?: GeoJSON.LineString | null }
 export type SolicitudRevalidacion = { accion: "remapear"; tramos: number[] } | { accion: "expirar" };
 export interface ResultadoRevalidacion { restriccion: RestriccionIncidente; nuevas: RestriccionIncidente[] }
-export interface SolicitudValidacion { idTipo?: number; vigenciaHoras?: number; hastaResolver?: boolean; tramos?: number[] }
+/** Absent `tipoRestriccion` keeps the type of the incident type (C1). */
+export interface SolicitudValidacion { idTipo?: number; vigenciaHoras?: number; hastaResolver?: boolean; tramos?: number[]; tipoRestriccion?: TipoRestriccion }
+/** Segment found by street name (C2, `GET /api/tramos/buscar`). */
+export interface TramoBuscado {
+  idTramo: number;
+  nombre: string;
+  clase: string;
+  longitudM: number;
+  distanciaM?: number | null;
+  geometria: GeoJSON.LineString;
+  nivelSusceptibilidad?: "alta" | "media" | "baja" | null;
+  indiceSusceptibilidad?: number | null;
+}
+/** Incident summary of a duplicate pair (C3); only the fields the inbox shows are relied on. */
+export interface IncidenteResumenDuplicado { id: string; codigoSeguimiento: string; tipo?: string | null; idTipo?: number; estado?: string; lat?: number; lon?: number; fechaReporte?: string }
+/** Pending pair within 400 m and 60 min (C3), the same rule as the fusion suggestion of the detail. */
+export interface ParDuplicado { a: IncidenteResumenDuplicado; b: IncidenteResumenDuplicado; distanciaM: number; minutosDiferencia: number }
 
 /** Error with the HTTP status, so the panel can tell a refusal (403) from other failures. */
 export class ApiError extends Error {
@@ -119,6 +149,35 @@ export async function obtenerTramos(ids: number[]): Promise<TramosConsulta> {
     resultado.desconocidos.push(...(parte.desconocidos ?? []));
   }
   return resultado;
+}
+
+/** Shortest query and default/maximum results of `GET /api/tramos/buscar` (C2). */
+export const TRAMOS_BUSQUEDA_MINIMO = 2;
+export const TRAMOS_BUSQUEDA_LIMITE = 8;
+const TRAMOS_BUSQUEDA_MAXIMO = 20;
+
+/**
+ * Segments of the loaded graph whose street name has every word of `q` (accent-insensitive, C2), nearest to `lat`/`lon`
+ * first. Under 2 characters it does not call the API; 503 (no published graph) comes back as an `ApiError`.
+ */
+export async function buscarTramos(
+  { q, lat, lon, limite = TRAMOS_BUSQUEDA_LIMITE }: { q: string; lat?: number; lon?: number; limite?: number },
+  signal?: AbortSignal,
+): Promise<TramoBuscado[]> {
+  const texto = q.trim().replace(/\s+/g, " ");
+  if (texto.length < TRAMOS_BUSQUEDA_MINIMO) return [];
+  const params = new URLSearchParams({ q: texto });
+  if (lat !== undefined && lon !== undefined) {
+    params.set("lat", String(lat));
+    params.set("lon", String(lon));
+  }
+  params.set("limite", String(Math.min(TRAMOS_BUSQUEDA_MAXIMO, Math.max(1, Math.round(limite)))));
+  return (await leer<{ items: TramoBuscado[] }>(`/api/tramos/buscar?${params}`, signal ? { signal } : undefined)).items ?? [];
+}
+
+/** Suggested duplicate pairs among pending reports (C3; Validador or Administrador). */
+export async function listarDuplicados(): Promise<ParDuplicado[]> {
+  return (await leer<{ items: ParDuplicado[] }>("/api/incidentes/duplicados")).items ?? [];
 }
 
 /** Re-validate a restriction the reload could not re-map: move it to segments of the loaded graph or expire it. */

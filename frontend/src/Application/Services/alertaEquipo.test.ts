@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  TRAMOS_MAX_POR_CONSULTA, derivar, fusionar, listarBandeja, listarEntidadesActivas, obtenerDetalle, obtenerTramos, rechazar, resolver, restriccionesSinRemapear,
-  restriccionesVigentes, revalidarRestriccion, validar,
+  TRAMOS_BUSQUEDA_LIMITE, TRAMOS_BUSQUEDA_MINIMO, buscarTramos, derivar, fusionar, listarBandeja, listarDuplicados, listarEntidadesActivas, obtenerDetalle,
+  obtenerTramos, rechazar, resolver, restriccionesSinRemapear, restriccionesVigentes, revalidarRestriccion, TRAMOS_MAX_POR_CONSULTA, validar,
 } from "./alertaEquipo";
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -95,6 +95,45 @@ describe("alertaEquipo", () => {
   it("keeps the API message when segments are refused", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json(503, { detail: "El ruteo no está disponible: todavía no hay un grafo vial cargado. Volvé a intentar en unos minutos." })));
     await expect(obtenerTramos([1])).rejects.toMatchObject({ status: 503, message: "El ruteo no está disponible: todavía no hay un grafo vial cargado. Volvé a intentar en unos minutos." });
+  });
+
+  it("sends the chosen restriction type when validating (C1) and reads the suggested one from the detail", async () => {
+    const detalle = { incidente: { id: "a" }, tramosSugeridos: [], tramosSugeridosGeometria: { type: "FeatureCollection", features: [] }, sugerenciaFusion: null, restricciones: [], tipoRestriccionSugerido: "Bloqueo", factorPenalizacion: 3000 };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json(200, { data: { incidente: { id: "a" }, restricciones: [] } }))
+      .mockResolvedValueOnce(json(200, { data: detalle }));
+    vi.stubGlobal("fetch", fetchMock);
+    await validar("a", { tipoRestriccion: "Penalizacion", hastaResolver: true, tramos: [7] });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ tipoRestriccion: "Penalizacion", hastaResolver: true, tramos: [7] });
+    const leido = await obtenerDetalle("a");
+    expect([leido.tipoRestriccionSugerido, leido.factorPenalizacion]).toEqual(["Bloqueo", 3000]);
+  });
+
+  it("searches segments by street name near a point (C2), without calling the API under 2 characters", async () => {
+    const tramo = { idTramo: 501, nombre: "Avenida Cristo Redentor", clase: "primary", longitudM: 180.4, distanciaM: 90, geometria: { type: "LineString", coordinates: [[-63.18, -17.78], [-63.17, -17.79]] }, nivelSusceptibilidad: "alta", indiceSusceptibilidad: 0.81 };
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(json(200, { data: { items: [tramo] }, meta: {} })));
+    vi.stubGlobal("fetch", fetchMock);
+    expect([TRAMOS_BUSQUEDA_MINIMO, TRAMOS_BUSQUEDA_LIMITE]).toEqual([2, 8]);
+    await expect(buscarTramos({ q: " c " })).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(buscarTramos({ q: " cristo  red ", lat: -17.78, lon: -63.18 })).resolves.toEqual([tramo]);
+    await buscarTramos({ q: "anillo", limite: 50 });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/tramos/buscar?q=cristo+red&lat=-17.78&lon=-63.18&limite=8",
+      "/api/tramos/buscar?q=anillo&limite=20",
+    ]);
+    expect(fetchMock.mock.calls[0][1].credentials).toBe("include");
+    fetchMock.mockResolvedValueOnce(json(503, { detail: "El ruteo no está disponible: todavía no hay un grafo vial cargado. Volvé a intentar en unos minutos." }));
+    await expect(buscarTramos({ q: "cristo" })).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("lists the suggested duplicate pairs (C3)", async () => {
+    const par = { a: { id: "a", codigoSeguimiento: "AC-A" }, b: { id: "b", codigoSeguimiento: "AC-B" }, distanciaM: 120.4, minutosDiferencia: 12 };
+    const fetchMock = vi.fn().mockResolvedValueOnce(json(200, { data: { items: [par] }, meta: {} })).mockResolvedValueOnce(json(403, {}));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(listarDuplicados()).resolves.toEqual([par]);
+    await expect(listarDuplicados()).rejects.toMatchObject({ status: 403 });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/incidentes/duplicados", "/api/incidentes/duplicados"]);
   });
 
   it("re-validates a restriction by re-mapping it or expiring it", async () => {
