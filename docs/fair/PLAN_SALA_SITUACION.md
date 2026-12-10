@@ -213,3 +213,16 @@ acceso; 17 según D6; 18 al final. Se despliega al cerrar 9, después de 12–13
 | D5 | Fuente del barrio | Lugares OSM (`place=suburb/neighbourhood/quarter`) del mismo extracto que el grafo: misma fecha y licencia que la red vial, sin depender de una consulta externa por reporte. |
 | D6 | Mapa oscuro con vías marcadas | Ajustar en la Sala, al cargar, el grosor y color de las capas de vías y etiquetas de barrio del estilo `dark.json` (sin tocar el servidor de mapas). |
 | D7 | Clases de susceptibilidad | Mostrar 3 niveles como el prototipo: Muy baja y Baja → bajo, Media → medio, Alta y Muy alta → alto; el índice numérico se muestra igual. |
+
+### Definiciones adicionales (tomadas el 2026-12-10)
+
+| # | Tema | Elegido | Fase |
+|---|---|---|---|
+| D8 | Orden de la cola de pendientes | **Por gravedad del tipo**; dentro de cada tipo, el más antiguo primero. Al validar, rechazar o fusionar se pasa al siguiente de ese orden. | 9 |
+| D9 | Cómo se define la gravedad | Campo **«Prioridad»** por tipo de incidente (1 = más grave), editable en Administración. Arranca con calle bloqueada y canal desbordado arriba; el script de base no inventa otros valores y los tipos sin prioridad van al final. | 9 (API + Administración) |
+| D10 | Etiqueta de las cuadrillas en el mapa | Campo **«Código de cuadrilla»** (p. ej. C-02) que carga el administrador en el panel; sin código se usan las iniciales. | 16 (API + Administración + Sala) |
+| D11 | Cargas de susceptibilidad y población | Se preparan y prueban en local; el usuario corre en el servidor los comandos cortos que se le pasan, como con la cuenta del administrador. | 15 |
+| D12 | Umbral de lluvia «3 mm · fuente 3.5» de producción | **Se deja sin calibrar**: se quita ese umbral y la isla dice «sin umbral calibrado» hasta tener una fuente real. | 15 |
+| D13 | Enlaces de la barra superior (Mesa, Administración, Mapa público) | Pasan al menú **«Tu cuenta»** y a la paleta ⌘K; la barra queda como el prototipo. | 16 |
+| D14 | Bloque «Restricciones» (resumen y re-mapeo) al final de la bandeja | Se **mueve a la pestaña Validados**. | 13 |
+| D15 | Vista inicial del mapa | **Ciudad entera** entre los paneles, incluido Plan 3000. | 16 |
