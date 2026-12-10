@@ -59,7 +59,7 @@ describe("useSala · eventos en vivo", () => {
     const { result, emitir } = await montar();
     emitir("IncidenteReportado", { incidente: incidente("p1", "AC-PEND1-00005"), sugerenciaFusion: null });
     expect(result.current.eventos.map(sinId)).toEqual([{
-      at: AHORA.toISOString(), grupo: "reportes", titulo: "Nuevo reporte · Sumidero tapado", detalle: "AC-PEND1-00005 · AguaDrenaje",
+      at: AHORA.toISOString(), grupo: "reportes", titulo: "Nuevo reporte · Sumidero tapado", detalle: "AC-PEND1-00005 · Agua y drenaje",
       idIncidente: "p1", idOrden: null,
     }]);
     expect(result.current.anuncio).toBe("Nuevo reporte: Sumidero tapado (AC-PEND1-00005).");
@@ -93,7 +93,7 @@ describe("useSala · eventos en vivo", () => {
     emitir("RestriccionLevantada", {});
     expect(result.current.eventos.map(sinId)).toEqual([
       { at: AHORA.toISOString(), grupo: "restricciones", titulo: "Restricción levantada", detalle: null, idIncidente: null, idOrden: null },
-      { at: AHORA.toISOString(), grupo: "restricciones", titulo: "Restricción levantada", detalle: "Bloqueo · tramo 42 · AC-SUMI1-00001", idIncidente: "s1", idOrden: null },
+      { at: AHORA.toISOString(), grupo: "restricciones", titulo: "Restricción levantada", detalle: "Bloqueo · 1 tramo · AC-SUMI1-00001", idIncidente: "s1", idOrden: null },
       { at: AHORA.toISOString(), grupo: "restricciones", titulo: "Restricción activada", detalle: null, idIncidente: "s1", idOrden: null },
     ]);
   });

@@ -1,5 +1,5 @@
 import { Camera } from "lucide-react";
-import type { IncidenteEquipo } from "@/Application/Services/alertaEquipo";
+import { textoLugar, type IncidenteEquipo } from "@/Application/Services/alertaEquipo";
 import { bandeja } from "./Bandeja/bandejaEstilos";
 import { hace } from "./Bandeja/bandejaFormato";
 
@@ -24,7 +24,12 @@ export function BandejaLista({ items, total, actual, nuevos, ahora, onSelecciona
             <button type="button" aria-current={item.id === actual ? "true" : undefined} onClick={() => onSeleccionar(item.id)} className={bandeja.colaFila}>
               <span className="font-mono text-xs font-bold text-[var(--a-acento)]">{item.codigoSeguimiento}</span>
               {nuevos.includes(item.id) && <span className="rounded bg-[var(--a-acento)] px-1.5 text-[11px] font-semibold text-[var(--a-tinta-acento)]">Nuevo</span>}
-              <span className="flex-1 truncate text-[var(--a-tenue)]">{item.tipo ?? "Incidente"}</span>
+              <span className="flex-1 truncate text-[var(--a-tenue)]">
+                {(() => {
+                  const lugar = textoLugar(item.calle, item.barrio);
+                  return lugar ? `${item.tipo ?? "Incidente"} · ${lugar}` : (item.tipo ?? "Incidente");
+                })()}
+              </span>
               {item.tieneFoto && <Camera size={12} aria-label="Con foto" className="shrink-0 text-[var(--a-debil)]" />}
               <span className="shrink-0 text-[11.5px] text-[var(--a-debil)]">{hace(item.fechaReporte, ahora).replace(/^hace /, "")}</span>
             </button>

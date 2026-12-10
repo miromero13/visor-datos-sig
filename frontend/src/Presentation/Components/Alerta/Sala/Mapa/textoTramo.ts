@@ -1,13 +1,17 @@
+import { textoLugar } from "@/Application/Services/alertaEquipo";
 import { horaLaPaz } from "../Conexion/horaLaPaz";
 
 /**
- * Text of the segment tooltip of the Sala map (design 01 `#tip`, T54): name and id, susceptibility index and class, road
- * class, length and the current restriction. Only data the API gave (or measured from its geometry); never invented.
+ * Text of the segment tooltip of the Sala map (design 01 `#tip`, T54; T65 user capture): «nombre · barrio», susceptibility
+ * index with its level and the length, the current restriction and the hint. Only data the API gave (or measured from its
+ * geometry); never invented.
  */
 export interface InfoTramo {
   idTramo: number;
-  /** Street name (C2 `GET /api/tramos/buscar`). */
+  /** Street name (segment metadata of the API, T62, or C2 `GET /api/tramos/buscar`). */
   nombre?: string | null;
+  /** Neighbourhood (T64c, optional). */
+  barrio?: string | null;
   /** Road class (C2). */
   clase?: string | null;
   longitudM?: number | null;
@@ -17,7 +21,7 @@ export interface InfoTramo {
   geometria?: GeoJSON.LineString | GeoJSON.MultiLineString | null;
 }
 export interface RestriccionDeTramo { tipo: string; factor: number | null; hasta: string | null }
-export interface TextoTooltipTramo { titulo: string; detalle: string; pista?: string }
+export interface TextoTooltipTramo { titulo: string; detalle: string; restriccion?: string; pista?: string }
 
 const RADIO_TIERRA_M = 6_371_008.8;
 const rad = (g: number) => (g * Math.PI) / 180;
@@ -45,10 +49,10 @@ export function textoTooltipTramo(info: InfoTramo, restriccion: RestriccionDeTra
   const nivel = info.nivelSusceptibilidad?.toLowerCase();
   if (typeof info.indiceSusceptibilidad === "number") partes.push(`Índice de susceptibilidad ${decimal(info.indiceSusceptibilidad, 2)}${nivel ? ` (${nivel})` : ""}`);
   else if (nivel) partes.push(`Susceptibilidad ${nivel}`);
-  if (info.clase) partes.push(`Vía ${info.clase}`);
   const largo = typeof info.longitudM === "number" ? info.longitudM : info.geometria ? longitudLineaM(info.geometria) : null;
   if (largo !== null) partes.push(`${Math.round(largo)} m`);
-  if (restriccion) partes.push(textoRestriccion(restriccion));
-  const texto: TextoTooltipTramo = { titulo: `${info.nombre?.trim() || "Calle sin nombre"} · tramo ${info.idTramo}`, detalle: partes.join(" · ") };
+  const titulo = textoLugar(info.nombre?.trim() || "Calle sin nombre", info.barrio)!;
+  const texto: TextoTooltipTramo = { titulo, detalle: partes.join(" · ") };
+  if (restriccion) texto.restriccion = textoRestriccion(restriccion);
   return pista ? { ...texto, pista } : texto;
 }

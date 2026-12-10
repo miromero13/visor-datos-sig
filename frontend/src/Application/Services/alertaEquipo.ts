@@ -25,11 +25,27 @@ export interface IncidenteEquipo {
   ultimaEvidenciaEn: string | null;
   idIncidenteFusion: string | null;
   fechaCierre: string | null;
+  /** Street and neighbourhood of the report (T64c, optional until every API sends them; never invented). */
+  calle?: string | null;
+  barrio?: string | null;
 }
 export interface SugerenciaFusion { id: string; codigoSeguimiento: string; distanciaM: number; fechaReporte: string }
 export interface RestriccionIncidente { idRestriccion: number; idTramo: number; idInstantanea: number; tipo: string; factor: number | null; desde: string; hasta: string | null; activa: boolean }
+/**
+ * Segment metadata the API adds to each feature (T62, `backend/docs/ruteo.md` «Metadatos de tramo»); `barrio` comes with
+ * T64c. All optional: an older API sends only `idTramo`.
+ */
+export interface PropiedadesTramo {
+  idTramo: number;
+  nombre?: string | null;
+  clase?: string | null;
+  longitudM?: number | null;
+  indiceSusceptibilidad?: number | null;
+  nivelSusceptibilidad?: "alta" | "media" | "baja" | null;
+  barrio?: string | null;
+}
 /** GeoJSON of segments of the loaded graph (`GET /api/tramos`, `tramosSugeridosGeometria`): one LineString per IdTramo. */
-export type TramosGeoJson = GeoJSON.FeatureCollection<GeoJSON.LineString, { idTramo: number }>;
+export type TramosGeoJson = GeoJSON.FeatureCollection<GeoJSON.LineString, PropiedadesTramo>;
 /** `GET /api/tramos?ids=`: the requested segments that exist, in order, plus the ids the loaded snapshot does not have. */
 export type TramosConsulta = TramosGeoJson & { desconocidos: number[] };
 /** Restriction a validation creates on the routing graph (C1). */
@@ -48,7 +64,11 @@ export interface DetalleIncidente {
   factorPenalizacion?: number | null;
 }
 export interface Bandeja { items: IncidenteEquipo[]; total: number; page: number; pageSize: number; restriccionesSinRemapear: number | null }
-export interface FiltroBandeja { estados: string[]; categoria?: string | null; idTipo?: number | null; page?: number; pageSize?: number }
+/**
+ * `orden: "prioridad"` (D8, API 7177396) orders pending reports by type priority, then oldest first; the API accepts it
+ * only for `Pendiente` and answers 400 otherwise (or when it does not know it yet).
+ */
+export interface FiltroBandeja { estados: string[]; categoria?: string | null; idTipo?: number | null; page?: number; pageSize?: number; orden?: "prioridad" }
 /** `GET /api/entidades/activas`: only active entities and what the public label shows. */
 export interface EntidadActiva { idEntidad: number; nombre: string; canalOficialUrl: string | null; canalOficialTexto: string | null; verificado: boolean }
 /** Incident summary of `GET /api/restricciones/sin-remapear`. */
@@ -70,9 +90,16 @@ export interface TramoBuscado {
   geometria: GeoJSON.LineString;
   nivelSusceptibilidad?: "alta" | "media" | "baja" | null;
   indiceSusceptibilidad?: number | null;
+  barrio?: string | null;
 }
 /** Incident summary of a duplicate pair (C3); only the fields the inbox shows are relied on. */
-export interface IncidenteResumenDuplicado { id: string; codigoSeguimiento: string; tipo?: string | null; idTipo?: number; estado?: string; lat?: number; lon?: number; fechaReporte?: string }
+export interface IncidenteResumenDuplicado { id: string; codigoSeguimiento: string; tipo?: string | null; idTipo?: number; estado?: string; lat?: number; lon?: number; fechaReporte?: string; calle?: string | null; barrio?: string | null }
+
+const parte = (valor: unknown) => (typeof valor === "string" && valor.trim() ? valor.trim() : null);
+/** «calle · barrio» from what the API sent, omitting the missing part; null when it sent neither (never invented). */
+export function textoLugar(calle: unknown, barrio: unknown): string | null {
+  return [parte(calle), parte(barrio)].filter(Boolean).join(" · ") || null;
+}
 /** Pending pair within 400 m and 60 min (C3), the same rule as the fusion suggestion of the detail. */
 export interface ParDuplicado { a: IncidenteResumenDuplicado; b: IncidenteResumenDuplicado; distanciaM: number; minutosDiferencia: number }
 
@@ -97,6 +124,7 @@ export function listarBandeja(filtro: FiltroBandeja): Promise<Bandeja> {
   const params = new URLSearchParams({ estado: filtro.estados.join(",") });
   if (filtro.categoria) params.set("categoria", filtro.categoria);
   if (filtro.idTipo) params.set("idTipo", String(filtro.idTipo));
+  if (filtro.orden) params.set("orden", filtro.orden);
   params.set("page", String(filtro.page ?? 1));
   params.set("pageSize", String(filtro.pageSize ?? 50));
   return leer<Bandeja>(`/api/incidentes?${params}`);

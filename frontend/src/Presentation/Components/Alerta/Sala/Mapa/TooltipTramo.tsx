@@ -9,6 +9,7 @@ export function TooltipTramo({ tooltip }: { tooltip: TooltipTramoVisible | null 
       className="pointer-events-none fixed z-40 max-w-[280px] rounded-lg border border-[var(--a-borde-fuerte)] bg-[var(--a-panel)] px-2.5 py-[7px] text-xs text-[var(--a-texto)] shadow-[var(--a-sombra)]">
       <b>{tooltip.titulo}</b>
       {tooltip.detalle && <small className="block text-[var(--a-tenue)]">{tooltip.detalle}</small>}
+      {tooltip.restriccion && <small className="block text-[var(--a-tinta-peligro)]">{tooltip.restriccion}</small>}
       {tooltip.pista && <small className="block text-[var(--a-tenue)]">{tooltip.pista}</small>}
     </div>
   );

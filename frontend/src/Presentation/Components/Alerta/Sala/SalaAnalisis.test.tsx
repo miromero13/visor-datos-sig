@@ -287,7 +287,7 @@ describe("Sala de situación — Análisis espacial (E9)", () => {
       const esPunto = index === 0;
       map.hits = [{ layer: { id }, properties: { id: esPunto ? "p1" : "h1" } }];
       act(() => map.emit("click", { lngLat: { lat: -17.78, lng: -63.18 }, point: { x: 10, y: 20 } }));
-      expect(query).toHaveBeenLastCalledWith([10, 20], { layers: expect.arrayContaining([...CAPAS_SERVICIOS_SALA]) });
+      expect(query).toHaveBeenCalledWith([10, 20], { layers: expect.arrayContaining([...CAPAS_SERVICIOS_SALA]) });
       const detalle = within(screen.getByRole("region", { name: "Detalle del servicio" }));
       expect(detalle.getByRole("heading", { name: esPunto ? "Puesto de prueba" : "Hospital de prueba" })).toBeInTheDocument();
       fireEvent.click(detalle.getByRole("button", { name: "Cerrar detalle de servicio" }));

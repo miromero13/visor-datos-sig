@@ -146,11 +146,13 @@ describe("Sala de situación (PT-21)", () => {
     const lista = await screen.findByRole("list", { name: "Bandeja de incidentes" });
     await waitFor(() => expect(within(lista).getAllByRole("listitem")).toHaveLength(1));
     expect(within(lista).getByText("AC-PEND1-00001")).toBeInTheDocument();
-    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain("/api/incidentes?estado=Pendiente&page=1&pageSize=50");
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain("/api/incidentes?estado=Pendiente&orden=prioridad&page=1&pageSize=50");
     expect(signalr.urls[0]).toEqual({ url: "/hubs/operacion", options: { withCredentials: true } });
     // T58: the hub indicator of design 01 («En vivo · HH:MM:SS»).
     await waitFor(() => expect(screen.getAllByRole("status").find((el) => el.hasAttribute("data-estado"))).toHaveTextContent(/^En vivo · \d\d:\d\d:\d\d$/));
     await waitFor(() => expect(map.getSource("sala-incidentes-simbolos")?.data.features).toHaveLength(2));
+    // D14: «Restricciones» lives on the «Validados» tab.
+    fireEvent.click(screen.getByRole("tab", { name: /Validados/ }));
     expect(await screen.findByText(/Tramos con restricción vigente: 3 \(Bloqueo 2 · Penalización 1\)/)).toBeInTheDocument();
     const alerta = screen.getByRole("alert");
     expect(alerta).toHaveTextContent("1 restricción no se pudo re-mapear a la red vial nueva. El ruteo no las aplica.");
@@ -166,8 +168,9 @@ describe("Sala de situación (PT-21)", () => {
     const nuevo = incidente("n1", "AC-NUEVO-00001", "Pendiente");
     act(() => hub.emit("IncidenteReportado", { incidente: nuevo, sugerenciaFusion: null }));
     const lista = screen.getByRole("list", { name: "Bandeja de incidentes" });
-    expect(within(lista).getAllByRole("listitem")[0]).toHaveTextContent("AC-NUEVO-00001");
-    expect(within(lista).getAllByRole("listitem")[0]).toHaveTextContent("Nuevo");
+    // D8: with priority order active, live arrivals wait at the end until the priority reload.
+    expect(within(lista).getAllByRole("listitem")[1]).toHaveTextContent("AC-NUEVO-00001");
+    expect(within(lista).getAllByRole("listitem")[1]).toHaveTextContent("Nuevo");
     expect(screen.getByText("Nuevo reporte: Calle anegada (AC-NUEVO-00001).")).toBeInTheDocument();
     await waitFor(() => expect(map.getSource("sala-incidentes-simbolos").data.features.map((f: { id: string }) => f.id)).toContain("n1"));
   });
@@ -312,6 +315,7 @@ describe("Sala de situación (PT-21)", () => {
     await abrirSala();
     expect(await screen.findByRole("heading", { name: "Bandeja al día" })).toBeInTheDocument();
     expect(screen.getByText("No hay reportes pendientes. Los nuevos reportes llegan acá en tiempo real.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /Validados/ }));
     expect(await screen.findByText("El ruteo todavía no tiene un grafo vial cargado: no hay restricciones que revisar.")).toBeInTheDocument();
   });
 
@@ -336,6 +340,7 @@ describe("Sala de situación (PT-21)", () => {
     expect(within(leyenda).getByText("Tramo bloqueado")).toBeInTheDocument();
     expect(within(leyenda).getByText("Tramo penalizado")).toBeInTheDocument();
     expect(within(leyenda).queryByText("Con restricción de ruteo")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /Validados/ }));
     expect(screen.getByText(/1 tramo sin geometría en la red vial vigente/)).toBeInTheDocument();
   });
 
@@ -343,14 +348,15 @@ describe("Sala de situación (PT-21)", () => {
     bandeja = [p1, v1];
     const { map } = await abrirSala();
     await abrirIncidente("AC-PEND1-00001");
-    await waitFor(() => expect(map.getSource("sala-sugeridos")?.data.features.map((f: GeoJSON.Feature) => f.id)).toEqual([120001]));
-    expect(map.getLayer("sala-sugeridos-line").type).toBe("line");
+    await waitFor(() => expect(map.getSource("sala-tramos-elegidos")?.data.features.map((f: GeoJSON.Feature) => f.id)).toEqual([120001]));
+    expect(map.getLayer("sala-tramos-elegidos-line").type).toBe("line");
     await abrirIncidente("AC-VALI1-00001");
-    await waitFor(() => expect(map.getSource("sala-sugeridos").data.features).toEqual([]));
+    await waitFor(() => expect(map.getSource("sala-tramos-elegidos").data.features).toEqual([]));
   });
 
   it("lets a validator give an un-remapped restriction up as expired", async () => {
     await abrirSala();
+    fireEvent.click(screen.getByRole("tab", { name: /Validados/ }));
     const lista = await screen.findByRole("list", { name: "Restricciones sin re-mapear" });
     fireEvent.click(within(lista).getByRole("button", { name: "Dar por vencida la restricción del tramo 550001" }));
     expect(posts()).toEqual([]);
@@ -363,6 +369,7 @@ describe("Sala de situación (PT-21)", () => {
   it("shows the API message when the restriction was already re-validated", async () => {
     revalidarStatus = 404;
     await abrirSala();
+    fireEvent.click(screen.getByRole("tab", { name: /Validados/ }));
     const lista = await screen.findByRole("list", { name: "Restricciones sin re-mapear" });
     fireEvent.click(within(lista).getByRole("button", { name: "Dar por vencida la restricción del tramo 550001" }));
     fireEvent.click(within(lista).getByRole("button", { name: "Sí, dar por vencida" }));
@@ -371,6 +378,7 @@ describe("Sala de situación (PT-21)", () => {
 
   it("re-maps a restriction to segments typed by id, telling which ones the current network does not have", async () => {
     const { map } = await abrirSala();
+    fireEvent.click(screen.getByRole("tab", { name: /Validados/ }));
     const lista = await screen.findByRole("list", { name: "Restricciones sin re-mapear" });
     fireEvent.click(within(lista).getByRole("button", { name: "Re-mapear la restricción del tramo 550001" }));
     const form = await screen.findByRole("form", { name: "Re-mapear la restricción del tramo 550001" });
@@ -391,6 +399,7 @@ describe("Sala de situación (PT-21)", () => {
 
   it("re-maps by accepting the segment nearest to the incident and picking another one on the map", async () => {
     const { map } = await abrirSala();
+    fireEvent.click(screen.getByRole("tab", { name: /Validados/ }));
     const lista = await screen.findByRole("list", { name: "Restricciones sin re-mapear" });
     fireEvent.click(within(lista).getByRole("button", { name: "Re-mapear la restricción del tramo 550001" }));
     const form = await screen.findByRole("form", { name: "Re-mapear la restricción del tramo 550001" });
@@ -410,6 +419,7 @@ describe("Sala de situación (PT-21)", () => {
 
   it("closes the re-mapping when someone else re-validates the restriction (hub)", async () => {
     const { hub } = await abrirSala();
+    fireEvent.click(screen.getByRole("tab", { name: /Validados/ }));
     const lista = await screen.findByRole("list", { name: "Restricciones sin re-mapear" });
     fireEvent.click(within(lista).getByRole("button", { name: "Re-mapear la restricción del tramo 550001" }));
     await screen.findByRole("form", { name: "Re-mapear la restricción del tramo 550001" });
@@ -421,6 +431,7 @@ describe("Sala de situación (PT-21)", () => {
 
   it("does not offer re-validation to a crew member", async () => {
     await abrirSala(["Cuadrilla"]);
+    fireEvent.click(screen.getByRole("tab", { name: /Validados/ }));
     const lista = await screen.findByRole("list", { name: "Restricciones sin re-mapear" });
     expect(within(lista).queryByRole("button", { name: /Re-mapear/ })).not.toBeInTheDocument();
     expect(within(lista).queryByRole("button", { name: /Dar por vencida/ })).not.toBeInTheDocument();

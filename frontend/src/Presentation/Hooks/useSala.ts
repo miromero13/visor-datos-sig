@@ -40,30 +40,67 @@ export function textoEjecucion(orden: OrdenEquipo, ejecucion: EjecucionOrden): s
 const texto = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
 const unir = (...partes: Array<string | null>) => partes.filter((p): p is string => !!p).join(" · ") || null;
 
-/** Feed entry of a hub event, built only from the payload fields that exist. */
-export function eventoDeOperacion(nombre: EventoOperacion, payload: unknown): Omit<EventoSala, "id" | "at"> {
+/**
+ * Readable names of the API codes the feed shows (plan phase 13): category names as the API itself names them
+ * (`CategoriasIncidente.Nombre`) and the restriction kinds with their accent. Unknown values pass through unchanged.
+ */
+const LEGIBLE: Record<string, string> = {
+  AguaDrenaje: "Agua y drenaje",
+  TransitoVias: "Tránsito y vías",
+  ServiciosLimpieza: "Servicios y limpieza",
+  Riesgo: "Riesgo",
+  Inundacion: "Inundación",
+  Bloqueo: "Bloqueo",
+  Penalizacion: "Penalización",
+};
+const legible = (valor: unknown) => {
+  const t = texto(valor);
+  return t ? LEGIBLE[t] ?? t : null;
+};
+/** Where an incident is, from the API fields `calle` and `barrio` (optional, never invented). */
+const lugarDe = (incidente: { calle?: unknown; barrio?: unknown } | null | undefined) => unir(texto(incidente?.calle), texto(incidente?.barrio));
+
+/** Incident the Sala already has (inbox or map), to name the street of an event whose payload carries only the id. */
+export type BuscarIncidente = (id: string) => Partial<IncidenteEquipo> | undefined;
+
+/** Feed entry of a hub event, built only from the payload fields that exist (plus the street of a known incident). */
+export function eventoDeOperacion(nombre: EventoOperacion, payload: unknown, buscar?: BuscarIncidente): Omit<EventoSala, "id" | "at"> {
   const datos = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
   const base = { detalle: null, idIncidente: null, idOrden: null };
+  const conocido = (id: string | null) => (id ? buscar?.(id) : undefined);
   switch (nombre) {
     case "IncidenteReportado":
     case "IncidenteValidado": {
       const incidente = (datos.incidente ?? {}) as Partial<IncidenteEquipo>;
       const reportado = nombre === "IncidenteReportado";
+      const lugar = lugarDe(incidente);
       return {
         ...base, grupo: "reportes",
         titulo: reportado ? `Nuevo reporte · ${texto(incidente.tipo) ?? "Incidente"}` : "Incidente validado",
-        detalle: reportado ? unir(texto(incidente.codigoSeguimiento), texto(incidente.categoria)) : texto(incidente.codigoSeguimiento),
+        detalle: reportado ? unir(texto(incidente.codigoSeguimiento), lugar ?? legible(incidente.categoria)) : unir(texto(incidente.codigoSeguimiento), lugar),
         idIncidente: texto(incidente.id),
       };
     }
-    case "IncidenteEstadoCambiado":
-      return { ...base, grupo: "reportes", titulo: unir("Estado actualizado", texto(datos.estado))!, detalle: texto(datos.codigoSeguimiento), idIncidente: texto(datos.id) };
+    case "IncidenteEstadoCambiado": {
+      const id = texto(datos.id);
+      return {
+        ...base, grupo: "reportes", titulo: unir("Estado actualizado", texto(datos.estado))!,
+        detalle: unir(texto(datos.codigoSeguimiento), lugarDe(datos) ?? lugarDe(conocido(id))), idIncidente: id,
+      };
+    }
     case "RestriccionActivada":
     case "RestriccionLevantada": {
-      const tramo = typeof datos.idTramo === "number" || texto(datos.idTramo) ? `tramo ${String(datos.idTramo)}` : null;
+      const idIncidente = texto(datos.idIncidente);
+      const incidente = conocido(idIncidente);
+      const lista = Array.isArray(datos.restricciones) ? (datos.restricciones as Array<Record<string, unknown> | null>) : [];
+      const tipos = [...new Set([datos.tipo, ...lista.map((r) => r?.tipo)].map(legible).filter((t): t is string => !!t))];
+      const calles = [...new Set(lista.map((r) => unir(texto(r?.calle) ?? texto(r?.nombre), texto(r?.barrio))).filter((c): c is string => !!c))];
+      const tramos = lista.length || (datos.idTramo !== undefined && datos.idTramo !== null ? 1 : 0);
+      // The street of the segment when the payload names it, else the street of the incident, else how many segments.
+      const lugar = (calles.length === 1 ? calles[0] : null) ?? lugarDe(incidente) ?? (tramos ? (tramos === 1 ? "1 tramo" : `${tramos} tramos`) : null);
       return {
         ...base, grupo: "restricciones", titulo: nombre === "RestriccionActivada" ? "Restricción activada" : "Restricción levantada",
-        detalle: unir(texto(datos.tipo), tramo, texto(datos.codigo)), idIncidente: texto(datos.idIncidente),
+        detalle: unir(tipos.join(" y ") || null, lugar, texto(datos.codigo) ?? texto(incidente?.codigoSeguimiento)), idIncidente,
       };
     }
     case "OrdenCuadrillaActualizada":
@@ -102,10 +139,10 @@ export const claveEvento = (nombre: string, payload: unknown) => `${nombre}|${es
 const esEventoOperacion = (tipo: string): tipo is EventoOperacion => (EVENTOS_OPERACION as readonly string[]).includes(tipo);
 
 /** Feed entries of the persisted events (C5) with their publication key; unknown event names and crew positions are skipped. */
-export function eventosDeHistorial(items: EventoOperacionGuardado[]): Array<{ evento: EventoSala; clave: string }> {
+export function eventosDeHistorial(items: EventoOperacionGuardado[], buscar?: BuscarIncidente): Array<{ evento: EventoSala; clave: string }> {
   return items.flatMap((item) => {
     if (!esEventoOperacion(item.tipo) || item.tipo === "PosicionCuadrillaActualizada") return [];
-    return [{ evento: { id: `srv-${item.id}`, at: item.ocurridoEn, ...eventoDeOperacion(item.tipo, item.datos) }, clave: claveEvento(item.tipo, item.datos) }];
+    return [{ evento: { id: `srv-${item.id}`, at: item.ocurridoEn, ...eventoDeOperacion(item.tipo, item.datos, buscar) }, clave: claveEvento(item.tipo, item.datos) }];
   });
 }
 
@@ -156,14 +193,31 @@ export function useSala({ ordenes = false, duplicados: conDuplicados = false, hi
   alEventoRef.current = alEvento;
   /** Publication key of each listed entry (by id), to list a publication once. */
   const claves = useRef(new Map<string, string>());
+  /** D8: ask the pending inbox by type priority until the API refuses `orden=prioridad` (400, an older API). */
+  const porPrioridad = useRef(true);
+  /** The inbox on screen came ordered by priority: a live report then waits for the API to place it. */
+  const ordenada = useRef(false);
+  /** Incidents the Sala knows (inbox and map), so an event that carries only an id can name its street. */
+  const conocidos = useRef(new Map<string, IncidenteEquipo>());
+  conocidos.current = new Map([...mapa, ...(bandeja?.items ?? [])].map((i) => [i.id, i]));
+  const buscarIncidente = useCallback<BuscarIncidente>((id) => conocidos.current.get(id), []);
 
   const recargar = useCallback(() => setVersion((value) => value + 1), []);
 
   useEffect(() => {
     let activo = true;
     setCargando(true);
-    listarBandeja({ ...filtro, page: 1 })
-      .then((result) => { if (activo) { setBandeja(result); setError(""); } })
+    const soloPendientes = filtro.estados.length === 1 && filtro.estados[0] === "Pendiente";
+    const conOrden = porPrioridad.current && soloPendientes;
+    listarBandeja(conOrden ? { ...filtro, page: 1, orden: "prioridad" } : { ...filtro, page: 1 })
+      .then((result) => ({ result, porOrden: conOrden }))
+      .catch((cause) => {
+        if (!conOrden || !(cause instanceof ApiError) || cause.status !== 400) throw cause;
+        // An API without D8 refuses the order: keep the previous order from now on.
+        porPrioridad.current = false;
+        return listarBandeja({ ...filtro, page: 1 }).then((result) => ({ result, porOrden: false }));
+      })
+      .then(({ result, porOrden }) => { if (activo) { ordenada.current = porOrden; setBandeja(result); setError(""); } })
       .catch((cause) => { if (activo) setError(mensaje(cause, "No pudimos cargar la bandeja.")); })
       .finally(() => { if (activo) setCargando(false); });
     return () => { activo = false; };
@@ -204,7 +258,7 @@ export function useSala({ ordenes = false, duplicados: conDuplicados = false, hi
     listarEventosSala(undefined, control.signal)
       .then((items) => {
         if (control.signal.aborted) return;
-        const historicos = eventosDeHistorial(items);
+        const historicos = eventosDeHistorial(items, buscarIncidente);
         setEventos((actuales) => {
           const ids = new Set(actuales.map((e) => e.id));
           const listadas = new Set(actuales.map((e) => claves.current.get(e.id)).filter(Boolean));
@@ -217,7 +271,7 @@ export function useSala({ ordenes = false, duplicados: conDuplicados = false, hi
       .catch(() => { if (!control.signal.aborted) setErrorHistorial(FALLO_HISTORIAL); })
       .finally(() => { if (!control.signal.aborted) setHistorialCargado(true); });
     return () => control.abort();
-  }, [historial, semilla]);
+  }, [historial, semilla, buscarIncidente]);
 
   useEffect(() => {
     let timer: number | undefined;
@@ -232,7 +286,7 @@ export function useSala({ ordenes = false, duplicados: conDuplicados = false, hi
       // A crew position arrives every few seconds: it moves markers (T58), it is not news for the feed nor a reload.
       if (nombre === "PosicionCuadrillaActualizada") return;
       const ahora = Date.now();
-      const evento: EventoSala = { id: `ev-${++secuenciaEvento}-${ahora}`, at: new Date(ahora).toISOString(), ...eventoDeOperacion(nombre, payload) };
+      const evento: EventoSala = { id: `ev-${++secuenciaEvento}-${ahora}`, at: new Date(ahora).toISOString(), ...eventoDeOperacion(nombre, payload, buscarIncidente) };
       const clave = claveEvento(nombre, payload);
       setEventos((previous) => {
         if (previous.some((e) => claves.current.get(e.id) === clave && Math.abs(ahora - Date.parse(e.at)) <= SALA_DEDUPE_MS)) return previous;
@@ -246,8 +300,14 @@ export function useSala({ ordenes = false, duplicados: conDuplicados = false, hi
         programarDuplicados();
         setNuevos((previous) => [incidente.id, ...previous]);
         setMapa((previous) => (previous.some((item) => item.id === incidente.id) ? previous : [incidente, ...previous]));
-        if (coincide(filtroRef.current, incidente))
-          setBandeja((previous) => (previous && !previous.items.some((item) => item.id === incidente.id) ? { ...previous, items: [incidente, ...previous.items], total: previous.total + 1 } : previous));
+        if (coincide(filtroRef.current, incidente)) {
+          // Ordered by priority (D8) only the API knows its place: it waits at the end until the reload.
+          const alFinal = ordenada.current;
+          setBandeja((previous) => (previous && !previous.items.some((item) => item.id === incidente.id)
+            ? { ...previous, items: alFinal ? [...previous.items, incidente] : [incidente, ...previous.items], total: previous.total + 1 }
+            : previous));
+          if (alFinal) programar();
+        }
         return;
       }
       if (nombre === "OrdenCuadrillaActualizada" || nombre === "EjecucionCuadrillaRegistrada") {
@@ -280,12 +340,13 @@ export function useSala({ ordenes = false, duplicados: conDuplicados = false, hi
       conexionRef.current = null;
       void conexion.detener();
     };
-  }, [recargar]);
+  }, [recargar, buscarIncidente]);
 
   const cargarMas = useCallback(async () => {
     if (!bandeja) return;
     try {
-      const siguiente = await listarBandeja({ ...filtroRef.current, page: bandeja.page + 1 });
+      const pagina = { ...filtroRef.current, page: bandeja.page + 1 };
+      const siguiente = await listarBandeja(ordenada.current ? { ...pagina, orden: "prioridad" } : pagina);
       setBandeja((previous) => previous && { ...siguiente, items: [...previous.items, ...siguiente.items.filter((item) => !previous.items.some((p) => p.id === item.id))] });
     } catch (cause) {
       setError(mensaje(cause, "No pudimos cargar más incidentes."));

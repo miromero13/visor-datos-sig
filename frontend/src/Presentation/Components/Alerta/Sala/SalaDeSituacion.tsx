@@ -16,12 +16,15 @@ import {
   ApiError, ROLES_REVISORES, buscarTramos, listarBandeja,
   type IncidenteEquipo, type RestriccionSinRemapear, type RestriccionVigente, type TramosGeoJson,
 } from "@/Application/Services/alertaEquipo";
+import { zoomTramosAreaHabilitado, type VistaTramosArea } from "@/Application/Services/alertaTramosArea";
 import type { OrdenEquipo } from "@/Application/Services/alertaCuadrillas";
 import { cargarAlertaCore } from "@/Infrastructure/Engine/alertaCore";
 import { crearCacheGrafo } from "@/Infrastructure/Storage/grafoCache";
+import { actualizarCapaTramosArea, buscarTramosEnPixel } from "@/Infrastructure/Maps/salaTramosArea";
 import { useMotorSala, type DependenciasMotorSala } from "@/Presentation/Hooks/useMotorSala";
 import { useBaseMap } from "@/Presentation/Hooks/useBaseMap";
 import { useSala } from "@/Presentation/Hooks/useSala";
+import { useTramosArea } from "@/Presentation/Hooks/useTramosArea";
 import { useAtajosSala } from "@/Presentation/Hooks/useAtajosSala";
 import { useAvisosSala } from "@/Presentation/Hooks/useAvisosSala";
 import { useConexionHub } from "@/Presentation/Hooks/useConexionHub";
@@ -69,6 +72,7 @@ import { BannerDesconexion } from "./Conexion/BannerDesconexion";
 import { AvisosSala } from "./Avisos/AvisosSala";
 import { TooltipTramo } from "./Mapa/TooltipTramo";
 import { useTooltipTramo } from "./Mapa/useTooltipTramo";
+import { CAPA_TRAMOS_ELEGIDOS, dibujarTramosElegidos, infoDeTramoArea, separarTramosTarjeta } from "./Mapa/tramosTarjetaMapa";
 import { useTecladoMapa } from "./Mapa/useTecladoMapa";
 import { LeyendaSala, type ServicioLeyenda } from "./Mapa/LeyendaSala";
 import { etiquetasCapasSala } from "./Mapa/capasSala";
@@ -151,9 +155,12 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const [eligiendo, setEligiendo] = useState(false);
   const [avisoMapa, setAvisoMapa] = useState("");
   const [pestana, setPestana] = useState<PestanaBandeja>("pendientes");
-  /** Picking segments on the map for the active report card, and the last tap snapped to a segment. */
-  const [eligiendoTarjeta, setEligiendoTarjeta] = useState(false);
+  /** Last street clicked on the map for the active report card (phase 12) and settled street-level viewport. */
   const [toque, setToque] = useState<ToqueMapa | null>(null);
+  const [vistaMapa, setVistaMapa] = useState<VistaTramosArea | null>(null);
+  const tramosArea = useTramosArea(enVivo ? vistaMapa : null);
+  const versionArea = tramosArea.area ? `${tramosArea.area.idInstantanea}:${tramosArea.area.idArchivoGrafo}` : null;
+  const conTarjetaRef = useRef(false);
   const [movil, setMovil] = useState<"bandeja" | "eventos">("bandeja");
   const [paletaAbierta, setPaletaAbierta] = useState(false);
   const [capasAbiertas, setCapasAbiertas] = useState(false);
@@ -199,15 +206,6 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     onClick: (point, screen) => {
       // While the timeline replays the past every action pauses, map picks included (plan phase 3).
       if (!enVivoRef.current) return;
-      if (eligiendoTarjeta) {
-        if (motor.estado.estado !== "listo") return;
-        const ajuste = motor.estado.motor.ajustar(point);
-        if (!ajuste) { setAvisoMapa("No hay un tramo a menos de 50 m de donde tocaste."); return; }
-        setAvisoMapa("");
-        const lineas = lineasDe(motor.estado.motor.geometriaTramo(ajuste.idTramo));
-        setToque((previo) => ({ n: (previo?.n ?? 0) + 1, idTramo: ajuste.idTramo, lineas }));
-        return;
-      }
       if (remapeo && eligiendo) {
         if (motor.estado.estado !== "listo") return;
         const ajuste = motor.estado.motor.ajustar(point);
@@ -221,26 +219,49 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
       // Only layers that exist: MapLibre answers nothing at all when one of the requested layers is missing.
       const capasClic = [CAPA_SALA_SIMBOLOS, CAPA_SALA_PULSO, CAPA_ORDENES, ...CAPAS_SERVICIOS_SALA].filter((id) => !actual?.getLayer || actual.getLayer(id));
       const hits = actual?.queryRenderedFeatures([screen.x, screen.y], { layers: capasClic }) ?? [];
-      // An incident point wins over the ring of its order or service markers.
+      // An incident point wins over the ring of its order, service markers, or any street below it.
       const hit = hits.find((h) => h.layer?.id === CAPA_SALA_SIMBOLOS || h.layer?.id === CAPA_SALA_PULSO)
         ?? hits.find((h) => h.layer?.id === CAPA_ORDENES)
         ?? hits[0];
-      if (!hit?.properties?.id) return;
-      if ((CAPAS_SERVICIOS_SALA as readonly string[]).includes(hit.layer?.id ?? "")) {
-        const encontrado = serviciosMapaRef.current.find((sv) => sv.id === String(hit.properties?.id));
-        if (encontrado) {
-          contextoTriaje.current++;
-          setSeleccionado(null);
-          setOrdenSeleccionada(null);
-          setServicioSeleccionado(encontrado);
+      if (hit?.properties?.id) {
+        if ((CAPAS_SERVICIOS_SALA as readonly string[]).includes(hit.layer?.id ?? "")) {
+          const encontrado = serviciosMapaRef.current.find((sv) => sv.id === String(hit.properties?.id));
+          if (encontrado) {
+            contextoTriaje.current++;
+            setSeleccionado(null);
+            setOrdenSeleccionada(null);
+            setServicioSeleccionado(encontrado);
+          }
+          return;
         }
+        contextoTriaje.current++;
+        setServicioSeleccionado(null);
+        if (hit.layer?.id === CAPA_ORDENES) { setOrdenSeleccionada(String(hit.properties.id)); return; }
+        setOrdenSeleccionada(null);
+        setSeleccionado(String(hit.properties.id));
         return;
       }
-      contextoTriaje.current++;
-      setServicioSeleccionado(null);
-      if (hit.layer?.id === CAPA_ORDENES) { setOrdenSeleccionada(String(hit.properties.id)); return; }
-      setOrdenSeleccionada(null);
-      setSeleccionado(String(hit.properties.id));
+      // Phase 12: direct click on any street adds or removes it from the active report card.
+      if (!conTarjetaRef.current || !actual) return;
+      const tramoHit = buscarTramosEnPixel(actual, screen)[0];
+      if (tramoHit) {
+        setAvisoMapa("");
+        const info = infoDeTramoArea(tramoHit.tramo);
+        setToque((previo) => ({
+          n: (previo?.n ?? 0) + 1,
+          idTramo: tramoHit.tramo.id,
+          lineas: [tramoHit.tramo.geometry.coordinates],
+          nombre: info.nombre,
+          barrio: info.barrio,
+          longitudM: info.longitudM,
+          indice: info.indiceSusceptibilidad,
+          nivel: info.nivelSusceptibilidad,
+        }));
+        return;
+      }
+      if (!zoomTramosAreaHabilitado(actual.getZoom())) {
+        setAvisoMapa("Acercá el mapa para sumar o quitar calles con un clic.");
+      }
     },
   });
   mapRef.current = map;
@@ -257,6 +278,25 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     consulta?.addEventListener?.("change", aplicar);
     return () => consulta?.removeEventListener?.("change", aplicar);
   }, [map]);
+
+  // Settled street-level viewport for the invisible hit layer (`GET /api/tramos/area`, phase 12).
+  useEffect(() => {
+    if (!map) return;
+    const alMover = () => {
+      const b = map.getBounds?.();
+      const zoom = map.getZoom?.();
+      if (!b || typeof zoom !== "number" || !Number.isFinite(zoom)) return;
+      setVistaMapa({ zoom, bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] });
+    };
+    map.on("moveend", alMover);
+    return () => { map.off("moveend", alMover); };
+  }, [map]);
+
+  useEffect(() => {
+    if (!map) return;
+    actualizarCapaTramosArea(map, enVivo ? tramosArea.area : null);
+  }, [map, tramosArea.area, enVivo, styleVersion]);
+  useEffect(() => () => { if (map) actualizarCapaTramosArea(map, null); }, [map]);
 
   // Map animations of design 01 (pulse, drop, flash, draw-in); nothing moves with reduced motion.
   useEffect(() => {
@@ -328,13 +368,16 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     if (momento) {
       dibujarRestriccionesSala(map, restriccionesEn(momento.datos, momento.instante).map((r) => ({ idTramo: r.id, tipo: r.tipo, geometria: r.geometria })));
       dibujarTramosPropuestos(map, "sugeridos", null);
+      dibujarTramosElegidos(map, null);
       dibujarTramosPropuestos(map, "remapeo", null);
       dibujarOrdenesSala(map, [], null);
       dibujarIncidentesSimbolosSala(map, incidentesEn(momento.datos, momento.instante).map((i) => ({ id: i.id, lat: i.lat, lon: i.lon, estado: "Historico", tipo: nombreTipo(i.idTipo) })), null);
       dibujarEjecucionesSala(map, null);
     } else {
+      const { elegidos, sugeridos: sugeridosPendientes } = separarTramosTarjeta(sugeridos);
       dibujarRestriccionesSala(map, s.vigentes ?? []);
-      dibujarTramosPropuestos(map, "sugeridos", sugeridos);
+      dibujarTramosPropuestos(map, "sugeridos", sugeridosPendientes);
+      dibujarTramosElegidos(map, elegidos);
       dibujarTramosPropuestos(map, "remapeo", remapeo ? geometriaRemapeo : null);
       dibujarOrdenesSala(map, s.ordenesAbiertas ?? [], ordenSeleccionada);
       dibujarIncidentesSimbolosSala(map, s.mapa.filter((i) => !ocultos.includes(i.id)), seleccionado);
@@ -510,26 +553,21 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const activo = revisa ? (elegidoPendiente ? elegido : items.find((item) => item.estado === "Pendiente") ?? null) : null;
   const enBandeja = !revisa || vista === "bandeja";
   const conTarjeta = !!activo && enBandeja && pestana === "pendientes" && !conDetalle;
+  conTarjetaRef.current = conTarjeta;
   const puedeValidar = conectado && hub.estado === "conectado";
   const actualEnCola = conTarjeta ? activo?.id ?? null : seleccionado;
   const pares = s.duplicados ? s.duplicados.filter((p) => !ocultos.includes(p.a.id) && !ocultos.includes(p.b.id)) : null;
 
-  // Picking on the map belongs to one card: a new active report starts without it.
+  // Map notice belongs to one card: a new active report starts clean.
   const idActivo = conTarjeta ? activo?.id : undefined;
   const errorActivo = idActivo ? erroresEnvio[idActivo] : undefined;
-  useEffect(() => { setEligiendoTarjeta(false); setAvisoMapa(""); }, [idActivo]);
+  useEffect(() => { setAvisoMapa(""); }, [idActivo]);
   useEffect(() => {
     if (!enVivo) {
       contextoTriaje.current++;
-      setEligiendoTarjeta(false);
       setEligiendo(false);
     }
   }, [enVivo]);
-  const elegirTarjeta = (valor: boolean) => {
-    setEligiendoTarjeta(valor);
-    setAvisoMapa("");
-    if (valor) { setEligiendo(false); void motor.cargar(); }
-  };
 
   const moverSeleccion = (paso: 1 | -1) => {
     if (items.length === 0) return;
@@ -657,11 +695,20 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     ...(revisa ? [{ id: "duplicados" as const, etiqueta: "Duplicados", n: pares ? pares.length : null }] : []),
   ];
 
+  const buscarTramoEnPixel = useCallback((punto: { x: number; y: number }) => {
+    const actual = mapRef.current;
+    if (!actual) return null;
+    const hit = buscarTramosEnPixel(actual, punto)[0];
+    if (!hit) return null;
+    return { idTramo: hit.tramo.id, geometria: hit.tramo.geometry, info: infoDeTramoArea(hit.tramo) };
+  }, []);
+
   const tooltip = useTooltipTramo({
     map,
-    capas: ["sala-restricciones-line", "sala-restricciones-penalizadas-line", "sala-sugeridos-line", "sala-remapeo-line", CAPA_SUSCEPTIBILIDAD],
+    capas: ["sala-restricciones-line", "sala-restricciones-penalizadas-line", CAPA_TRAMOS_ELEGIDOS, "sala-sugeridos-line", "sala-remapeo-line", CAPA_SUSCEPTIBILIDAD],
     restricciones: s.vigentes ?? [],
-    pista: eligiendoTarjeta ? "Clic para asociar o quitar del reporte actual" : undefined,
+    buscarEnPixel: buscarTramoEnPixel,
+    pista: conTarjeta ? "Clic para asociar o quitar del reporte actual" : undefined,
     activo: enVivo,
   });
   useTecladoMapa({ map, contenedor: containerRef, alCentrar: centrar });
@@ -859,11 +906,9 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
                 onAviso={s.setAnuncio}
                 onSiguiente={() => moverSeleccion(1)}
                 onTramos={setSugeridos}
-                eligiendo={eligiendoTarjeta}
-                onEligiendo={elegirTarjeta}
-                motor={motor.estado}
                 avisoMapa={avisoMapa}
                 toqueMapa={toque}
+                versionArea={versionArea}
                 onProgramar={programar}
                 errorEnvio={errorActivo ? {
                   accion: errorActivo.envio.accion,
@@ -886,40 +931,40 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
               <div className="px-3.5 pb-3"><button type="button" className={sala.secondary} onClick={() => void s.cargarMas()}>Cargar más</button></div>
             )}
           </>)}
-          {pestana === "validados" && (
+          {pestana === "validados" && (<>
             <BandejaValidados incidentes={validados} ahora={hora.fecha} puedeResolver onAbrir={abrir} onHecho={hechoResolver} />
-          )}
+            <div className={`${sala.panel} m-3 p-3`}>
+              <h2 className={`${sala.label} m-0 mb-2`}>Restricciones</h2>
+              <RestriccionesResumen
+                vigentes={s.vigentes}
+                sinRemapear={s.sinRemapear}
+                grafoNoDisponible={s.grafoNoDisponible}
+                onAbrir={abrir}
+                puedeRevalidar={revisa}
+                remapeando={remapeo?.restriccion.idRestriccion ?? null}
+                onRemapear={(restriccion) => { cerrarRemapeo(); setRemapeo({ restriccion, tramos: [] }); }}
+                onHecho={revalidada}
+                formularioRemapeo={remapeo && (
+                  <RemapearForm
+                    key={remapeo.restriccion.idRestriccion}
+                    restriccion={remapeo.restriccion}
+                    tramos={remapeo.tramos}
+                    onTramos={(tramos) => setRemapeo((previous) => previous && { ...previous, tramos })}
+                    eligiendo={eligiendo}
+                    onEligiendo={elegir}
+                    motor={motor.estado}
+                    avisoMapa={avisoMapa}
+                    onGeometria={setGeometriaRemapeo}
+                    onHecho={(mensaje) => revalidada(mensaje, remapeo.restriccion.idRestriccion)}
+                    onCancelar={cerrarRemapeo}
+                  />
+                )}
+              />
+            </div>
+          </>)}
           {pestana === "duplicados" && revisa && (
             <BandejaDuplicados pares={pares} error={s.errorDuplicados} onReintentar={s.recargar} onHecho={hechoEnTarjeta} onProgramar={programar} />
           )}
-          <div className={`${sala.panel} m-3 p-3`}>
-            <h2 className={`${sala.label} m-0 mb-2`}>Restricciones</h2>
-            <RestriccionesResumen
-              vigentes={s.vigentes}
-              sinRemapear={s.sinRemapear}
-              grafoNoDisponible={s.grafoNoDisponible}
-              onAbrir={abrir}
-              puedeRevalidar={revisa}
-              remapeando={remapeo?.restriccion.idRestriccion ?? null}
-              onRemapear={(restriccion) => { cerrarRemapeo(); setEligiendoTarjeta(false); setRemapeo({ restriccion, tramos: [] }); }}
-              onHecho={revalidada}
-              formularioRemapeo={remapeo && (
-                <RemapearForm
-                  key={remapeo.restriccion.idRestriccion}
-                  restriccion={remapeo.restriccion}
-                  tramos={remapeo.tramos}
-                  onTramos={(tramos) => setRemapeo((previous) => previous && { ...previous, tramos })}
-                  eligiendo={eligiendo}
-                  onEligiendo={elegir}
-                  motor={motor.estado}
-                  avisoMapa={avisoMapa}
-                  onGeometria={setGeometriaRemapeo}
-                  onHecho={(mensaje) => revalidada(mensaje, remapeo.restriccion.idRestriccion)}
-                  onCancelar={cerrarRemapeo}
-                />
-              )}
-            />
-          </div>
           </>)}
         </fieldset>
       </section>

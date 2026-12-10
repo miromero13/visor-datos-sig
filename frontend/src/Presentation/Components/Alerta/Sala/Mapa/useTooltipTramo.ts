@@ -16,12 +16,18 @@ interface OpcionesTooltipTramo {
   infoTramo?: (idTramo: number) => InfoTramo | undefined;
   /** `GET /api/tramos?ids=`: the full geometry, to measure the segment. */
   obtenerGeometria?: (ids: number[]) => Promise<TramosConsulta>;
+  /**
+   * Street under the pointer when no Sala layer has one (T65, plan phase 12): the invisible hit layer of every segment of
+   * the area (`salaTramosArea`), with its metadata and full geometry.
+   */
+  buscarEnPixel?: (punto: { x: number; y: number }) => TramoEnPixel | null;
   /** Hint line («Clic para asociar o quitar del reporte actual»). */
   pista?: string;
   activo?: boolean;
 }
 
-interface Bajo { idTramo: number; x: number; y: number; propiedades: Record<string, unknown> }
+export interface TramoEnPixel { idTramo: number; geometria: GeoJSON.LineString; info: InfoTramo }
+interface Bajo { idTramo: number; x: number; y: number; propiedades: Record<string, unknown>; info?: InfoTramo }
 type Linea = GeoJSON.LineString | GeoJSON.MultiLineString;
 /** Pointer tolerance (px) around a segment, like the artboard's nearest-segment search. */
 const TOLERANCIA_PX = 8;
@@ -35,7 +41,7 @@ const texto = (v: unknown) => (typeof v === "string" && v ? v : undefined);
  * the given layers, highlights it and builds the tooltip text from the feature, `infoTramo`, the current restriction and
  * the `/api/tramos` geometry (fetched once per segment, cached).
  */
-export function useTooltipTramo({ map, capas, restricciones, infoTramo, obtenerGeometria = obtenerTramos, pista, activo = true }: OpcionesTooltipTramo): TooltipTramoVisible | null {
+export function useTooltipTramo({ map, capas, restricciones, infoTramo, obtenerGeometria = obtenerTramos, buscarEnPixel, pista, activo = true }: OpcionesTooltipTramo): TooltipTramoVisible | null {
   const [bajo, setBajo] = useState<Bajo | null>(null);
   const [, setGeometrias] = useState(0);
   const geometrias = useRef(new Map<number, Linea | null>());
@@ -44,6 +50,8 @@ export function useTooltipTramo({ map, capas, restricciones, infoTramo, obtenerG
   capasRef.current = capas;
   const obtenerRef = useRef(obtenerGeometria);
   obtenerRef.current = obtenerGeometria;
+  const buscarRef = useRef(buscarEnPixel);
+  buscarRef.current = buscarEnPixel;
 
   useEffect(() => {
     if (!map || !activo) return;
@@ -58,9 +66,17 @@ export function useTooltipTramo({ map, capas, restricciones, infoTramo, obtenerG
       const layers = capasRef.current.filter((id) => map.getLayer(id));
       const caja: [[number, number], [number, number]] = [[e.point.x - TOLERANCIA_PX, e.point.y - TOLERANCIA_PX], [e.point.x + TOLERANCIA_PX, e.point.y + TOLERANCIA_PX]];
       const rasgo = layers.length ? map.queryRenderedFeatures(caja, { layers }).find((f) => numero(f.properties?.idTramo) !== undefined) : undefined;
-      if (!rasgo) { ocultar(); return; }
-      const idTramo = numero(rasgo.properties.idTramo)!;
       const original = e.originalEvent as MouseEvent | undefined;
+      if (!rasgo) {
+        // Any street of the area (hit layer): its metadata and geometry are already loaded, nothing else is asked.
+        const calle = buscarRef.current?.({ x: e.point.x, y: e.point.y }) ?? null;
+        if (!calle) { ocultar(); return; }
+        mostrado = true;
+        setBajo({ idTramo: calle.idTramo, x: original?.clientX ?? e.point.x, y: original?.clientY ?? e.point.y, propiedades: {}, info: calle.info });
+        dibujarTramoResaltado(map, calle.geometria);
+        return;
+      }
+      const idTramo = numero(rasgo.properties.idTramo)!;
       mostrado = true;
       setBajo({ idTramo, x: original?.clientX ?? e.point.x, y: original?.clientY ?? e.point.y, propiedades: rasgo.properties ?? {} });
       if (esLinea(rasgo.geometry)) dibujarTramoResaltado(map, rasgo.geometry);
@@ -73,9 +89,12 @@ export function useTooltipTramo({ map, capas, restricciones, infoTramo, obtenerG
       }
     };
     map.on("mousemove", alMover);
+    // A click (or a tap, which has no hover) shows the same tooltip.
+    map.on("click", alMover);
     map.on("mouseout", ocultar);
     return () => {
       map.off("mousemove", alMover);
+      map.off("click", alMover);
       map.off("mouseout", ocultar);
       ocultar();
     };
@@ -84,12 +103,21 @@ export function useTooltipTramo({ map, capas, restricciones, infoTramo, obtenerG
   const restriccion = useMemo(() => (bajo ? restricciones.find((r) => r.idTramo === bajo.idTramo) ?? null : null), [bajo, restricciones]);
   if (!bajo || !activo) return null;
   const p = bajo.propiedades;
-  // Susceptibility features carry `indice` + `clase` (its class); C2 results carry the road `clase`.
+  // Susceptibility features carry `indice` + `clase` (its class); C2/area/card features carry `nombre`, `barrio`, `longitudM`, `indiceSusceptibilidad`, `nivelSusceptibilidad`.
   const deRasgo: InfoTramo = numero(p.indice) !== undefined
     ? { idTramo: bajo.idTramo, indiceSusceptibilidad: numero(p.indice), nivelSusceptibilidad: texto(p.clase) }
-    : { idTramo: bajo.idTramo, clase: texto(p.clase), nombre: texto(p.nombre), longitudM: numero(p.longitudM) };
+    : {
+      idTramo: bajo.idTramo,
+      clase: texto(p.clase),
+      nombre: texto(p.nombre),
+      barrio: texto(p.barrio),
+      longitudM: numero(p.longitudM),
+      indiceSusceptibilidad: numero(p.indiceSusceptibilidad),
+      nivelSusceptibilidad: texto(p.nivelSusceptibilidad),
+    };
   const extra = infoTramo?.(bajo.idTramo);
-  const info: InfoTramo = { ...deRasgo, ...Object.fromEntries(Object.entries(extra ?? {}).filter(([, v]) => v !== undefined && v !== null)), idTramo: bajo.idTramo };
+  const conocido = (datos: InfoTramo | undefined) => Object.fromEntries(Object.entries(datos ?? {}).filter(([, v]) => v !== undefined && v !== null));
+  const info: InfoTramo = { ...deRasgo, ...conocido(bajo.info), ...conocido(extra), idTramo: bajo.idTramo };
   if (info.longitudM == null && !info.geometria) info.geometria = geometrias.current.get(bajo.idTramo) ?? null;
   const textoTramo = textoTooltipTramo(info, restriccion ? { tipo: restriccion.tipo, factor: restriccion.factor, hasta: restriccion.hasta } : null, pista);
   return { x: bajo.x, y: bajo.y, ...textoTramo };

@@ -383,7 +383,8 @@ describe("Sala: bandeja de reportes con pestañas (T53)", () => {
     expect(await tramo(120000)).not.toBeChecked();
     expect(await tramo(120002)).not.toBeChecked();
     expect(await tramo(120003)).not.toBeChecked();
-    await waitFor(() => expect(map.getSource("sala-sugeridos").data.features.map((f: GeoJSON.Feature) => f.id)).toEqual([120001]));
+    await waitFor(() => expect(map.getSource("sala-tramos-elegidos").data.features.map((f: GeoJSON.Feature) => f.id)).toEqual([120001]));
+    expect(map.getSource("sala-sugeridos").data.features.map((f: GeoJSON.Feature) => f.id)).toEqual([120002, 120003]);
     fireEvent.click(await tramo(120001));
     fireEvent.click(await tramo(120002));
     detalles.p1 = { ...detallesBase.p1, factorPenalizacion: 4000 };
