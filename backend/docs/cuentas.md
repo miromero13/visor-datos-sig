@@ -207,7 +207,8 @@ endpoints que verifican credenciales locales.
 | `GET /api/cuentas/yo` | Cuenta | Datos propios y roles (nunca el `sub` de Google). |
 | `DELETE /api/cuentas/yo` | Cuenta | 204; 409 si es la última administradora activa; 503 si falla un paso (la cuenta sigue activa y se puede reintentar). |
 | `POST /api/cuentas/yo/vincular-local` | Validador, Cuadrilla o Administrador; límite por cuenta | 200; 400 credenciales; 409 ya vinculada; 429 demasiados intentos fallidos. |
-| `GET /api/admin/cuentas?q=&rol=&page=&pageSize=` | Administrador | Cuentas no eliminadas, más nuevas primero. `rol` (T51; `Cuadrilla`, `Validador`, `Administrador` o `Ciudadano`, sin distinguir mayúsculas) deja solo las cuentas con ese rol; un rol inválido responde 400. |
+| `GET /api/admin/cuentas?q=&rol=&page=&pageSize=` | Administrador | Cuentas no eliminadas, más nuevas primero (incluye `codigoCuadrilla`). `rol` (T51; `Cuadrilla`, `Validador`, `Administrador` o `Ciudadano`, sin distinguir mayúsculas) deja solo las cuentas con ese rol; un rol inválido responde 400. |
+| `PATCH /api/admin/cuentas/{id}` | Administrador | `{ "codigoCuadrilla"?: "C-02" \| null }` asigna o quita el código de cuadrilla (1 a 8 letras ASCII, números o guion, en mayúsculas; único entre cuentas con código; omitido mantiene). 200 con la cuenta; 400 código inválido; 404 cuenta inexistente o eliminada; 409 sin rol `Cuadrilla` (al asignar) o código duplicado. Registra `AlertaCodigoCuadrillaAssigned` solo si cambia. |
 | `PUT /api/admin/cuentas/{id}/roles` | Administrador | `{ "roles": [...] }` reemplaza los roles; 400 rol inválido o lista vacía; 404 cuenta inexistente o eliminada; 409 si la persona se quita a sí misma `Administrador` o si no quedaría ninguna administradora activa. Queda registrado quién asignó (`AsignadoPor`, `CuentaRolesHistorial` y el log `AlertaRolesAssigned`). |
 | `GET /api/admin/cuentas/{id}/historial-roles` | Administrador | `{ items: [{ rol, accion, asignadoPor, fecha }] }`, del más antiguo al más nuevo (también de cuentas eliminadas); 404 cuenta inexistente. |
 | `PUT /api/admin/cuentas/{id}/usuario-local` | Administrador | `{ "login": "..." }` vincula un usuario local activo; 200; 400 sin usuario; 404 usuario local o cuenta inexistente; 409 la cuenta no tiene rol del equipo, ya está vinculada a otro usuario, o el usuario ya está vinculado a otra cuenta. |
@@ -265,7 +266,7 @@ después de `UseAuthorization()`. No limita solicitudes sin cuenta.
   `AdministradoresInicialesTests`, `AdministradorEntornoTests`, `AdminCuentaLocalTests`, `AdminIntegranteEquipoTests`, `UltimoAdministradorTests`,
   `LogoutDispositivoTests`,
   `LoginThrottleTests`, `LocalLoginRegressionTests`, `GoogleSigningKeysTests`,
-  `CuentasScriptTests` (JWKS falso y repositorio en memoria).
+  `CuentasScriptTests`, `CodigoCuadrillaScriptTests`, `CodigoCuadrillaTests` (JWKS falso y repositorio en memoria).
 - Con SQL Server en contenedor: `SqlCuentaRepositoryTests` (Testcontainers). Solo
   corren con `CI=true` (GitHub Actions) o `VISOR_SQL_CONTAINER_TESTS=1`; en local se
   informan como omitidas y no necesitan Docker.

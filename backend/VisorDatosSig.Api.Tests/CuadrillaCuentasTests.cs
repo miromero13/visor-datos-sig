@@ -48,8 +48,9 @@ public sealed class CuadrillaCuentasTests
             // Sorted by name; suspended, deleted and non-crew accounts are not listed.
             Assert.Equal([(ana.Id, "Ana Cuadrilla", 2), (zoe.Id, "Zoe Cuadrilla", 1)],
                 items.Select(i => (i.GetProperty("idCuenta").GetGuid(), i.GetProperty("nombre").GetString(), i.GetProperty("ordenesAbiertas").GetInt32())).ToArray());
-            // Minimal fields: no email or other personal data.
-            Assert.All(items, i => Assert.Equal(["idCuenta", "nombre", "ordenesAbiertas"], i.EnumerateObject().Select(p => p.Name).ToArray()));
+            // Minimal fields: no email or other personal data; codigo (T68, D10) is null until an administrator sets it.
+            Assert.All(items, i => Assert.Equal(["idCuenta", "nombre", "ordenesAbiertas", "codigo"], i.EnumerateObject().Select(p => p.Name).ToArray()));
+            Assert.All(items, i => Assert.Equal(System.Text.Json.JsonValueKind.Null, i.GetProperty("codigo").ValueKind));
         }
     }
 

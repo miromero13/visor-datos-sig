@@ -217,7 +217,7 @@ internal sealed class InMemoryCuentas : ICuentaRepository
             if (!Cuentas.TryGetValue(id, out var cuenta) || cuenta.Estado == EstadosCuenta.Eliminada) return Task.FromResult(false);
             if (EsUltimoAdministradorActivo(id)) throw new UltimoAdministradorException();
             foreach (var key in Asignaciones.Keys.Where(k => k.Cuenta == id).ToList()) { Asignaciones.Remove(key); Registrar(id, key.Rol, AccionesRol.Retirado, OrigenesRol.Sistema, now); }
-            Cuentas[id] = cuenta with { GoogleSub = null, IdUsuarioLocal = null, Email = null, EmailVerificado = false, Nombre = null, Estado = EstadosCuenta.Eliminada, FechaEliminacion = now, Roles = [] };
+            Cuentas[id] = cuenta with { GoogleSub = null, IdUsuarioLocal = null, Email = null, EmailVerificado = false, Nombre = null, Estado = EstadosCuenta.Eliminada, FechaEliminacion = now, Roles = [], CodigoCuadrilla = null };
             return Task.FromResult(true);
         }
     }
@@ -272,6 +272,24 @@ internal sealed class InMemoryCuentas : ICuentaRepository
             Cuentas[cuenta.Id] = cuenta;
             foreach (var rol in cuenta.Roles) { Asignaciones[(cuenta.Id, rol)] = (asignadoPor, now); Registrar(cuenta.Id, rol, AccionesRol.Asignado, asignadoPor.ToString(), now); }
             return Task.FromResult<(ResultadoIntegrante, Cuenta?, int?)>((ResultadoIntegrante.Creado, cuenta, idUsuario));
+        }
+    }
+
+    public Task<(ResultadoCodigoCuadrilla Resultado, Cuenta? Cuenta)> SetCodigoCuadrillaAsync(Guid id, string? codigo, CancellationToken cancellationToken)
+    {
+        // Same order of checks as SqlCuentaRepository, under one lock (the SQL transaction with UPDLOCK, HOLDLOCK).
+        lock (sync)
+        {
+            if (!Cuentas.TryGetValue(id, out var cuenta) || cuenta.Estado == EstadosCuenta.Eliminada)
+                return Task.FromResult<(ResultadoCodigoCuadrilla, Cuenta?)>((ResultadoCodigoCuadrilla.CuentaNoEncontrada, null));
+            if (cuenta.CodigoCuadrilla == codigo) return Task.FromResult<(ResultadoCodigoCuadrilla, Cuenta?)>((ResultadoCodigoCuadrilla.SinCambios, cuenta));
+            if (codigo is not null && !cuenta.Roles.Contains(RolesAlerta.Cuadrilla))
+                return Task.FromResult<(ResultadoCodigoCuadrilla, Cuenta?)>((ResultadoCodigoCuadrilla.SinRolCuadrilla, cuenta));
+            if (codigo is not null && Cuentas.Values.Any(c => c.Id != id && c.CodigoCuadrilla == codigo))
+                return Task.FromResult<(ResultadoCodigoCuadrilla, Cuenta?)>((ResultadoCodigoCuadrilla.Duplicado, cuenta));
+            var actualizada = cuenta with { CodigoCuadrilla = codigo };
+            Cuentas[id] = actualizada;
+            return Task.FromResult<(ResultadoCodigoCuadrilla, Cuenta?)>((ResultadoCodigoCuadrilla.Guardado, actualizada));
         }
     }
 

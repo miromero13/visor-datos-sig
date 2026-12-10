@@ -102,7 +102,7 @@ public sealed record PaginaOrdenes(IReadOnlyList<OrdenCuadrilla> Items, int Tota
 /// A crew a validator can assign an order to (<c>GET /api/cuadrillas/cuentas</c>, T23): an active account with the Cuadrilla
 /// role, its display name and how many open orders (Asignada or Observada) it holds. No email or other personal data.
 /// </summary>
-public sealed record CuadrillaDisponible(Guid IdCuenta, string? Nombre, int OrdenesAbiertas);
+public sealed record CuadrillaDisponible(Guid IdCuenta, string? Nombre, int OrdenesAbiertas, string? Codigo = null);
 
 public enum ResultadoRegistroEjecucion
 {

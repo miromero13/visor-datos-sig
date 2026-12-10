@@ -71,7 +71,8 @@ public sealed record Cuenta(
     DateTimeOffset FechaAlta,
     DateTimeOffset? UltimoAcceso,
     DateTimeOffset? FechaEliminacion,
-    IReadOnlyList<string> Roles)
+    IReadOnlyList<string> Roles,
+    string? CodigoCuadrilla = null)
 {
     public CuentaSesion Sesion() => new(Id, Nombre ?? Email ?? "Cuenta", Roles.ToArray());
 }
@@ -97,6 +98,37 @@ public enum ResultadoIntegrante
     LoginExistente,
     /// <summary>A non-deleted Alerta account with that email already exists (any letter case).</summary>
     EmailExistente
+}
+
+/// <summary>
+/// «Código de cuadrilla» (T68, Sala D10): the short label of a crew on the Sala map (for example C-02), set by an
+/// administrator. 1 to 8 ASCII letters, digits or hyphens, stored in upper case; unique among the accounts that have one
+/// (<c>ScriptDatabase/27_Codigo_Cuadrilla.sql</c>).
+/// </summary>
+public static class CodigosCuadrilla
+{
+    public const int MaxLongitud = 8;
+
+    /// <summary>The trimmed upper-case code, or null when <paramref name="valor"/> is not a valid code.</summary>
+    public static string? Normalizar(string? valor)
+    {
+        var codigo = valor?.Trim().ToUpperInvariant();
+        if (codigo is not { Length: >= 1 and <= MaxLongitud }) return null;
+        return codigo.All(c => c is >= 'A' and <= 'Z' or >= '0' and <= '9' or '-') ? codigo : null;
+    }
+}
+
+public enum ResultadoCodigoCuadrilla
+{
+    Guardado,
+    /// <summary>The account already had that code (or none, when clearing): nothing was written.</summary>
+    SinCambios,
+    /// <summary>The account does not exist or is deleted.</summary>
+    CuentaNoEncontrada,
+    /// <summary>A code can only be set on an account with the Cuadrilla role (clearing is always allowed).</summary>
+    SinRolCuadrilla,
+    /// <summary>Another account already has that code.</summary>
+    Duplicado
 }
 
 public enum VinculoLocalResultado
@@ -172,6 +204,13 @@ public interface ICuentaRepository
     /// <see cref="ResultadoIntegrante.LoginExistente"/> or <see cref="ResultadoIntegrante.EmailExistente"/> on a duplicate.
     /// </summary>
     Task<(ResultadoIntegrante Resultado, Cuenta? Cuenta, int? IdUsuario)> CrearIntegranteAsync(NuevoIntegrante integrante, IReadOnlyCollection<string> roles, Guid asignadoPor, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sets (<paramref name="codigo"/> already normalized by <see cref="CodigosCuadrilla.Normalizar"/>) or clears (null)
+    /// the crew code of a non-deleted account, atomically with the uniqueness check. Setting needs the Cuadrilla role;
+    /// the same value again writes nothing. Account deletion clears the code.
+    /// </summary>
+    Task<(ResultadoCodigoCuadrilla Resultado, Cuenta? Cuenta)> SetCodigoCuadrillaAsync(Guid id, string? codigo, CancellationToken cancellationToken);
 
     /// <summary>Role history of the account, oldest first; null when the account never existed (deleted accounts keep it).</summary>
     Task<IReadOnlyList<CambioRol>?> HistorialRolesAsync(Guid id, CancellationToken cancellationToken);

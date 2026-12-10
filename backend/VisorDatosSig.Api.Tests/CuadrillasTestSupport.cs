@@ -55,7 +55,7 @@ internal sealed class InMemoryCuadrillas(InMemoryIncidentes incidentes, InMemory
             .OrderBy(c => c.Nombre, StringComparer.Ordinal).ThenBy(c => c.Id);
         lock (sync)
             return Task.FromResult<IReadOnlyList<CuadrillaDisponible>>(activas
-                .Select(c => new CuadrillaDisponible(c.Id, c.Nombre, Ordenes.Values.Count(o => o.IdCuenta == c.Id && o.Abierta))).ToList());
+                .Select(c => new CuadrillaDisponible(c.Id, c.Nombre, Ordenes.Values.Count(o => o.IdCuenta == c.Id && o.Abierta), c.CodigoCuadrilla)).ToList());
     }
 
     public Task<IReadOnlyList<OrdenCuadrilla>> ListarDeCuentaAsync(Guid idCuenta, IReadOnlyCollection<string> estados, CancellationToken cancellationToken)
@@ -197,7 +197,7 @@ internal sealed class InMemoryPosiciones(InMemoryCuentas cuentas) : IPosicionCua
                 var ultima = posiciones.Select((p, i) => (p, i)).Where(x => x.p.IdCuenta == cuenta.Id)
                     .OrderByDescending(x => x.p.FechaRecepcion).ThenByDescending(x => x.i).Select(x => x.p).FirstOrDefault();
                 if (ultima is null || ultima.Turno != TurnosCuadrilla.Activo || ultima.FechaRecepcion < desde) continue;
-                items.Add(new UltimaPosicionCuadrilla(cuenta.Id, cuenta.Nombre, ultima.Lat, ultima.Lon, ultima.FechaRecepcion, ultima.EjecucionesEnCola));
+                items.Add(new UltimaPosicionCuadrilla(cuenta.Id, cuenta.Nombre, ultima.Lat, ultima.Lon, ultima.FechaRecepcion, ultima.EjecucionesEnCola, cuenta.CodigoCuadrilla));
             }
             return Task.FromResult<IReadOnlyList<UltimaPosicionCuadrilla>>(items);
         }
