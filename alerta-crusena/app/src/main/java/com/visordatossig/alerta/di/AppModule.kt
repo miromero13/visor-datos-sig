@@ -56,6 +56,7 @@ import com.visordatossig.alerta.session.EncryptedSessionStore
 import com.visordatossig.alerta.session.SessionStore
 import com.visordatossig.alerta.session.SharedPreferencesStorage
 import com.visordatossig.alerta.session.TinkSessionCipher
+import com.visordatossig.alerta.settings.TemaRepository
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -164,6 +165,12 @@ object AppModule {
             session = store,
             scheduler = WorkManagerPushScheduler(context),
         )
+
+    /** Modo claro u oscuro elegido con el botón de tema (S22). */
+    @Provides
+    @Singleton
+    fun provideTemaRepository(@ApplicationContext context: Context): TemaRepository =
+        TemaRepository(SharedPreferencesStorage(context, TemaRepository.PREFS))
 
     @Provides
     @Singleton

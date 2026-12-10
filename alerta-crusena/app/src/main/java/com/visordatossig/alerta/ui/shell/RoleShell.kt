@@ -70,6 +70,7 @@ import com.visordatossig.alerta.ui.AccountDeletionUi
 import com.visordatossig.alerta.ui.modes.AdministradorScreen
 import com.visordatossig.alerta.ui.modes.CiudadanoScreen
 import com.visordatossig.alerta.ui.validador.ValidadorScreen
+import com.visordatossig.alerta.ui.theme.BotonTema
 import com.visordatossig.alerta.ui.theme.RutaSegura
 
 /** Modo que abre un aviso tocado (PT-28, PT-47; T29: el cambio de estado de un reporte propio abre «Mis reportes»). */
@@ -132,11 +133,12 @@ fun RoleShell(
                     TopAppBar(
                         title = { Text(current.label) },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = RutaSegura.Sign,
-                            titleContentColor = RutaSegura.OnSign,
-                            actionIconContentColor = RutaSegura.OnSign,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                            actionIconContentColor = MaterialTheme.colorScheme.onSurface,
                         ),
                         actions = {
+                            BotonTema()
                             AccountMenu(
                                 cuenta,
                                 onPushSettings = { pushSettings = true },

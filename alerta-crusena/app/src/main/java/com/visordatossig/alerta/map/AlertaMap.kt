@@ -20,7 +20,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -30,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.visordatossig.alerta.route.LatLon
+import com.visordatossig.alerta.ui.theme.LocalAlertaColors
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -130,15 +130,22 @@ fun AlertaMap(
                     true
                 }
                 map = m
-                if (MapDefaults.isAllowedStyle(styleUrl)) {
-                    m.setStyle(Style.Builder().fromUri(styleUrl)) { loaded ->
-                        addOverlayLayers(loaded)
-                        style = loaded
-                    }
-                } else {
-                    failed = true
-                }
             }
+        }
+    }
+
+    // Estilo claro u oscuro según el tema (S22); al cambiar de tema se recarga y se vuelven a agregar las capas.
+    val themedStyle = MapDefaults.styleFor(styleUrl, LocalAlertaColors.current.oscuro)
+    LaunchedEffect(map, themedStyle) {
+        val m = map ?: return@LaunchedEffect
+        if (!MapDefaults.isAllowedStyle(themedStyle)) {
+            failed = true
+            return@LaunchedEffect
+        }
+        style = null
+        m.setStyle(Style.Builder().fromUri(themedStyle)) { loaded ->
+            addOverlayLayers(loaded)
+            style = loaded
         }
     }
 
@@ -182,6 +189,7 @@ fun AlertaMap(
         }
     }
 
+    val chips = LocalAlertaColors.current
     Box(modifier) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
         if (failed) {
@@ -202,11 +210,11 @@ fun AlertaMap(
             modifier = attributionPadding
                 .align(Alignment.BottomStart)
                 .padding(6.dp)
-                .background(Color.White.copy(alpha = 0.85f), MaterialTheme.shapes.extraSmall)
+                .background(chips.chipMapa, MaterialTheme.shapes.extraSmall)
                 .padding(horizontal = 6.dp, vertical = 2.dp)
                 .semantics { contentDescription = "Datos del mapa: OpenStreetMap contributors y OpenMapTiles" },
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFF111511),
+            color = chips.onChipMapa,
         )
     }
 }

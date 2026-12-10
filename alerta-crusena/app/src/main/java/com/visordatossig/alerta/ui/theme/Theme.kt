@@ -1,82 +1,233 @@
 package com.visordatossig.alerta.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.visordatossig.alerta.settings.TemaPreferencia
 
-/** Dirección 03 Ruta segura (modo Ciudadano): carteles verdes viales sobre fondo claro, avisos en amarillo. */
+/** Colores que los roles de Material no cubren (reporte, aviso, éxito, foco, paneles de vidrio, chips sobre el mapa). */
+@Immutable
+data class AlertaColors(
+    val oscuro: Boolean,
+    val reporte: Color,
+    val onReporte: Color,
+    val aviso: Color,
+    val onAviso: Color,
+    val avisoBorde: Color,
+    val exito: Color,
+    val onExito: Color,
+    val exitoSuave: Color,
+    val peligroSuave: Color,
+    val onPeligroSuave: Color,
+    val acentoSuave: Color,
+    val info: Color,
+    val foco: Color,
+    val panel: Color,
+    val panelBorde: Color,
+    val vidrio: Color,
+    val chipMapa: Color,
+    val onChipMapa: Color,
+    val fondoMapa: Color,
+) {
+    companion object {
+        /** «Turno en una pantalla» (02). El 02 no define --haz: el naranja de reporte usa su --focus. */
+        val Claro = AlertaColors(
+            oscuro = false,
+            reporte = Turno.Focus,
+            onReporte = Turno.OnAcc,
+            aviso = Turno.WarnBg,
+            onAviso = Turno.WarnTx,
+            avisoBorde = Turno.WarnLine,
+            exito = Turno.Ok,
+            onExito = Turno.OnAcc,
+            exitoSuave = Turno.OkSoft,
+            peligroSuave = Turno.RedSoft,
+            onPeligroSuave = Turno.OnRedSoft,
+            acentoSuave = Turno.AccSoft,
+            info = Turno.Acc,
+            foco = Turno.Focus,
+            panel = Turno.Surf,
+            panelBorde = Turno.Line,
+            vidrio = Turno.Attr,
+            chipMapa = Turno.Attr,
+            onChipMapa = Turno.Tx,
+            fondoMapa = Turno.MapBg,
+        )
+
+        /** «Radar de calle» (01) / «Manos libres» (03). */
+        val Oscuro = AlertaColors(
+            oscuro = true,
+            reporte = Radar.Haz,
+            onReporte = Radar.Bg,
+            aviso = Radar.WarnBg,
+            onAviso = Radar.WarnTx,
+            avisoBorde = Radar.WarnLine,
+            exito = Radar.Ok,
+            onExito = Radar.Bg,
+            exitoSuave = Radar.AccSoft,
+            peligroSuave = Radar.DangerSoft,
+            onPeligroSuave = Radar.OnDangerSoft,
+            acentoSuave = Radar.AccSoft,
+            info = Radar.Info,
+            foco = Radar.Focus,
+            panel = Radar.Panel,
+            panelBorde = Radar.Line,
+            vidrio = Radar.Glass,
+            chipMapa = Radar.Attr,
+            onChipMapa = Radar.OnAttr,
+            fondoMapa = Radar.Bg,
+        )
+    }
+}
+
+val LocalAlertaColors = staticCompositionLocalOf { AlertaColors.Claro }
+
+/** Tema elegido y cómo cambiarlo; lo usa [BotonTema]. */
+@Immutable
+data class TemaControl(val preferencia: TemaPreferencia, val oscuro: Boolean, val alternar: () -> Unit)
+
+val LocalTemaControl = staticCompositionLocalOf { TemaControl(TemaPreferencia.Sistema, oscuro = false, alternar = {}) }
+
+private val ClaroScheme = lightColorScheme(
+    primary = Turno.Acc,
+    onPrimary = Turno.OnAcc,
+    primaryContainer = Turno.AccSoft,
+    onPrimaryContainer = Turno.Tx,
+    secondary = Turno.Ok,
+    onSecondary = Turno.OnAcc,
+    secondaryContainer = Turno.OkSoft,
+    onSecondaryContainer = Turno.Tx,
+    tertiary = Turno.Focus,
+    onTertiary = Turno.OnAcc,
+    background = Turno.Bg,
+    onBackground = Turno.Tx,
+    surface = Turno.Bg,
+    onSurface = Turno.Tx,
+    surfaceVariant = Turno.Surf,
+    onSurfaceVariant = Turno.Mut,
+    surfaceTint = Turno.Acc,
+    surfaceContainerLowest = Turno.Bg,
+    surfaceContainerLow = Turno.Surf,
+    surfaceContainer = Turno.Surf,
+    surfaceContainerHigh = Turno.Surf2,
+    surfaceContainerHighest = Turno.Surf2,
+    outline = Turno.LineStrong,
+    outlineVariant = Turno.Line,
+    error = Turno.Red,
+    onError = Turno.OnRed,
+    errorContainer = Turno.RedSoft,
+    onErrorContainer = Turno.OnRedSoft,
+)
+
+private val OscuroScheme = darkColorScheme(
+    primary = Radar.Acc,
+    onPrimary = Radar.OnAcc,
+    primaryContainer = Radar.AccSoft,
+    onPrimaryContainer = Radar.Text,
+    secondary = Radar.Ok,
+    onSecondary = Radar.Bg,
+    secondaryContainer = Radar.Panel2,
+    onSecondaryContainer = Radar.Text,
+    tertiary = Radar.Haz,
+    onTertiary = Radar.Bg,
+    background = Radar.Bg,
+    onBackground = Radar.Text,
+    surface = Radar.Panel,
+    onSurface = Radar.Text,
+    surfaceVariant = Radar.Panel2,
+    onSurfaceVariant = Radar.Muted,
+    surfaceTint = Radar.Acc,
+    surfaceContainerLowest = Radar.Bg,
+    surfaceContainerLow = Radar.Panel,
+    surfaceContainer = Radar.Panel,
+    surfaceContainerHigh = Radar.Panel2,
+    surfaceContainerHighest = Radar.Panel2,
+    outline = Radar.LineStrong,
+    outlineVariant = Radar.Line,
+    error = Radar.Danger,
+    onError = Radar.Bg,
+    errorContainer = Radar.DangerSoft,
+    onErrorContainer = Radar.OnDangerSoft,
+)
+
+fun alertaColorScheme(oscuro: Boolean): ColorScheme = if (oscuro) OscuroScheme else ClaroScheme
+
+/**
+ * Tema de toda la app (S22): claro «Turno» u oscuro «Radar», según [tema] ([TemaPreferencia.Sistema] sigue al
+ * teléfono). [onTemaChange] recibe la elección del [BotonTema].
+ */
+@Composable
+fun AlertaTheme(
+    tema: TemaPreferencia = TemaPreferencia.Sistema,
+    onTemaChange: (TemaPreferencia) -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val sistemaOscuro = isSystemInDarkTheme()
+    val oscuro = tema.esOscuro(sistemaOscuro)
+    val control = TemaControl(tema, oscuro) { onTemaChange(tema.alternado(sistemaOscuro)) }
+    CompositionLocalProvider(LocalTemaControl provides control) {
+        TemaColores(oscuro, content)
+    }
+}
+
+@Composable
+private fun TemaColores(oscuro: Boolean, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalAlertaColors provides if (oscuro) AlertaColors.Oscuro else AlertaColors.Claro) {
+        MaterialTheme(colorScheme = alertaColorScheme(oscuro), content = content)
+    }
+}
+
+/**
+ * Pantallas de Cuadrilla todavía sin rediseñar: usan los valores fijos de [ModoMision] (oscuros), así que se muestran
+ * con el esquema oscuro «Radar»/«Manos libres» hasta T45c. El [BotonTema] sigue cambiando el resto de la app.
+ */
+@Composable
+fun MisionTheme(content: @Composable () -> Unit) = TemaColores(oscuro = true, content = content)
+
+/** Nombres de la dirección anterior (modo Ciudadano), ahora tomados del tema actual hasta rediseñar las pantallas. */
 object RutaSegura {
-    val Sign = Color(0xFF0B5A34)
-    val Sign2 = Color(0xFF0E6B3F)
-    val OnSign = Color(0xFFFFFFFF)
-    val Paper = Color(0xFFF5F5F0)
-    val Card = Color(0xFFFFFFFF)
-    val Line = Color(0xFFCFD3CB)
-    val Ink = Color(0xFF111511)
-    val Muted = Color(0xFF4B524C)
-    val Warn = Color(0xFFFFCC00)
-    val OnWarn = Color(0xFF111511)
-    val Haz = Color(0xFFB23C00)
-    val Bad = Color(0xFFA3162B)
-    val BadSoft = Color(0xFFFDE7EA)
-    val InfoSoft = Color(0xFFE4EDFF)
+    val Sign: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
+    val Sign2: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
+    val OnSign: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimary
+    val Paper: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceVariant
+    val Card: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surface
+    val Line: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.outlineVariant
+    val Ink: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurface
+    val Muted: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
+    val Warn: Color @Composable @ReadOnlyComposable get() = LocalAlertaColors.current.aviso
+    val OnWarn: Color @Composable @ReadOnlyComposable get() = LocalAlertaColors.current.onAviso
+    val Haz: Color @Composable @ReadOnlyComposable get() = LocalAlertaColors.current.reporte
+    val Bad: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.error
+    val BadSoft: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.errorContainer
+    val InfoSoft: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primaryContainer
 }
 
-/** Dirección 01 Modo misión (modo Cuadrilla): alto contraste oscuro, acento ámbar. */
+/**
+ * Nombres de la dirección anterior (modo Cuadrilla). Son valores fijos (CuadrillaScreen los usa fuera de funciones
+ * @Composable), tomados de la paleta oscura «Radar»/«Manos libres»; [MisionTheme] aplica el esquema oscuro a juego.
+ * T45c rediseña esas pantallas sobre el tema elegido y deja de usarlos.
+ */
 object ModoMision {
-    val Bg = Color(0xFF0C0E0D)
-    val Surface = Color(0xFF171B18)
-    val Surface2 = Color(0xFF222823)
-    val Line = Color(0xFF3B443D)
-    val LineStrong = Color(0xFF5B665D)
-    val Text = Color(0xFFF3F5F0)
-    val Muted = Color(0xFFBCC4BB)
-    val Accent = Color(0xFFFFB81C)
-    val OnAccent = Color(0xFF111111)
-    val Red = Color(0xFFFF6B5E)
-    val OnRed = Color(0xFF111111)
-    val Ok = Color(0xFF5FD68A)
-    val OnOk = Color(0xFF08210F)
-    val Info = Color(0xFF86C8FF)
-}
-
-private val CiudadanoColors = lightColorScheme(
-    primary = RutaSegura.Sign,
-    onPrimary = RutaSegura.OnSign,
-    secondary = RutaSegura.Warn,
-    onSecondary = RutaSegura.OnWarn,
-    tertiary = RutaSegura.Haz,
-    onTertiary = Color.White,
-    background = RutaSegura.Paper,
-    onBackground = RutaSegura.Ink,
-    surface = RutaSegura.Card,
-    onSurface = RutaSegura.Ink,
-    onSurfaceVariant = RutaSegura.Muted,
-    outline = RutaSegura.Line,
-    error = RutaSegura.Bad,
-    errorContainer = RutaSegura.BadSoft,
-)
-
-private val MisionColors = darkColorScheme(
-    primary = ModoMision.Accent,
-    onPrimary = ModoMision.OnAccent,
-    background = ModoMision.Bg,
-    onBackground = ModoMision.Text,
-    surface = ModoMision.Surface,
-    onSurface = ModoMision.Text,
-    surfaceVariant = ModoMision.Surface2,
-    onSurfaceVariant = ModoMision.Muted,
-    outline = ModoMision.Line,
-)
-
-@Composable
-fun AlertaTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = CiudadanoColors, content = content)
-}
-
-@Composable
-fun MisionTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = MisionColors, content = content)
+    val Bg = Radar.Bg
+    val Surface = Radar.Panel
+    val Surface2 = Radar.Panel2
+    val Line = Radar.Line
+    val LineStrong = Radar.LineStrong
+    val Text = Radar.Text
+    val Muted = Radar.Muted
+    val Accent = Radar.Acc
+    val OnAccent = Radar.OnAcc
+    val Red = Radar.Danger
+    val OnRed = Radar.Bg
+    val Ok = Radar.Ok
+    val OnOk = Radar.Bg
+    val Info = Radar.Info
 }

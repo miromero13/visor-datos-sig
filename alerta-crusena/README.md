@@ -214,10 +214,21 @@ llama `DELETE /api/cuentas/yo`. Con el 204 borra la sesión local, olvida el dis
 al ingreso con «Tu cuenta fue eliminada.». Un 409 (última administradora), un 503 o la falta de red muestran el mensaje y
 no tocan nada local. También se puede desde `https://alerta.devhooh.com/panel`.
 
+## Modo claro y oscuro (S22)
+
+Toda la app tiene modo claro y oscuro, como la web. El claro toma la paleta de «Turno en una pantalla»
+(`design/alerta-crucena-movil-cuadrillas/02-turno-en-una-pantalla.html`) y el oscuro la de «Radar de calle»
+(`design/alerta-crucena-movil-ciudadana/01-radar-de-calle.html`) y «Manos libres». Por defecto sigue al teléfono;
+el botón sol/luna de la barra superior («Cambiar a modo claro» / «Cambiar a modo oscuro») fija la elección, que se
+guarda en las preferencias de la app. `ui/theme/` tiene `AlertaTheme`, los colores de Material y `LocalAlertaColors`
+(reporte, aviso, éxito, foco, paneles y chips sobre el mapa). Las pantallas de Cuadrilla siguen en oscuro hasta su
+rediseño (T45c).
+
 ## Mapa
 
-MapLibre Native con `https://maps.devhooh.com/styles/bright.json` (las teselas son PMTiles del mismo
-servidor). La atribución «© OpenStreetMap contributors · © OpenMapTiles» se muestra siempre sobre el
+MapLibre Native con `https://maps.devhooh.com/styles/bright.json` en modo claro y
+`https://maps.devhooh.com/styles/dark.json` en modo oscuro (las teselas son PMTiles del mismo servidor; al cambiar de
+tema se recarga el estilo y las capas propias). La atribución «© OpenStreetMap contributors · © OpenMapTiles» se muestra siempre sobre el
 mapa.
 
 Encima se dibujan, al detenerse la cámara, los incidentes **Validado o Derivado vigentes** de la vista
