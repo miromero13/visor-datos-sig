@@ -44,7 +44,7 @@ const texto = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 export function useTooltipTramo({ map, capas, restricciones, infoTramo, obtenerGeometria = obtenerTramos, buscarEnPixel, pista, activo = true }: OpcionesTooltipTramo): TooltipTramoVisible | null {
   const [bajo, setBajo] = useState<Bajo | null>(null);
   const [, setGeometrias] = useState(0);
-  const geometrias = useRef(new Map<number, Linea | null>());
+  const consultados = useRef(new Map<number, InfoTramo | null>());
   const pedidas = useRef(new Set<number>());
   const capasRef = useRef(capas);
   capasRef.current = capas;
@@ -80,11 +80,24 @@ export function useTooltipTramo({ map, capas, restricciones, infoTramo, obtenerG
       mostrado = true;
       setBajo({ idTramo, x: original?.clientX ?? e.point.x, y: original?.clientY ?? e.point.y, propiedades: rasgo.properties ?? {} });
       if (esLinea(rasgo.geometry)) dibujarTramoResaltado(map, rasgo.geometry);
-      if (!geometrias.current.has(idTramo) && !pedidas.current.has(idTramo)) {
+      if (!consultados.current.has(idTramo) && !pedidas.current.has(idTramo)) {
         pedidas.current.add(idTramo);
         obtenerRef.current([idTramo])
-          .then((r) => { const g = r.features.find((f) => f.properties?.idTramo === idTramo)?.geometry; geometrias.current.set(idTramo, esLinea(g) ? g : null); })
-          .catch(() => { geometrias.current.set(idTramo, null); })
+          .then((r) => {
+            const f = r.features.find((item) => item.properties?.idTramo === idTramo);
+            const fp = (f?.properties ?? {}) as Record<string, unknown>;
+            consultados.current.set(idTramo, f ? {
+              idTramo,
+              geometria: esLinea(f.geometry) ? f.geometry : null,
+              nombre: texto(fp.nombre),
+              barrio: texto(fp.barrio),
+              clase: texto(fp.clase),
+              longitudM: numero(fp.longitudM),
+              indiceSusceptibilidad: numero(fp.indiceSusceptibilidad),
+              nivelSusceptibilidad: texto(fp.nivelSusceptibilidad),
+            } : null);
+          })
+          .catch(() => { consultados.current.set(idTramo, null); })
           .finally(() => { pedidas.current.delete(idTramo); setGeometrias((v) => v + 1); });
       }
     };
@@ -116,9 +129,9 @@ export function useTooltipTramo({ map, capas, restricciones, infoTramo, obtenerG
       nivelSusceptibilidad: texto(p.nivelSusceptibilidad),
     };
   const extra = infoTramo?.(bajo.idTramo);
+  const consultado = consultados.current.get(bajo.idTramo) ?? undefined;
   const conocido = (datos: InfoTramo | undefined) => Object.fromEntries(Object.entries(datos ?? {}).filter(([, v]) => v !== undefined && v !== null));
-  const info: InfoTramo = { ...deRasgo, ...conocido(bajo.info), ...conocido(extra), idTramo: bajo.idTramo };
-  if (info.longitudM == null && !info.geometria) info.geometria = geometrias.current.get(bajo.idTramo) ?? null;
+  const info: InfoTramo = { ...conocido(consultado), ...conocido(deRasgo), ...conocido(bajo.info), ...conocido(extra), idTramo: bajo.idTramo };
   const textoTramo = textoTooltipTramo(info, restriccion ? { tipo: restriccion.tipo, factor: restriccion.factor, hasta: restriccion.hasta } : null, pista);
   return { x: bajo.x, y: bajo.y, ...textoTramo };
 }

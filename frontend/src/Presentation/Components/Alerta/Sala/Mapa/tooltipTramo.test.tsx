@@ -155,4 +155,29 @@ describe("useTooltipTramo", () => {
     expect(fake.handlers.get("mousemove")?.size ?? 0).toBe(0);
     expect(fake.handlers.get("click")?.size ?? 0).toBe(0);
   });
+
+  it("hydrates street name, neighbourhood and susceptibility returned by /api/tramos when hovering a restriction layer", async () => {
+    const { fake, map } = mapa();
+    fake.hits = [{ geometry: linea, properties: { idTramo: 77, tipo: "Bloqueo" } }];
+    const obtenerGeometria = vi.fn(async () => ({
+      type: "FeatureCollection" as const,
+      features: [{
+        type: "Feature" as const,
+        id: 77,
+        geometry: linea,
+        properties: { idTramo: 77, nombre: "Quinto Anillo", barrio: "Malvinas", longitudM: 243.4, indiceSusceptibilidad: 0.72, nivelSusceptibilidad: "alta" as const },
+      }],
+      desconocidos: [],
+    }));
+    const { result } = renderHook(() => useTooltipTramo({
+      map,
+      capas: ["sala-restricciones-line"],
+      restricciones: [{ idTramo: 77, tipo: "Bloqueo", factor: null, desde: "2026-12-10T19:00:00Z", hasta: null }],
+      obtenerGeometria,
+    }));
+    mover(fake);
+    await waitFor(() => expect(result.current?.titulo).toBe("Quinto Anillo · Malvinas"));
+    expect(result.current?.detalle).toBe("Índice de susceptibilidad 0,72 (alta) · 243 m");
+    expect(result.current?.restriccion).toBe("Bloqueo vigente");
+  });
 });
