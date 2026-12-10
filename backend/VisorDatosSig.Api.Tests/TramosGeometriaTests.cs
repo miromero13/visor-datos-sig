@@ -42,7 +42,7 @@ public sealed class TramosGeometriaTests
     private static void SinMetadatos(JsonElement feature)
     {
         var properties = feature.GetProperty("properties");
-        foreach (var campo in new[] { "nombre", "clase", "longitudM", "indiceSusceptibilidad", "nivelSusceptibilidad" })
+        foreach (var campo in new[] { "nombre", "clase", "longitudM", "indiceSusceptibilidad", "nivelSusceptibilidad", "barrio" })
             Assert.Equal(JsonValueKind.Null, properties.GetProperty(campo).ValueKind);
     }
 

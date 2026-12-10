@@ -58,7 +58,8 @@ public static class TramosGeoJson
                     clase = datos?.Clase,
                     longitudM = datos?.LongitudM,
                     indiceSusceptibilidad = datos?.IndiceSusceptibilidad,
-                    nivelSusceptibilidad = BusquedaTramos.Nivel(datos?.ClaseSusceptibilidad)
+                    nivelSusceptibilidad = BusquedaTramos.Nivel(datos?.ClaseSusceptibilidad),
+                    barrio = datos?.Barrio
                 }
             };
         }
@@ -112,6 +113,7 @@ public static class RuteoEndpoints
         services.TryAddSingleton<IRutasSolicitadasRepository, SqlRutasSolicitadasRepository>();
         services.TryAddSingleton<ITramoBusquedaRepository, SqlTramoBusquedaRepository>();
         services.TryAddSingleton<ITramoMetadatosRepository, SqlTramoMetadatosRepository>();
+        services.TryAddSingleton<IBarrioOsmRepository, SqlBarrioOsmRepository>();
         services.TryAddSingleton<GrafoVigenteService>();
         services.TryAddSingleton<RestriccionService>();
         services.AddHostedService<GrafoVigenteHostedService>();
@@ -430,7 +432,8 @@ public static class RuteoEndpoints
                         distanciaM = t.DistanciaM is { } d ? Math.Round(d, 1) : (double?)null,
                         geometria = TramosGeoJson.Linea(grafo.Geometria[t.IdTramo]),
                         nivelSusceptibilidad = BusquedaTramos.Nivel(t.ClaseSusceptibilidad),
-                        indiceSusceptibilidad = t.IndiceSusceptibilidad
+                        indiceSusceptibilidad = t.IndiceSusceptibilidad,
+                        barrio = t.Barrio
                     })
                 },
                 meta = new { }

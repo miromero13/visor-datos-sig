@@ -3,7 +3,8 @@ using System.Text.Json;
 
 namespace VisorDatosSig.Api;
 
-internal sealed record TramoMetadatos(string? Nombre, string? Clase, double? LongitudM, decimal? IndiceSusceptibilidad, string? ClaseSusceptibilidad);
+/// <summary><see cref="Barrio"/>: nearest OSM place of the snapshot within <see cref="BarriosOsm.MaxDistanciaM"/>, else null.</summary>
+internal sealed record TramoMetadatos(string? Nombre, string? Clase, double? LongitudM, decimal? IndiceSusceptibilidad, string? ClaseSusceptibilidad, string? Barrio = null);
 
 internal interface ITramoMetadatosRepository
 {
@@ -29,6 +30,25 @@ internal static class TramosMetadatos
 /// <summary>Reads metadata in one batch, for the file captured by the caller, never for ids alone.</summary>
 internal sealed class SqlTramoMetadatosRepository(IConfiguration configuration) : ITramoMetadatosRepository
 {
+    /// <summary>
+    /// The loader replaces rows when rebuilding the same extract. A retired file is safe only if its snapshot has no
+    /// other build registered. With <c>HOLDLOCK</c> on <c>a</c>, the file check and the rows read cannot straddle the
+    /// loader's transaction. Uses <c>@archivo</c>, <c>@instantanea</c> and <c>@suma</c> (<see cref="ParametrosArchivo"/>).
+    /// </summary>
+    internal const string ArchivoVigente = """
+        a.IdArchivoGrafo = @archivo AND a.IdInstantanea = @instantanea AND a.Suma = @suma
+          AND (a.Vigente = 1 OR NOT EXISTS (
+              SELECT 1 FROM dbo.ArchivosGrafo otro WITH (HOLDLOCK)
+              WHERE otro.IdInstantanea = a.IdInstantanea AND otro.IdArchivoGrafo <> a.IdArchivoGrafo))
+        """;
+
+    internal static void ParametrosArchivo(Microsoft.Data.SqlClient.SqlCommand command, ArchivoGrafoVigente archivo)
+    {
+        command.Parameters.Add("@instantanea", SqlDbType.Int).Value = archivo.IdInstantanea;
+        command.Parameters.Add("@archivo", SqlDbType.Int).Value = archivo.IdArchivoGrafo;
+        command.Parameters.Add("@suma", SqlDbType.Char, 64).Value = archivo.Suma.Trim();
+    }
+
     public async Task<IReadOnlyDictionary<long, TramoMetadatos>> LeerAsync(ArchivoGrafoVigente archivo, IReadOnlyList<long> ids, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -39,11 +59,9 @@ internal sealed class SqlTramoMetadatosRepository(IConfiguration configuration) 
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandTimeout = 5;
-        // The loader replaces rows when rebuilding the same extract. A retired file is safe only if
-        // its snapshot has no other build registered. Hold read locks through the statement so the
-        // file check and road rows cannot straddle the loader's transaction.
-        command.CommandText = """
-            SELECT t.IdTramo, t.Nombre, t.Clase, t.LongitudM, s.Indice, s.Clase
+        // Hold read locks through the statement (see ArchivoVigente).
+        command.CommandText = $"""
+            SELECT t.IdTramo, t.Nombre, t.Clase, t.LongitudM, s.Indice, s.Clase, bo.Nombre
             FROM dbo.ArchivosGrafo a WITH (HOLDLOCK)
             JOIN dbo.RedVialTramos t WITH (HOLDLOCK) ON t.IdInstantanea = a.IdInstantanea
             JOIN OPENJSON(@ids) WITH (IdTramo BIGINT '$') i ON i.IdTramo = t.IdTramo
@@ -51,15 +69,12 @@ internal sealed class SqlTramoMetadatosRepository(IConfiguration configuration) 
                    ON s.IdInstantanea = t.IdInstantanea AND s.IdTramo = t.IdTramo
                   AND s.VersionModelo = (SELECT TOP (1) v.VersionModelo FROM dbo.SusceptibilidadTramo v
                                          WHERE v.IdInstantanea = @instantanea ORDER BY v.FechaCarga DESC, v.VersionModelo DESC)
-            WHERE a.IdArchivoGrafo = @archivo AND a.IdInstantanea = @instantanea AND a.Suma = @suma
-              AND (a.Vigente = 1 OR NOT EXISTS (
-                  SELECT 1 FROM dbo.ArchivosGrafo otro WITH (HOLDLOCK)
-                  WHERE otro.IdInstantanea = a.IdInstantanea AND otro.IdArchivoGrafo <> a.IdArchivoGrafo));
+            OUTER APPLY ({BarriosOsm.Cercano("geography::STGeomFromWKB(t.Geom.STAsBinary(), 4326)", "t.Geom", "t.IdInstantanea")}) bo
+            WHERE {ArchivoVigente};
             """;
         command.Parameters.Add("@ids", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(ids);
-        command.Parameters.Add("@instantanea", SqlDbType.Int).Value = archivo.IdInstantanea;
-        command.Parameters.Add("@archivo", SqlDbType.Int).Value = archivo.IdArchivoGrafo;
-        command.Parameters.Add("@suma", SqlDbType.Char, 64).Value = archivo.Suma.Trim();
+        ParametrosArchivo(command, archivo);
+        BarriosOsm.Parametros(command);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
             result.Add(reader.GetInt64(0), new TramoMetadatos(
@@ -67,7 +82,8 @@ internal sealed class SqlTramoMetadatosRepository(IConfiguration configuration) 
                 reader.GetString(2),
                 (double)reader.GetDecimal(3),
                 reader.IsDBNull(4) ? null : reader.GetDecimal(4),
-                reader.IsDBNull(5) ? null : reader.GetString(5)));
+                reader.IsDBNull(5) ? null : reader.GetString(5),
+                reader.IsDBNull(6) ? null : reader.GetString(6)));
         return result;
     }
 }

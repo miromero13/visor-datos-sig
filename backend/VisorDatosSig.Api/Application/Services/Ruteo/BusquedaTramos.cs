@@ -4,7 +4,10 @@ using System.Text;
 
 namespace VisorDatosSig.Api;
 
-/// <summary>A segment found by name (S30 C2). <see cref="DistanciaM"/> is null without a reference point.</summary>
+/// <summary>
+/// A segment found by name (S30 C2). <see cref="DistanciaM"/> is null without a reference point; <see cref="Barrio"/> is
+/// the nearest OSM place of the snapshot within <see cref="BarriosOsm.MaxDistanciaM"/> (T64), else null.
+/// </summary>
 public sealed record TramoEncontrado(
     long IdTramo,
     string Nombre,
@@ -12,7 +15,8 @@ public sealed record TramoEncontrado(
     double LongitudM,
     double? DistanciaM,
     decimal? IndiceSusceptibilidad,
-    string? ClaseSusceptibilidad);
+    string? ClaseSusceptibilidad,
+    string? Barrio = null);
 
 /// <summary>Search of segments of the snapshot <see cref="IdInstantanea"/> whose name contains every word.</summary>
 public sealed record ConsultaTramos(int IdInstantanea, IReadOnlyList<string> Palabras, double? Lat, double? Lon, int Limite);
@@ -89,12 +93,13 @@ public sealed class SqlTramoBusquedaRepository(IConfiguration configuration) : I
             SELECT TOP (@limite) t.IdTramo, t.Nombre, t.Clase, t.LongitudM,
                    CASE WHEN @lat IS NULL OR @lon IS NULL THEN NULL
                         ELSE geography::STGeomFromWKB(t.Geom.STAsBinary(), 4326).STDistance(geography::Point(@lat, @lon, 4326)) END AS DistanciaM,
-                   s.Indice, s.Clase
+                   s.Indice, s.Clase, bo.Nombre
             FROM dbo.RedVialTramos t
             LEFT JOIN dbo.SusceptibilidadTramo s
                    ON s.IdInstantanea = t.IdInstantanea AND s.IdTramo = t.IdTramo
                   AND s.VersionModelo = (SELECT TOP (1) v.VersionModelo FROM dbo.SusceptibilidadTramo v
                                          WHERE v.IdInstantanea = @instantanea ORDER BY v.FechaCarga DESC, v.VersionModelo DESC)
+            OUTER APPLY ({BarriosOsm.Cercano("geography::STGeomFromWKB(t.Geom.STAsBinary(), 4326)", "t.Geom", "t.IdInstantanea")}) bo
             WHERE t.IdInstantanea = @instantanea AND t.Nombre IS NOT NULL AND {condiciones}
             ORDER BY DistanciaM, t.Nombre, t.IdTramo;
             """;
@@ -102,6 +107,7 @@ public sealed class SqlTramoBusquedaRepository(IConfiguration configuration) : I
         command.Parameters.Add("@instantanea", SqlDbType.Int).Value = consulta.IdInstantanea;
         command.Parameters.Add("@lat", SqlDbType.Float).Value = consulta.Lat is { } lat ? lat : DBNull.Value;
         command.Parameters.Add("@lon", SqlDbType.Float).Value = consulta.Lon is { } lon ? lon : DBNull.Value;
+        BarriosOsm.Parametros(command);
         for (var i = 0; i < consulta.Palabras.Count; i++)
             command.Parameters.Add($"@p{i}", SqlDbType.NVarChar, 300).Value = BusquedaTramos.PatronLike(consulta.Palabras[i]);
         var result = new List<TramoEncontrado>();
@@ -114,7 +120,8 @@ public sealed class SqlTramoBusquedaRepository(IConfiguration configuration) : I
                 (double)reader.GetDecimal(3),
                 reader.IsDBNull(4) ? null : reader.GetDouble(4),
                 reader.IsDBNull(5) ? null : reader.GetDecimal(5),
-                reader.IsDBNull(6) ? null : reader.GetString(6)));
+                reader.IsDBNull(6) ? null : reader.GetString(6),
+                reader.IsDBNull(7) ? null : reader.GetString(7)));
         return result;
     }
 }
