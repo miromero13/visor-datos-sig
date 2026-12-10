@@ -141,7 +141,7 @@ export default function AnalisisPanel({ map, styleVersion, catalogo }: Props) {
   };
 
   const pill = (activa: boolean) =>
-    `rounded-lg px-2.5 py-1.5 text-xs font-medium ${activa ? "bg-[#5fd4e6] text-[#06222a]" : "border border-white/15 text-[#e7edf3] hover:bg-white/5"}`;
+    `rounded-lg px-2.5 py-1.5 text-xs font-medium ${activa ? "bg-[var(--a-acento)] text-[var(--a-tinta-acento)]" : "border border-[var(--a-borde-fuerte)] text-[var(--a-texto)] hover:bg-[var(--a-hover)]"}`;
 
   const celdasCount = acc?.resumen?.celdas ?? acc?.hexagonos.features.length ?? 0;
   const sinRutaCount = acc?.resumen?.celdasSinRuta ?? acc?.hexagonos.features.filter((f) => f.properties.costoMs === null).length ?? 0;
@@ -186,7 +186,7 @@ export default function AnalisisPanel({ map, styleVersion, catalogo }: Props) {
           {accError && <p role="alert" className={sala.error}>{accError}</p>}
 
           {acc && !accCargando && (
-            <div className="grid gap-2 border-t border-white/10 pt-2 text-xs">
+            <div className="grid gap-2 border-t border-[var(--a-borde)] pt-2 text-xs">
               <p className="m-0 text-sm font-medium">
                 {`${celdasCount === 1 ? "1 hexágono H3" : `${formatoEntero(celdasCount)} hexágonos H3`} · sin ruta: ${formatoEntero(sinRutaCount)}`}
               </p>
@@ -196,8 +196,8 @@ export default function AnalisisPanel({ map, styleVersion, catalogo }: Props) {
               {acc.comparacionBase && <p className={`m-0 ${sala.muted}`}>{acc.comparacionBase}</p>}
 
               {acc.umbral.poblacionSobreUmbral !== null && acc.umbral.minutos !== null ? (
-                <div className="rounded-lg border border-white/10 bg-[#18202a] p-2">
-                  <p className="m-0 font-medium text-[#e7edf3]">
+                <div className="rounded-lg border border-[var(--a-borde)] bg-[var(--a-control)] p-2">
+                  <p className="m-0 font-medium text-[var(--a-texto)]">
                     {`Población a más de ${acc.umbral.minutos} min: ${formatoEntero(Math.round(acc.umbral.poblacionSobreUmbral))} · sin ruta: ${formatoEntero(Math.round(acc.umbral.poblacionSinRuta ?? 0))}`}
                   </p>
                   {acc.umbral.justificacion && <p className={`m-0 mt-1 ${sala.dim}`}>{`Umbral: ${acc.umbral.justificacion}`}</p>}
@@ -206,7 +206,7 @@ export default function AnalisisPanel({ map, styleVersion, catalogo }: Props) {
                 <p className={`m-0 ${sala.muted}`}>{acc.umbral.nota}</p>
               )}
 
-              <div className={`grid gap-0.5 border-t border-white/10 pt-2 text-[11px] ${sala.dim}`}>
+              <div className={`grid gap-0.5 border-t border-[var(--a-borde)] pt-2 text-[11px] ${sala.dim}`}>
                 {acc.fuentes.servicios.fuente && (
                   <p className="m-0">{`Servicios: ${acc.fuentes.servicios.fuente}${acc.fuentes.servicios.fecha ? ` (${formatoFechaHora(acc.fuentes.servicios.fecha)})` : ""}`}</p>
                 )}
@@ -245,7 +245,7 @@ export default function AnalisisPanel({ map, styleVersion, catalogo }: Props) {
           </button>
           {concError && <p role="alert" className={sala.error}>{concError}</p>}
           {conc && (
-            <div className="grid gap-1.5 border-t border-white/10 pt-2 text-xs">
+            <div className="grid gap-1.5 border-t border-[var(--a-borde)] pt-2 text-xs">
               <p className="m-0 text-sm font-medium">{`${formatoEntero(conc.zonas.features.length)} zonas significativas · ${formatoEntero(conc.reportes)} reportes`}</p>
               {conc.nota && <p className={`m-0 ${sala.muted}`}>{conc.nota}</p>}
               <p className={`m-0 ${sala.muted}`}>{conc.aviso}</p>
@@ -263,7 +263,7 @@ export default function AnalisisPanel({ map, styleVersion, catalogo }: Props) {
           </button>
           {suscError && <p role="alert" className={sala.error}>{suscError}</p>}
           {susc && (
-            <div className="grid gap-1.5 border-t border-white/10 pt-2 text-xs">
+            <div className="grid gap-1.5 border-t border-[var(--a-borde)] pt-2 text-xs">
               <p className="m-0 text-sm font-medium">{`${formatoEntero(susc.tramos.features.length)} tramos en el área`}</p>
               {susc.versionModelo && (
                 <p className={`m-0 ${sala.dim}`}>{`Modelo: ${susc.versionModelo}${susc.fechaModelo ? ` (${susc.fechaModelo})` : ""}${susc.fuente ? ` · ${susc.fuente}` : ""}`}</p>

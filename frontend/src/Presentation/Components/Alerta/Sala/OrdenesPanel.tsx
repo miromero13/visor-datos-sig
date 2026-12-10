@@ -92,11 +92,11 @@ export function OrdenesPanel({ version, seleccionada, onSeleccionar }: OrdenesPa
                 type="button"
                 aria-pressed={orden.id === seleccionada}
                 onClick={() => onSeleccionar(orden.id)}
-                className={`grid w-full gap-1 rounded-lg border p-2.5 text-left text-sm ${observada ? "border-[#ff8a3d] bg-[#ff8a3d]/10" : "border-white/10 bg-[#11161d]"} ${orden.id === seleccionada ? "ring-2 ring-[#5fd4e6]" : ""}`}
+                className={`grid w-full gap-1 rounded-lg border p-2.5 text-left text-sm ${observada ? "border-[#ff8a3d] bg-[#ff8a3d]/10" : "border-[var(--a-borde)] bg-[var(--a-panel)]"} ${orden.id === seleccionada ? "ring-2 ring-[var(--a-acento)]" : ""}`}
               >
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="rounded px-1.5 text-xs font-medium text-[#0a0d11]" style={{ background: COLOR_ESTADO_ORDEN[orden.estado] ?? "#8794a1" }}>{orden.estado}</span>
-                  {observada && <span className="text-xs font-semibold text-[#ffb37a]">Necesita atención</span>}
+                  {observada && <span className="text-xs font-semibold text-[var(--a-tinta-aviso)]">Necesita atención</span>}
                   <span className="font-mono">{orden.incidente?.codigoSeguimiento ?? "Orden preventiva"}</span>
                 </span>
                 <span>{orden.incidente?.tipo ?? orden.tipo} · prioridad {orden.prioridad}</span>

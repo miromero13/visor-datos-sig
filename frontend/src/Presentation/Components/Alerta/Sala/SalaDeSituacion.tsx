@@ -11,6 +11,10 @@ import { useBaseMap } from "@/Presentation/Hooks/useBaseMap";
 import { useSala } from "@/Presentation/Hooks/useSala";
 import { useAtajosSala } from "@/Presentation/Hooks/useAtajosSala";
 import { SANTA_CRUZ_CENTER } from "@/Infrastructure/Maps/photon";
+import { LIMITES_BOLIVIA, ZOOM_MINIMO_BOLIVIA } from "@/Infrastructure/Maps/mapServer";
+import { useTemaAlerta } from "@/Presentation/Hooks/useTemaAlerta";
+import { estiloMapaDe, estiloTema } from "../temaAlerta";
+import { BotonTema } from "../BotonTema";
 import {
   CAPA_ORDENES, CAPA_SALA, COLOR_EJECUCION, COLOR_ORDEN_ABIERTA, COLOR_ORDEN_OBSERVADA, COLOR_SALA_BLOQUEO, COLOR_SALA_PENALIZACION, COLOR_SALA_TRAMO_PROPUESTO,
   aplicarVisibilidadSala, dibujarEjecucionesSala, dibujarIncidentesSala, dibujarOrdenesSala, dibujarRestriccionesSala, dibujarTramosPropuestos,
@@ -30,7 +34,7 @@ import { OrdenDetalle, type PuntoEjecucion } from "./OrdenDetalle";
 import { OrdenesPanel } from "./OrdenesPanel";
 import { RemapearForm } from "./RemapearForm";
 import { RestriccionesResumen } from "./RestriccionesResumen";
-import { sala } from "./salaStyles";
+import { COLOR_ESTADO, sala } from "./salaStyles";
 
 const AnalisisPanel = lazy(() => import("./AnalisisPanel"));
 
@@ -84,6 +88,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
   const [capasVisibles, setCapasVisibles] = useState(TODAS_LAS_CAPAS);
   const navigate = useNavigate();
   const hora = useHoraSantaCruz();
+  const { tema } = useTemaAlerta();
   const [deps] = useState<DependenciasMotorSala>(() => dependenciasMotor ?? { cargarMotor: cargarAlertaCore, cache: crearCacheGrafo() });
   const motor = useMotorSala(deps);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -91,7 +96,10 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
   const { map, error: mapError, styleVersion } = useBaseMap(containerRef, {
     center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat],
     zoom: 12,
-    theme: "dark",
+    // Both styles come from the self-hosted map server; the overlays are drawn again on every `styleVersion`.
+    theme: estiloMapaDe(tema),
+    maxBounds: LIMITES_BOLIVIA,
+    minZoom: ZOOM_MINIMO_BOLIVIA,
     onClick: (point, screen) => {
       if (remapeo && eligiendo) {
         if (motor.estado.estado !== "listo") return;
@@ -189,7 +197,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
   const verPunto = (lat: number, lon: number) => map?.easeTo({ center: [lon, lat], zoom: 17 });
   const observadas = s.ordenesAbiertas?.filter((o) => o.estado === "Observada").length ?? 0;
   const ordenDeSeleccionado = (id: string) => s.ordenesAbiertas?.find((o) => o.incidente?.id === id) ?? null;
-  const pestana = (activa: boolean) => `rounded-lg px-3 py-1.5 text-sm font-medium ${activa ? "bg-[#5fd4e6] text-[#06222a]" : "border border-white/15 text-[#e7edf3] hover:bg-white/5"}`;
+  const pestana = (activa: boolean) => `rounded-lg px-3 py-1.5 text-sm font-medium ${activa ? sala.activo : `border ${sala.bordeFuerte} ${sala.texto} ${sala.hover}`}`;
 
   const items = s.bandeja?.items ?? [];
   const soloPendientes = s.filtro.estados.length === 1 && s.filtro.estados[0] === "Pendiente" && !s.filtro.categoria && !s.filtro.idTipo;
@@ -221,17 +229,21 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
     ...(s.conexion === "desconectado" ? [{ id: "reconectar", etiqueta: "Reconectar en vivo", ejecutar: s.reconectar }] : []),
     { id: "atajos", etiqueta: "Ver atajos de teclado", atajo: "?", ejecutar: () => setAyudaAbierta(true) },
   ];
-  const boton = "inline-flex h-9 items-center gap-2 rounded-lg border border-white/15 px-3 text-sm text-[#e7edf3] hover:bg-white/5";
-  const tecla = "rounded border border-white/20 px-1.5 font-mono text-[11px] text-[#a2afbc]";
+  const boton = `inline-flex h-9 items-center gap-2 rounded-lg border ${sala.bordeFuerte} px-3 text-sm ${sala.texto} ${sala.hover}`;
+  const tecla = `rounded border ${sala.bordeFuerte} px-1.5 font-mono text-[11px] ${sala.muted}`;
   const hojaMovil = "inset-x-2 bottom-2 h-[55dvh]";
-  const segmento = "h-8 rounded-full px-3 text-xs font-medium text-[#a2afbc] aria-pressed:bg-[#5fd4e6] aria-pressed:text-[#06222a]";
+  const segmento = `h-8 rounded-full px-3 text-xs font-medium ${sala.muted} aria-pressed:bg-[var(--a-acento)] aria-pressed:text-[var(--a-tinta-acento)]`;
 
   return (
     <div
+      style={estiloTema(tema)}
       className={
-        "relative h-[100dvh] overflow-hidden bg-[#0a0d11] text-[#e7edf3] " +
+        "relative h-[100dvh] overflow-hidden bg-[var(--a-fondo)] text-[var(--a-texto)] " +
         // Floating controls replace MapLibre's; the mandatory attribution moves to the visible map area.
         "[&_.maplibregl-ctrl-top-left]:hidden [&_.maplibregl-ctrl-bottom-right]:bottom-[calc(55dvh+3rem)] " +
+        // The attribution sits on glass of the active theme so it stays readable on dark.json and bright.json.
+        "[&_.maplibregl-ctrl-attrib]:!bg-[var(--a-vidrio)] [&_.maplibregl-ctrl-attrib]:!text-[var(--a-tenue)] [&_.maplibregl-ctrl-attrib_a]:!text-[var(--a-tenue)] " +
+        "[&_.maplibregl-ctrl-attrib]:rounded-md [&_.maplibregl-ctrl-attrib]:border [&_.maplibregl-ctrl-attrib]:border-[var(--a-borde)] " +
         "lg:[&_.maplibregl-ctrl-bottom-right]:bottom-[52px] lg:[&_.maplibregl-ctrl-bottom-right]:right-[352px]"
       }
     >
@@ -240,9 +252,9 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
       <header className="pointer-events-none absolute inset-x-2 top-2 z-20 flex flex-wrap items-start gap-2 lg:inset-x-4 lg:top-4 lg:flex-nowrap lg:gap-3">
         <div className={`${sala.glass} pointer-events-auto flex h-[52px] w-full shrink-0 items-center gap-2.5 pl-2.5 pr-3.5 lg:w-[360px]`}>
           <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" className="flex-none">
-            <circle cx="14" cy="14" r="12.5" fill="none" stroke="#5fd4e6" strokeWidth="1.5" />
-            <circle cx="14" cy="14" r="7.5" fill="none" stroke="#5fd4e6" strokeOpacity=".5" />
-            <path d="M6 17c3-2 5 2 8 0s5 2 8 0" fill="none" stroke="#e7edf3" strokeWidth="1.8" strokeLinecap="round" />
+            <circle cx="14" cy="14" r="12.5" fill="none" stroke="var(--a-acento)" strokeWidth="1.5" />
+            <circle cx="14" cy="14" r="7.5" fill="none" stroke="var(--a-acento)" strokeOpacity=".5" />
+            <path d="M6 17c3-2 5 2 8 0s5 2 8 0" fill="none" stroke="var(--a-texto)" strokeWidth="1.8" strokeLinecap="round" />
           </svg>
           <div className="min-w-0">
             <p className="m-0 truncate text-[15px] font-semibold leading-tight tracking-[0.01em]">Alerta Cruceña</p>
@@ -266,18 +278,19 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
 
         <div className={`${sala.glass} pointer-events-auto flex flex-wrap items-center gap-3 px-3 py-2 text-sm lg:ml-auto lg:flex-nowrap`}>
           <button type="button" className={`${boton} lg:w-[220px]`} onClick={() => setPaletaAbierta(true)}>
-            <span className="flex-1 text-left text-[#a2afbc]">Buscar o ejecutar…</span><kbd className={tecla}>⌘K</kbd>
+            <span className={`flex-1 text-left ${sala.muted}`}>Buscar o ejecutar…</span><kbd className={tecla}>⌘K</kbd>
           </button>
           <button type="button" className={boton} aria-expanded={capasAbiertas} onPointerDown={(e) => e.stopPropagation()} onClick={() => setCapasAbiertas((abierta) => !abierta)}>
             Capas <kbd className={tecla}>L</kbd>
           </button>
           <button type="button" className={boton} aria-label="Atajos de teclado" onClick={() => setAyudaAbierta(true)}>?</button>
-          <Link to="/panel/escenarios" className="text-[#a2afbc] underline">Mesa de escenarios</Link>
-          {administra && <Link to="/panel/admin" className="text-[#a2afbc] underline">Administración</Link>}
-          <Link to="/" className="text-[#a2afbc] underline">Mapa público</Link>
+          <Link to="/panel/escenarios" className={`${sala.muted} underline`}>Mesa de escenarios</Link>
+          {administra && <Link to="/panel/admin" className={`${sala.muted} underline`}>Administración</Link>}
+          <Link to="/" className={`${sala.muted} underline`}>Mapa público</Link>
+          <BotonTema />
           <details className="relative">
-            <summary className="cursor-pointer rounded-lg border border-white/15 px-3 py-1.5">Tu cuenta</summary>
-            <div className="absolute right-0 z-20 mt-2 w-[min(440px,90vw)] rounded-xl bg-white p-1 text-slate-800 shadow-xl">{children}</div>
+            <summary className={`cursor-pointer rounded-lg border ${sala.bordeFuerte} px-3 py-1.5`}>Tu cuenta</summary>
+            <div className={`${sala.panel} ${sala.texto} absolute right-0 z-20 mt-2 w-[min(440px,90vw)] p-1 shadow-[var(--a-sombra)]`}>{children}</div>
           </details>
         </div>
       </header>
@@ -291,7 +304,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
         aria-label="Bandeja"
         className={`${sala.glass} absolute ${hojaMovil} z-10 ${movil === "bandeja" ? "flex" : "hidden"} flex-col overflow-hidden lg:inset-x-auto lg:bottom-4 lg:left-4 lg:top-[84px] lg:flex lg:h-auto lg:w-[360px]`}
       >
-        <div className="grid shrink-0 gap-2 border-b border-white/10 p-3">
+        <div className={`grid shrink-0 gap-2 border-b ${sala.borde} p-3`}>
           <h2 className="m-0 text-sm font-semibold">{TITULO_VISTA[revisa ? vista : "bandeja"]}</h2>
           {revisa && (
             <div role="tablist" aria-label="Vistas de la Sala" className="flex flex-wrap gap-2">
@@ -308,7 +321,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
         <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-3">
           {conDetalle && (
             <section aria-label="Detalle del incidente" className={`${sala.panel} relative p-3 pt-10`}>
-              <button type="button" aria-label="Cerrar detalle" className="absolute right-2 top-2 grid size-8 place-items-center rounded-lg text-[#a2afbc] hover:bg-white/10" onClick={cerrarDetalle}>
+              <button type="button" aria-label="Cerrar detalle" className={`absolute right-2 top-2 grid size-8 place-items-center rounded-lg ${sala.muted} ${sala.hover}`} onClick={cerrarDetalle}>
                 <span aria-hidden="true" className="text-lg leading-none">×</span>
               </button>
               {ordenSeleccionada && revisa ? (
@@ -422,9 +435,9 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
       <ControlesMapa map={map} className="absolute bottom-[calc(55dvh+5rem)] right-2 z-10 lg:bottom-[76px] lg:right-[352px]" />
 
       <ul aria-label="Leyenda del mapa" className={`${sala.glass} absolute bottom-4 left-[392px] right-[352px] z-10 m-0 hidden list-none flex-wrap gap-x-4 gap-y-1 px-3 py-2 text-xs lg:flex`}>
-        <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full bg-[#f5b04a]" />Pendiente</li>
-        <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full bg-[#5fd4e6]" />Validado</li>
-        <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full bg-[#b28dff]" />Derivado</li>
+        <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: COLOR_ESTADO.Pendiente }} />Pendiente</li>
+        <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: COLOR_ESTADO.Validado }} />Validado</li>
+        <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: COLOR_ESTADO.Derivado }} />Derivado</li>
         <li className="flex items-center gap-2"><span aria-hidden="true" className="h-1 w-4 rounded" style={{ background: COLOR_SALA_BLOQUEO }} />Tramo bloqueado</li>
         <li className="flex items-center gap-2"><span aria-hidden="true" className="h-0 w-4 border-t-4 border-dashed" style={{ borderColor: COLOR_SALA_PENALIZACION }} />Tramo penalizado</li>
         <li className="flex items-center gap-2"><span aria-hidden="true" className="h-0 w-4 border-t-2 border-dashed" style={{ borderColor: COLOR_SALA_TRAMO_PROPUESTO }} />Tramo sugerido o elegido</li>
@@ -432,22 +445,22 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
           <>
             <li className="flex items-center gap-2"><span aria-hidden="true" className="size-3 rounded-full border-[3px]" style={{ borderColor: COLOR_ORDEN_ABIERTA }} />Orden de cuadrilla abierta</li>
             <li className="flex items-center gap-2"><span aria-hidden="true" className="size-3 rounded-full border-[3px]" style={{ borderColor: COLOR_ORDEN_OBSERVADA }} />Orden observada: necesita atención</li>
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full border-2 border-[#0a0d11]" style={{ background: COLOR_EJECUCION }} />Punto GPS de una ejecución</li>
+            <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full border-2 border-[var(--a-fondo)]" style={{ background: COLOR_EJECUCION }} />Punto GPS de una ejecución</li>
           </>
         )}
       </ul>
 
       <div className="pointer-events-none absolute inset-x-2 top-[136px] z-10 grid justify-items-center gap-2 lg:left-[392px] lg:right-[352px] lg:top-[84px] [&>*]:pointer-events-auto">
         {remapeo && eligiendo && (
-          <p role="status" className={`${sala.glass} m-0 p-3 text-sm text-[#5fd4e6]`}>Tocá el mapa para marcar o desmarcar tramos.</p>
+          <p role="status" className={`${sala.glass} m-0 p-3 text-sm ${sala.acento}`}>Tocá el mapa para marcar o desmarcar tramos.</p>
         )}
-        {mapError && <p role="alert" className={`${sala.glass} m-0 p-3 text-sm text-[#ffb3b3]`}>{mapError}</p>}
+        {mapError && <p role="alert" className={`${sala.glass} m-0 p-3 text-sm ${sala.peligroTexto}`}>{mapError}</p>}
       </div>
 
       <p
         role="status"
         aria-live="polite"
-        className={`${sala.glass} absolute bottom-[calc(55dvh+3rem)] left-1/2 z-20 m-0 w-max max-w-[calc(100%-1rem)] -translate-x-1/2 px-4 py-2.5 text-sm text-[#5fd4e6] empty:hidden lg:bottom-[76px] lg:left-[calc(50%+20px)] lg:max-w-[min(520px,calc(100%-760px))]`}
+        className={`${sala.glass} absolute bottom-[calc(55dvh+3rem)] left-1/2 z-20 m-0 w-max max-w-[calc(100%-1rem)] -translate-x-1/2 px-4 py-2.5 text-sm ${sala.acento} empty:hidden lg:bottom-[76px] lg:left-[calc(50%+20px)] lg:max-w-[min(520px,calc(100%-760px))]`}
       >
         {s.anuncio}
       </p>

@@ -99,7 +99,7 @@ export function IncidenteDetalle({ id, roles, catalogo, candidatos, cambio, onHe
   const publicado = incidente.estado === "Validado" || incidente.estado === "Derivado";
   const nombreCategoria = catalogo?.categorias.find((c) => c.categoria === incidente.categoria)?.nombre ?? incidente.categoria;
   const enlace = enlaceOficial(incidente.derivadoA?.canalOficialUrl);
-  const seccion = "grid gap-2 border-t border-white/10 pt-3";
+  const seccion = "grid gap-2 border-t border-[var(--a-borde)] pt-3";
   const codigoTipo = catalogo?.categorias.flatMap((c) => c.tipos).find((t) => t.idTipo === incidente.idTipo)?.codigo;
   const ofreceOrden = revisa && ordenAbierta !== undefined && (!!ordenAbierta || (incidente.estado === "Validado" && generaOrden(codigoTipo)));
 
@@ -122,12 +122,12 @@ export function IncidenteDetalle({ id, roles, catalogo, candidatos, cambio, onHe
           : foto && "error" in foto ? <p role="alert" className={sala.error}>{foto.error}</p>
             : <p role="status" className={`m-0 ${sala.muted}`}>Cargando foto…</p>
       ) : <p className={`m-0 ${sala.muted}`}>El reporte no tiene foto.</p>}
-      {incidente.descripcion && <p className="m-0 whitespace-pre-wrap rounded-lg bg-[#18202a] p-2.5">{incidente.descripcion}</p>}
+      {incidente.descripcion && <p className="m-0 whitespace-pre-wrap rounded-lg bg-[var(--a-control)] p-2.5">{incidente.descripcion}</p>}
 
       {incidente.derivadoA && (
         <p className="m-0 grid gap-1">
           <span className="font-medium">{incidente.derivadoA.etiqueta}</span>
-          {enlace && <a href={enlace} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#7cc4ff] underline">{incidente.derivadoA.canalOficialTexto || "Canal oficial"} <ExternalLink size={13} aria-hidden="true" /></a>}
+          {enlace && <a href={enlace} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[var(--a-acento)] underline">{incidente.derivadoA.canalOficialTexto || "Canal oficial"} <ExternalLink size={13} aria-hidden="true" /></a>}
         </p>
       )}
 

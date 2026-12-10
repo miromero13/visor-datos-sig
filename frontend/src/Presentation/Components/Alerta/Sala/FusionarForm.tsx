@@ -39,7 +39,7 @@ export function FusionarForm({ detalle, candidatos, onHecho }: FusionarFormProps
   return (
     <div className="grid gap-3">
       {sugerenciaFusion ? (
-        <div className="grid gap-2 rounded-lg border border-[#5fd4e6]/40 bg-[#5fd4e6]/10 p-3 text-sm">
+        <div className="grid gap-2 rounded-lg border border-[var(--a-acento)]/40 bg-[var(--a-acento)]/10 p-3 text-sm">
           <p className="m-0">
             Parece el mismo reporte que <span className="font-mono">{sugerenciaFusion.codigoSeguimiento}</span>: a {Math.round(sugerenciaFusion.distanciaM)} m, reportado el {fechaHora(sugerenciaFusion.fechaReporte)}.
           </p>

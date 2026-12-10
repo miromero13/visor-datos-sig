@@ -38,7 +38,7 @@ export function RestriccionesResumen({ vigentes, sinRemapear, grafoNoDisponible,
         </p>
       )}
       {sinRemapear && sinRemapear.length > 0 && (
-        <div role="alert" className="grid gap-2 rounded-lg border border-[#f5b04a]/50 bg-[#f5b04a]/10 p-3">
+        <div role="alert" className="grid gap-2 rounded-lg border border-[var(--a-aviso)]/50 bg-[var(--a-aviso)]/10 p-3">
           <p className="m-0 font-semibold">
             {sinRemapear.length === 1 ? "1 restricción no se pudo re-mapear" : `${sinRemapear.length} restricciones no se pudieron re-mapear`} a la red vial nueva. El ruteo no las aplica.
           </p>

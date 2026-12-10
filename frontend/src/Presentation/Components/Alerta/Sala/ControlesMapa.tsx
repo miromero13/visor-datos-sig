@@ -3,7 +3,7 @@ import type { Map as GLMap } from "maplibre-gl";
 import { SANTA_CRUZ_CENTER } from "@/Infrastructure/Maps/photon";
 import { sala } from "./salaStyles";
 
-const BOTON = "grid size-9 place-items-center rounded-lg text-[#e7edf3] hover:bg-white/10 disabled:opacity-40";
+const BOTON = "grid size-9 place-items-center rounded-lg text-[var(--a-texto)] hover:bg-[var(--a-hover)] disabled:opacity-40";
 
 /** Floating zoom controls of the Sala (design 01): they replace MapLibre's built-in ones, hidden there. */
 export function ControlesMapa({ map, className = "" }: { map: GLMap | null; className?: string }) {

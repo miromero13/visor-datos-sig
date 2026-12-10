@@ -45,7 +45,7 @@ export function EventosEnVivo({ eventos, conexion, onAbrirIncidente, onAbrirOrde
   };
 
   return (
-    <section aria-labelledby="sala-eventos-h" className="flex min-h-0 flex-1 flex-col text-[#e7edf3]">
+    <section aria-labelledby="sala-eventos-h" className="flex min-h-0 flex-1 flex-col text-[var(--a-texto)]">
       <div className="flex items-center justify-between gap-2 px-3.5 pb-2 pt-3">
         <h2 id="sala-eventos-h" className={`m-0 text-[13px] font-semibold tracking-wide ${sala.muted}`}>Eventos en vivo</h2>
         <button
@@ -57,20 +57,20 @@ export function EventosEnVivo({ eventos, conexion, onAbrirIncidente, onAbrirOrde
           {pausado ? "Reanudar flujo" : "Pausar flujo"}
         </button>
       </div>
-      <div role="group" aria-label="Filtrar eventos" className="flex flex-wrap gap-1 border-b border-white/10 px-2.5 pb-2.5">
+      <div role="group" aria-label="Filtrar eventos" className="flex flex-wrap gap-1 border-b border-[var(--a-borde)] px-2.5 pb-2.5">
         {FILTROS.map((f) => (
           <button
             key={f.texto}
             type="button"
             aria-pressed={filtro === f.valor}
-            className={`${chip} ${filtro === f.valor ? "border-[#cdd6df] bg-white/10 text-[#e7edf3]" : `border-white/15 bg-transparent ${sala.muted}`}`}
+            className={`${chip} ${filtro === f.valor ? "border-[var(--a-tenue)] bg-[var(--a-hover)] text-[var(--a-texto)]" : `border-[var(--a-borde-fuerte)] bg-transparent ${sala.muted}`}`}
             onClick={() => setFiltro(f.valor)}
           >
             {f.texto}
           </button>
         ))}
       </div>
-      <p role="status" className={`m-0 px-3.5 text-xs ${pausado ? "py-1.5" : ""} text-[#f0c98f]`}>
+      <p role="status" className={`m-0 px-3.5 text-xs ${pausado ? "py-1.5" : ""} text-[var(--a-tinta-aviso)]`}>
         {pausado ? `${pendientes} ${pendientes === 1 ? "evento nuevo" : "eventos nuevos"} en pausa` : ""}
       </p>
       <div className="min-h-0 flex-1 overflow-auto">
@@ -91,7 +91,7 @@ export function EventosEnVivo({ eventos, conexion, onAbrirIncidente, onAbrirOrde
             return (
               <li key={evento.id}>
                 {accion ? (
-                  <button type="button" className={`${clase} border-0 bg-transparent text-inherit hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#5fd4e6]`} onClick={accion}>
+                  <button type="button" className={`${clase} border-0 bg-transparent text-inherit hover:bg-[var(--a-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--a-acento)]`} onClick={accion}>
                     {contenido}
                   </button>
                 ) : (
@@ -104,7 +104,7 @@ export function EventosEnVivo({ eventos, conexion, onAbrirIncidente, onAbrirOrde
         {visibles.length === 0 ? (
           <div className="px-3.5 py-3 text-sm">
             <p className={`m-0 ${sala.muted}`}>Todavía no llegaron eventos en esta sesión. Aparecen acá en el momento.</p>
-            {conexion === "desconectado" && <p className="m-0 mt-2 text-[#ffb3b3]">Sin conexión en vivo: los eventos se retoman al reconectar.</p>}
+            {conexion === "desconectado" && <p className="m-0 mt-2 text-[var(--a-tinta-peligro)]">Sin conexión en vivo: los eventos se retoman al reconectar.</p>}
           </div>
         ) : (
           lista.length === 0 && <p className={`m-0 px-3.5 py-3 text-sm ${sala.muted}`}>Sin eventos de este tipo en esta sesión.</p>

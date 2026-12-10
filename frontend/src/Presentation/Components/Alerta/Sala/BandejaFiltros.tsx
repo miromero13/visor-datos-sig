@@ -24,7 +24,7 @@ export function BandejaFiltros({ filtro, catalogo, onCambiar }: BandejaFiltrosPr
             type="button"
             aria-pressed={filtro.estados.includes(estado)}
             onClick={() => alternar(estado)}
-            className="h-8 rounded-full border border-white/15 px-3 text-xs font-medium text-[#a2afbc] aria-pressed:border-[#5fd4e6] aria-pressed:bg-[#5fd4e6]/15 aria-pressed:text-[#e7edf3]"
+            className="h-8 rounded-full border border-[var(--a-borde-fuerte)] px-3 text-xs font-medium text-[var(--a-tenue)] aria-pressed:border-[var(--a-acento)] aria-pressed:bg-[var(--a-acento)]/15 aria-pressed:text-[var(--a-texto)]"
           >
             {estado}
           </button>
