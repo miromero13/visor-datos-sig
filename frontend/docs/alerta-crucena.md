@@ -293,8 +293,18 @@ En `/`, debajo de los incidentes:
 - **Capas** (panel del diseño 01): Reportes ciudadanos, Restricciones vigentes, Cuadrillas,
   Servicios de emergencia (todas las categorías; abajo siguen las categorías una por una),
   Índice de susceptibilidad por tramo, Concentración de reportes (Gi*) y Accesibilidad a
-  hospitales (estas tres se cargan al encenderlas con `cargarCapaAnalisisSala`, con «Cargando…»,
-  la nota de la API o el error). Sentinel solo con una escena publicada.
+  hospitales (estas tres se piden al encenderlas con `cargarCapaAnalisisSala`, con «Cargando…»,
+  la nota de la API o el error; una respuesta que llega después de apagarlas se descarta).
+  Sentinel solo con una escena publicada.
+- **Estilo de las capas (T66, fase 14, D7).** Un solo dueño del dibujo (`useAnalisisMapaSala`)
+  usa los estilos de la Sala (`salaCapasAnalisis.ts`) con los mismos ID `analisis-*`, para las
+  capas rápidas y para el análisis detallado (el detalle reemplaza solo su propia capa mientras
+  está abierto; «Diferencia vs base» y «Hexágonos H3» siguen con el estilo compartido).
+  Servicios: cruz de hospital y llama de bomberos con nombre desde zoom 15, el resto como
+  puntos del color del catálogo; un clic en el punto, el ícono o el nombre abre el detalle.
+  Accesibilidad en <10, 10–<15, 15–20 y >20 min, más «Sin ruta» y «Sin dato»; susceptibilidad en
+  bajo, medio y alto; Gi* en 95 % y 99 %. Las capas analíticas quedan debajo de las operativas
+  y se vuelven a dibujar sin pedir de nuevo los datos al cambiar de modo claro u oscuro.
 - **Paleta** (⌘K, Ctrl K o `/`): Acciones (volver a en vivo, repetir 6 h, órdenes preventivas,
   pronóstico, vistas, capas…), Reportes pendientes, **Otros reportes** (al abrir pide
   `GET /api/incidentes?estado=Resuelto,Expirado,Rechazado,Fusionado&pageSize=200`; se buscan
@@ -309,10 +319,17 @@ En `/`, debajo de los incidentes:
   se muestra ninguna cifra.
 - **Mapa:** «Cargando capas desde el servidor de mapas propio…» hasta que carga; con el foco en
   el mapa, flechas (8 % del mapa), + − y 0 (Santa Cruz); tooltip del tramo bajo el puntero
-  (nombre solo de la API, índice, clase, largo y restricción vigente). Leyenda por capa activa
-  (formas por tipo, restricciones, cuadrillas, clases de susceptibilidad, Gi* y minutos a
-  hospital). Pie de la línea de tiempo: «Datos: © OpenStreetMap contributors · reportes de
-  Alerta Cruceña · lluvia: Open-Meteo».
+  (nombre solo de la API, índice, clase, largo y restricción vigente). Leyenda en una sola línea
+  con una pastilla por capa activa (formas por tipo, restricciones, cuadrillas, las categorías de
+  servicios encendidas, clases de susceptibilidad, Gi* y minutos a hospital). Atribución del
+  mapa una sola vez, dibujada por la Sala («© OpenStreetMap contributors · © OpenMapTiles»; el
+  mapa se crea sin el control de atribución de MapLibre). Pie de la línea de tiempo: «Datos: ©
+  OpenStreetMap contributors · reportes de Alerta Cruceña · lluvia: Open-Meteo».
+- **Mapa oscuro de la Sala (T68, fase 17, D6).** Solo en la Sala, `ajustarEstiloOscuroSala`
+  ensancha y aclara avenidas y anillos y marca los nombres de barrio de `dark.json` al cargarlo
+  (`transformStyle` de `useBaseMap`, opcional y apagado en los demás mapas); `bright.json` y el
+  servidor de mapas no cambian. Al cambiar de modo, la Sala recarga el estilo entero para que
+  el ajuste corra de nuevo.
 - Sin variables de entorno nuevas.
 
 ## Órdenes de cuadrilla en la Sala (Etapa 7, T23)

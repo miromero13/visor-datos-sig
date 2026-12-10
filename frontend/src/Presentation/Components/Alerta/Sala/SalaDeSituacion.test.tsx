@@ -526,11 +526,13 @@ describe("Sala de situación: mapa a pantalla completa y paneles flotantes (T41a
     const anuncio = screen.getAllByRole("status").find((el) => el.textContent === "Nuevo reporte: Calle anegada (AC-NUEVO-00001).");
     expect(anuncio).toHaveAttribute("aria-live", "polite");
     const leyenda = screen.getByRole("list", { name: "Leyenda del mapa" });
-    // T58: the legend of design 01 (shapes by type, crews on shift).
-    expect(within(leyenda).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Pendiente", "Validado", "Derivado", "○ anegada □ sumidero ◇ canal △ bloqueada", "Tramo bloqueado", "Tramo penalizado", "Tramo sugerido o elegido",
-      "Cuadrilla en turno", "Cuadrilla sin conexión", "Orden de cuadrilla abierta", "Orden observada: necesita atención", "Punto GPS de una ejecución",
+    // T58 symbols; T66: one line with one pill per active layer (reports, restrictions, crews).
+    expect(within(leyenda).getAllByRole("listitem").map((li) => [...li.querySelectorAll("[data-entrada]")].map((e) => e.textContent))).toEqual([
+      ["Pendiente", "Validado", "Derivado", "○ anegada □ sumidero ◇ canal △ bloqueada"],
+      ["Tramo bloqueado", "Tramo penalizado", "Tramo sugerido o elegido"],
+      ["Cuadrilla en turno", "Cuadrilla sin conexión", "Orden de cuadrilla abierta", "Orden observada: necesita atención", "Punto GPS de una ejecución"],
     ]);
+    expect(leyenda.className).toContain("flex-nowrap");
     expect(screen.getByRole("complementary", { name: "Panel de eventos" })).toBeInTheDocument();
   });
 
@@ -614,7 +616,8 @@ describe("Sala de situación: modo claro y oscuro (T43a, S18-S20)", () => {
     await waitFor(() => expect(map.setLayoutProperty).toHaveBeenCalledWith("sala-restricciones-line", "visibility", "none"));
 
     fireEvent.click(screen.getByRole("button", { name: "Cambiar a modo claro" }));
-    await waitFor(() => expect(map.setStyle).toHaveBeenCalledWith("https://maps.devhooh.com/styles/bright.json"));
+    // T68: a full swap, so the Sala's dark adjustment runs again (or passes bright through) before `style.load`.
+    await waitFor(() => expect(map.setStyle).toHaveBeenCalledWith("https://maps.devhooh.com/styles/bright.json", { diff: false }));
     expect(raiz().style.getPropertyValue("--a-texto")).toBe("#0f172a");
     expect(screen.getByRole("button", { name: "Cambiar a modo oscuro" })).toBeInTheDocument();
 

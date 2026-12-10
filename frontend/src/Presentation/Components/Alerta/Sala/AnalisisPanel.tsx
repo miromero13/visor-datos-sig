@@ -17,13 +17,8 @@ import {
 } from "@/Application/Services/alertaAnalisis";
 import type { Bbox, CatalogoIncidentes } from "@/Application/Services/alertaPublic";
 import type { TipoServicio } from "@/Application/Services/serviciosEmergencia";
-import {
-  dibujarAccesibilidadHexagonos,
-  dibujarCoberturaHexagonos,
-  dibujarConcentracionGi,
-  dibujarSusceptibilidadTramos,
-  type ModoAccesibilidad,
-} from "@/Infrastructure/Maps/analisisLayers";
+import type { ModoAccesibilidad } from "@/Infrastructure/Maps/analisisLayers";
+import type { DibujoAnalisisSala } from "./Mapa/capasAnalisisSala";
 import { formatoEntero, formatoFechaHora, formatoMs } from "../Mesa/mesaFormato";
 import { sala } from "./salaStyles";
 
@@ -31,7 +26,8 @@ type CapaActiva = "accesibilidad" | "cobertura" | "concentracion" | "susceptibil
 
 interface Props {
   map: GLMap | null;
-  styleVersion: number;
+  /** The Sala draws the result with its own layer styles (T66); null when nothing of this panel is on the map. */
+  onDibujo: (dibujo: DibujoAnalisisSala | null) => void;
   catalogo: CatalogoIncidentes | null;
   administra?: boolean;
 }
@@ -45,10 +41,10 @@ const isoFecha = (d: Date) => d.toISOString().slice(0, 10);
 
 /**
  * Spatial analysis panel for the Sala de situación (plan Etapa 9, lazy-loaded so it stays out of the main chunk).
- * Requires `Validador` or `Administrador`. Draws accessibility H3 hexagons, Gi* concentration zones, or AHP
- * flood-susceptibility segments onto the Sala map, always showing sources, dates (D8) and honest method notes.
+ * Requires `Validador` or `Administrador`. Hands accessibility H3 hexagons, Gi* concentration zones, or AHP
+ * flood-susceptibility segments to the Sala map, always showing sources, dates (D8) and honest method notes.
  */
-export default function AnalisisPanel({ map, styleVersion, catalogo, administra = false }: Props) {
+export default function AnalisisPanel({ map, onDibujo, catalogo, administra = false }: Props) {
   const [capa, setCapa] = useState<CapaActiva>("accesibilidad");
 
   // Accessibility state
@@ -165,25 +161,16 @@ export default function AnalisisPanel({ map, styleVersion, catalogo, administra 
     return () => { activo = false; };
   }, [capa, escenario, servicio]);
 
-  // Draw the active analysis layer and clear inactive ones.
+  // Only the active result goes to the Sala map, which owns every analysis layer and redraws it after style swaps.
   useEffect(() => {
-    if (!map) return;
-    dibujarAccesibilidadHexagonos(map, capa === "accesibilidad" ? (acc?.hexagonos ?? null) : null, modo);
-    dibujarCoberturaHexagonos(map, capa === "cobertura" ? (cobertura?.hexagonos ?? null) : null);
-    dibujarConcentracionGi(map, capa === "concentracion" ? (conc?.zonas ?? null) : null);
-    dibujarSusceptibilidadTramos(map, capa === "susceptibilidad" ? (susc?.tramos ?? null) : null);
-  }, [map, capa, acc, modo, cobertura, conc, susc, styleVersion]);
+    if (capa === "accesibilidad") onDibujo(acc ? { capa, datos: acc.hexagonos, modo, resumen: acc.resumen } : null);
+    else if (capa === "cobertura") onDibujo(cobertura?.hexagonos ? { capa, datos: cobertura.hexagonos } : null);
+    else if (capa === "concentracion") onDibujo(conc ? { capa, datos: conc.zonas } : null);
+    else onDibujo(susc ? { capa, datos: susc.tramos } : null);
+  }, [onDibujo, capa, acc, modo, cobertura, conc, susc]);
 
-  // Clear all analysis layers when leaving the Análisis tab.
-  useEffect(() => {
-    return () => {
-      if (!map) return;
-      dibujarAccesibilidadHexagonos(map, null, "minutos");
-      dibujarCoberturaHexagonos(map, null);
-      dibujarConcentracionGi(map, null);
-      dibujarSusceptibilidadTramos(map, null);
-    };
-  }, [map]);
+  // Leaving the Análisis tab takes its result off the map.
+  useEffect(() => () => onDibujo(null), [onDibujo]);
 
   const ejecutarExpansion = async (solicitud: Parameters<typeof expandirHexagonos>[0]) => {
     setExpandiendo(true);

@@ -1,6 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { Map as GLMap } from "maplibre-gl";
+import type { Map as GLMap, TransformStyleFunction } from "maplibre-gl";
 import type { CuentaAlerta } from "@/Application/Services/alertaAuth";
 import { getCatalogo, type CatalogoIncidentes } from "@/Application/Services/alertaPublic";
 import {
@@ -9,7 +9,9 @@ import {
   type ServicioPublicoApi,
   type TipoServicioCatalogoApi,
 } from "@/Application/Services/alertaAnalisis";
-import { CAPA_SERVICIOS, CAPA_SUSCEPTIBILIDAD, dibujarServiciosEmergencia } from "@/Infrastructure/Maps/analisisLayers";
+import { CAPA_SUSCEPTIBILIDAD } from "@/Infrastructure/Maps/analisisLayers";
+import { CAPAS_SERVICIOS_SALA } from "@/Infrastructure/Maps/salaCapasAnalisis";
+import { ajustarEstiloOscuroSala } from "@/Infrastructure/Maps/salaEstiloOscuro";
 import {
   ApiError, ROLES_REVISORES, buscarTramos, listarBandeja,
   type IncidenteEquipo, type RestriccionSinRemapear, type RestriccionVigente, type TramosGeoJson,
@@ -68,9 +70,10 @@ import { AvisosSala } from "./Avisos/AvisosSala";
 import { TooltipTramo } from "./Mapa/TooltipTramo";
 import { useTooltipTramo } from "./Mapa/useTooltipTramo";
 import { useTecladoMapa } from "./Mapa/useTecladoMapa";
-import { LeyendaSala } from "./Mapa/LeyendaSala";
+import { LeyendaSala, type ServicioLeyenda } from "./Mapa/LeyendaSala";
 import { etiquetasCapasSala } from "./Mapa/capasSala";
-import { cargarCapaAnalisisSala, esCapaAnalisisSala, limpiarCapaAnalisisSala, SERVICIO_ACCESIBILIDAD, type CapaAnalisisSala } from "./Mapa/capasAnalisisSala";
+import { CAPAS_ANALISIS_RAPIDO, SERVICIO_ACCESIBILIDAD, type CapaAnalisisRapido, type DibujoAnalisisSala } from "./Mapa/capasAnalisisSala";
+import { useAnalisisMapaSala, useConsultaAnalisisSala } from "./Mapa/useAnalisisMapaSala";
 import { CuadrillasEnTurno } from "./Cuadrillas/CuadrillasEnTurno";
 import { useMarcadoresCuadrillas } from "./Cuadrillas/useMarcadoresCuadrillas";
 import { LineaTiempoSala } from "./LineaTiempo/LineaTiempoSala";
@@ -87,6 +90,8 @@ const ESCRITORIO = "(min-width: 1024px)";
 /** States the palette «Otros reportes» browses (the map and the inbox already have the others). */
 const ESTADOS_OTROS = ["Resuelto", "Expirado", "Rechazado", "Fusionado"];
 const CAPAS_INICIALES: Partial<Record<CapaPanelSala, boolean>> = { reportes: true, restricciones: true, cuadrillas: true };
+/** D6 (plan phase 17): only the Sala's dark basemap gets stronger roads and neighbourhood labels; bright passes through. */
+const ESTILO_SALA: TransformStyleFunction = (_previo, siguiente) => ajustarEstiloOscuroSala(siguiente);
 const VERBO_FALLO = { validar: "validar", rechazar: "rechazar", fusionar: "fusionar" } as const;
 const DESHECHO = { validar: "Validación", rechazar: "Rechazo", fusionar: "Fusión" } as const;
 
@@ -156,7 +161,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const [pronosticoAbierto, setPronosticoAbierto] = useState(false);
   const [preventivasAbierto, setPreventivasAbierto] = useState(false);
   const [capas, setCapas] = useState<Partial<Record<CapaPanelSala, boolean>>>(CAPAS_INICIALES);
-  const [estadosCapas, setEstadosCapas] = useState<Partial<Record<CapaPanelSala, { cargando?: boolean; error?: string; nota?: string | null }>>>({});
+  const [detalleAnalisis, setDetalleAnalisis] = useState<DibujoAnalisisSala | null>(null);
   const [tiposServicio, setTiposServicio] = useState<TipoServicioCatalogoApi[]>([]);
   const [serviciosVisibles, setServiciosVisibles] = useState<Record<string, boolean>>({});
   const [serviciosMapa, setServiciosMapa] = useState<ServicioPublicoApi[]>([]);
@@ -188,6 +193,9 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     theme: estiloMapaDe(tema),
     maxBounds: LIMITES_BOLIVIA,
     minZoom: ZOOM_MINIMO_BOLIVIA,
+    transformStyle: ESTILO_SALA,
+    // The Sala shows the mandatory attribution once, itself (the style's and the custom one repeated it).
+    attributionControl: false,
     onClick: (point, screen) => {
       // While the timeline replays the past every action pauses, map picks included (plan phase 3).
       if (!enVivoRef.current) return;
@@ -211,14 +219,14 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
       }
       const actual = mapRef.current;
       // Only layers that exist: MapLibre answers nothing at all when one of the requested layers is missing.
-      const capasClic = [CAPA_SALA_SIMBOLOS, CAPA_SALA_PULSO, CAPA_ORDENES, CAPA_SERVICIOS].filter((id) => !actual?.getLayer || actual.getLayer(id));
+      const capasClic = [CAPA_SALA_SIMBOLOS, CAPA_SALA_PULSO, CAPA_ORDENES, ...CAPAS_SERVICIOS_SALA].filter((id) => !actual?.getLayer || actual.getLayer(id));
       const hits = actual?.queryRenderedFeatures([screen.x, screen.y], { layers: capasClic }) ?? [];
       // An incident point wins over the ring of its order or service markers.
       const hit = hits.find((h) => h.layer?.id === CAPA_SALA_SIMBOLOS || h.layer?.id === CAPA_SALA_PULSO)
         ?? hits.find((h) => h.layer?.id === CAPA_ORDENES)
         ?? hits[0];
       if (!hit?.properties?.id) return;
-      if (hit.layer?.id === CAPA_SERVICIOS) {
+      if ((CAPAS_SERVICIOS_SALA as readonly string[]).includes(hit.layer?.id ?? "")) {
         const encontrado = serviciosMapaRef.current.find((sv) => sv.id === String(hit.properties?.id));
         if (encontrado) {
           contextoTriaje.current++;
@@ -277,13 +285,8 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     return () => controller.abort();
   }, [serviciosVisibles]);
 
-  // Draw active service markers with dynamic catalog colors.
-  useEffect(() => {
-    if (!map) return;
-    const colores: Record<string, string> = {};
-    for (const t of tiposServicio) colores[t.codigo] = t.colorHex;
-    dibujarServiciosEmergencia(map, serviciosMapa.length > 0 ? serviciosMapa : null, colores);
-  }, [map, serviciosMapa, tiposServicio, styleVersion]);
+  // Service catalog colours, stable between renders so the map is redrawn only when they change.
+  const coloresServicios = useMemo(() => Object.fromEntries(tiposServicio.map((t) => [t.codigo, t.colorHex])), [tiposServicio]);
 
   /* ---------- delayed send with «Deshacer» (D2) ---------- */
   const envios = useEnvioDemorado({
@@ -558,7 +561,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     enVivo: linea.volverEnVivo,
   });
 
-  /* ---------- layers panel (D3: analysis layers live here) ---------- */
+  /* ---------- layers panel (D3: analysis layers live here; T66: Sala styles, one drawing owner) ---------- */
   const serviciosActivos = Object.values(serviciosVisibles).some(Boolean);
   const visiblesPanel: Partial<Record<CapaPanelSala, boolean>> = { ...capas, servicios: serviciosActivos };
   const cambiarCapa = (capa: CapaPanelSala, visible: boolean) => {
@@ -569,20 +572,32 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
       return;
     }
     setCapas((previas) => ({ ...previas, [capa]: visible }));
-    if (!esCapaAnalisisSala(capa) || !map) return;
-    if (!visible) {
-      limpiarCapaAnalisisSala(map, capa);
-      setEstadosCapas((previos) => ({ ...previos, [capa]: {} }));
-      return;
-    }
-    setEstadosCapas((previos) => ({ ...previos, [capa]: { cargando: true } }));
-    cargarCapaAnalisisSala(map, capa as CapaAnalisisSala)
-      .then(({ nota }) => setEstadosCapas((previos) => ({ ...previos, [capa]: { nota } })))
-      .catch((causa) => {
-        setCapas((previas) => ({ ...previas, [capa]: false }));
-        setEstadosCapas((previos) => ({ ...previos, [capa]: { error: causa instanceof Error && causa.message ? causa.message : "No pudimos cargar la capa." } }));
-      });
   };
+  // A failed quick layer switches itself off and keeps its error on the row.
+  const desactivarCapa = useCallback((capa: CapaAnalisisRapido) => setCapas((previas) => ({ ...previas, [capa]: false })), []);
+  const consultaAccesibilidad = useConsultaAnalisisSala(map, "accesibilidad", Boolean(capas.accesibilidad), desactivarCapa);
+  const consultaConcentracion = useConsultaAnalisisSala(map, "concentracion", Boolean(capas.concentracion), desactivarCapa);
+  const consultaSusceptibilidad = useConsultaAnalisisSala(map, "susceptibilidad", Boolean(capas.susceptibilidad), desactivarCapa);
+  const notasAnalisis = useAnalisisMapaSala({
+    map, styleVersion,
+    accesibilidad: consultaAccesibilidad.dibujo, concentracion: consultaConcentracion.dibujo, susceptibilidad: consultaSusceptibilidad.dibujo,
+    detalle: detalleAnalisis, servicios: serviciosMapa, coloresServicios,
+  });
+  const consultasAnalisis = { accesibilidad: consultaAccesibilidad, concentracion: consultaConcentracion, susceptibilidad: consultaSusceptibilidad };
+  const estadosCapas: Partial<Record<CapaPanelSala, { cargando?: boolean; error?: string; nota?: string | null }>> = Object.fromEntries(
+    CAPAS_ANALISIS_RAPIDO.map((capa) => {
+      const { cargando, error, nota } = consultasAnalisis[capa];
+      return [capa, { cargando, error, nota: nota ?? notasAnalisis[capa] ?? null }];
+    }),
+  );
+  // The legend follows what is drawn: a quick layer, or the detailed analysis result with the same classes.
+  const visiblesLeyenda: Partial<Record<CapaPanelSala, boolean>> = {
+    ...visiblesPanel,
+    ...(detalleAnalisis && detalleAnalisis.capa !== "cobertura" && detalleAnalisis.modo !== "diferencia" ? { [detalleAnalisis.capa]: true } : {}),
+  };
+  const serviciosLeyenda: ServicioLeyenda[] = tiposServicio
+    .filter((t) => serviciosVisibles[t.codigo])
+    .map((t) => ({ codigo: t.codigo, nombre: t.nombre, colorHex: t.colorHex }));
   const etiquetasCapas = etiquetasCapasSala().filter((c) => revisa || !["cuadrillas", "susceptibilidad", "concentracion", "accesibilidad"].includes(c.capa));
 
   /* ---------- crews on shift (C7) ---------- */
@@ -663,14 +678,8 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
       style={estiloTema(tema)}
       className={
         "relative h-[100dvh] overflow-hidden bg-[var(--a-fondo)] text-[var(--a-texto)] " +
-        // Floating controls replace MapLibre's; the mandatory attribution moves to the visible map area.
-        "[&_.maplibregl-ctrl-top-left]:hidden [&_.maplibregl-ctrl-bottom-right]:bottom-[calc(55dvh+3rem)] " +
-        // Below lg the attribution keeps clear of the two-column map controls at the right (no overlap on phones).
-        "max-lg:[&_.maplibregl-ctrl-bottom-right]:right-[108px] " +
-        // The attribution sits on glass of the active theme so it stays readable on dark.json and bright.json.
-        "[&_.maplibregl-ctrl-attrib]:!bg-[var(--a-vidrio)] [&_.maplibregl-ctrl-attrib]:!text-[var(--a-tenue)] [&_.maplibregl-ctrl-attrib_a]:!text-[var(--a-tenue)] " +
-        "[&_.maplibregl-ctrl-attrib]:rounded-md [&_.maplibregl-ctrl-attrib]:border [&_.maplibregl-ctrl-attrib]:border-[var(--a-borde)] " +
-        `lg:[&_.maplibregl-ctrl-bottom-right]:right-[352px] ${conLineaTiempo ? "lg:[&_.maplibregl-ctrl-bottom-right]:bottom-[140px]" : "lg:[&_.maplibregl-ctrl-bottom-right]:bottom-[52px]"}`
+        // Floating controls replace MapLibre's; the Sala draws the mandatory attribution itself, once (T66).
+        "[&_.maplibregl-ctrl-top-left]:hidden"
       }
     >
       <div ref={containerRef} tabIndex={0} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--a-acento)]"
@@ -829,7 +838,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
           ) : vista === "analisis" && revisa ? (
             <div className="grid gap-3 p-3">
               <Suspense fallback={<p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando análisis…</p>}>
-                <AnalisisPanel map={map} styleVersion={styleVersion} catalogo={catalogo} administra={administra} />
+                <AnalisisPanel map={map} onDibujo={setDetalleAnalisis} catalogo={catalogo} administra={administra} />
               </Suspense>
             </div>
           ) : (<>
@@ -990,7 +999,17 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
             onRepetir={linea.alternarRepetir} onIrA={linea.irA} onEnVivo={linea.volverEnVivo} />
         </div>
       )}
-      <LeyendaSala visibles={visiblesPanel} revisa={revisa} enVivo={enVivo} conLineaTiempo={conLineaTiempo} />
+      <LeyendaSala visibles={visiblesLeyenda} revisa={revisa} enVivo={enVivo} conLineaTiempo={conLineaTiempo} servicios={serviciosLeyenda} />
+      {/* Mandatory attribution on glass of the active theme, clear of the map controls (right column below lg). */}
+      <p
+        className={
+          `${sala.glass} absolute bottom-[calc(55dvh+3rem)] right-2 z-[9] m-0 max-w-[calc(100%-1rem)] !rounded-md px-2 py-0.5 text-[11px] text-[var(--a-tenue)] max-lg:right-[108px] ` +
+          `[&_a]:text-[var(--a-tenue)] [&_a]:underline lg:right-[352px] ${conLineaTiempo ? "lg:bottom-[140px]" : "lg:bottom-[52px]"}`
+        }
+      >
+        © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors · ©{" "}
+        <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a>
+      </p>
 
       <div className="pointer-events-none absolute inset-x-2 top-[136px] z-[15] grid justify-items-center gap-2 lg:left-[392px] lg:right-[352px] lg:top-[84px] [&>*]:pointer-events-auto">
         <BannerDesconexion estado={hub.estado} ultimoDato={hub.ultimoDato} reintentando={hub.reintentando} onReintentar={() => void hub.reintentar()} />
