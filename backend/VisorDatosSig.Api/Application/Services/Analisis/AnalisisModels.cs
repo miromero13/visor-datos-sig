@@ -51,17 +51,93 @@ public sealed class AnalisisOptions
         int.TryParse(configuration[key], NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) && v >= min && v <= max ? v : fallback;
 }
 
-/// <summary>Service types of the accessibility analysis (plan E9.1): hospitals and fire stations.</summary>
+/// <summary>Service types of the accessibility and map catalog (Santa Cruz 2026–2027).</summary>
 public static class TiposServicio
 {
     public const string Hospital = "Hospital";
+    public const string Clinica = "Clinica";
     public const string Bomberos = "Bomberos";
+    public const string Policia = "Policia";
+    public const string Hidrante = "Hidrante";
+    public const string Colegio = "Colegio";
+    public const string Albergue = "Albergue";
+    public const string PuntoAgua = "PuntoAgua";
+    public const string Farmacia = "Farmacia";
+    public const string Surtidor = "Surtidor";
+
+    /// <summary>Core accessibility service types preserved for compatibility.</summary>
     public static readonly IReadOnlyList<string> Todos = [Hospital, Bomberos];
 
-    public static string? Normalizar(string? tipo) => Todos.FirstOrDefault(t => string.Equals(t, tipo?.Trim(), StringComparison.OrdinalIgnoreCase));
+    /// <summary>Default 10 Santa Cruz 2026–2027 catalog types (matches script 22 seed).</summary>
+    public static readonly IReadOnlyList<TipoServicioCatalogo> CatalogoPorDefecto =
+    [
+        new(Hospital, "Hospitales y centros de salud", "Hospitales de 1.er, 2.do y 3.er nivel y centros de salud.", "hospital", "#e11d48", true, "[\"amenity\"=\"hospital\"];[\"healthcare\"=\"hospital\"]", 10, true, true),
+        new(Clinica, "Clínicas", "Clínicas privadas y centros médicos de atención continua.", "stethoscope", "#db2777", true, "[\"amenity\"=\"clinic\"];[\"healthcare\"=\"clinic\"]", 20, true, true),
+        new(Bomberos, "Estaciones de bomberos", "Estaciones de bomberos policiales, voluntarios y UUBR.", "flame", "#ea580c", true, "[\"amenity\"=\"fire_station\"]", 30, true, true),
+        new(Policia, "Policía y EPIs", "Estaciones Policiales Integrales, módulos y comisarías.", "shield", "#2563eb", true, "[\"amenity\"=\"police\"]", 40, true, true),
+        new(Hidrante, "Hidrantes de agua", "Bocas de incendio e hidrantes para abastecimiento de bomberos.", "droplet", "#0284c7", false, "[\"emergency\"=\"fire_hydrant\"]", 50, true, true),
+        new(Colegio, "Colegios y unidades educativas", "Unidades educativas, población vulnerable y posibles albergues.", "school", "#7c3aed", false, "[\"amenity\"=\"school\"]", 60, true, true),
+        new(Albergue, "Defensa Civil y albergues", "Refugios temporales, COEM y centros de acopio ante emergencias.", "home", "#0d9488", false, "[\"amenity\"=\"shelter\"];[\"social_facility\"=\"shelter\"]", 70, true, true),
+        new(PuntoAgua, "Puntos de agua y SAGUAPAC", "Plantas, cisternas, tanques elevados y recarga hídrica para bomberos.", "waves", "#0891b2", false, "[\"amenity\"=\"water_point\"];[\"man_made\"=\"water_works\"];[\"man_made\"=\"water_tower\"]", 80, true, true),
+        new(Farmacia, "Farmacias", "Farmacias de turno y soporte sanitario cercano.", "pill", "#16a34a", false, "[\"amenity\"=\"pharmacy\"]", 90, true, true),
+        new(Surtidor, "Surtidores y combustibles", "Estaciones de servicio: riesgo de incendio y abastecimiento operativo.", "fuel", "#d97706", false, "[\"amenity\"=\"fuel\"]", 100, true, true),
+    ];
+
+    public static string? Normalizar(string? tipo) =>
+        Todos.FirstOrDefault(t => string.Equals(t, tipo?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    public static string? NormalizarEnCatalogo(string? tipo, IReadOnlyList<TipoServicioCatalogo> catalogo, bool soloAccesibilidad = false)
+    {
+        if (string.IsNullOrWhiteSpace(tipo)) return null;
+        var limpio = tipo.Trim();
+        return catalogo.FirstOrDefault(t =>
+            t.Activo
+            && (!soloAccesibilidad || t.EnAccesibilidad)
+            && string.Equals(t.Codigo, limpio, StringComparison.OrdinalIgnoreCase))?.Codigo;
+    }
 }
 
-/// <summary>A row of <c>dbo.Servicios</c> (Hospital or Bomberos) with its source and date (D8).</summary>
+public static class EstadosOperativosServicio
+{
+    public const string Operativo = "Operativo";
+    public const string Parcial = "Parcial";
+    public const string FueraDeServicio = "FueraDeServicio";
+    public const string PorVerificar = "PorVerificar";
+
+    public static readonly IReadOnlyList<string> Todos = [Operativo, Parcial, FueraDeServicio, PorVerificar];
+
+    public static string? Normalizar(string? estado) =>
+        Todos.FirstOrDefault(e => string.Equals(e, estado?.Trim(), StringComparison.OrdinalIgnoreCase));
+}
+
+public static class OrigenesServicio
+{
+    public const string OsmPbf = "OsmPbf";
+    public const string Overpass = "Overpass";
+    public const string Manual = "Manual";
+}
+
+/// <summary>A row of <c>dbo.TiposServicio</c>.</summary>
+public sealed record TipoServicioCatalogo(
+    string Codigo,
+    string Nombre,
+    string? Descripcion,
+    string Icono,
+    string ColorHex,
+    bool EnAccesibilidad,
+    string? TagOsmQuery,
+    int Orden,
+    bool Activo,
+    bool EsSistema);
+
+public interface ITiposServicioRepository
+{
+    Task<IReadOnlyList<TipoServicioCatalogo>> ListarAsync(bool soloActivos, CancellationToken cancellationToken);
+    Task<TipoServicioCatalogo?> ObtenerAsync(string codigo, CancellationToken cancellationToken);
+    Task<TipoServicioCatalogo> GuardarAsync(TipoServicioCatalogo tipo, CancellationToken cancellationToken);
+}
+
+/// <summary>A row of <c>dbo.Servicios</c> with address, operational state, origin and manual verification metadata.</summary>
 public sealed record ServicioEmergencia(
     int IdServicio,
     string Tipo,
@@ -70,21 +146,90 @@ public sealed record ServicioEmergencia(
     double Lon,
     string? Fuente,
     DateTimeOffset? FechaFuente,
+    string? OsmTipo,
+    long? OsmId,
+    string? Direccion = null,
+    string? ReferenciaZona = null,
+    string? Telefono = null,
+    string? Horario = null,
+    string EstadoOperativo = EstadosOperativosServicio.PorVerificar,
+    string Origen = OrigenesServicio.OsmPbf,
+    bool VerificadoManual = false,
+    string? Notas = null,
+    string? MetadatosJson = null,
+    bool Activo = true,
+    DateTimeOffset? ActualizadoEn = null);
+
+public sealed record ServicioWriteModel(
+    string Tipo,
+    string Nombre,
+    double Lat,
+    double Lon,
+    string? Direccion,
+    string? ReferenciaZona,
+    string? Telefono,
+    string? Horario,
+    string EstadoOperativo,
+    string? Notas,
+    string? MetadatosJson,
+    bool VerificadoManual,
+    string? Fuente);
+
+public sealed record ServicioSyncWriteItem(
     string OsmTipo,
-    long OsmId);
+    long OsmId,
+    string Tipo,
+    string? Nombre,
+    double Lat,
+    double Lon,
+    string? Direccion,
+    string? ReferenciaZona,
+    string? Telefono,
+    string? Horario,
+    string? MetadatosJson,
+    string Fuente,
+    DateTimeOffset FechaFuente);
+
+public sealed record ResultadoSyncAplicada(int Insertados, int Actualizados, int OmitidosProtegidos);
 
 public interface IServiciosRepository
 {
-    /// <summary>Hospital and Bomberos rows of <c>dbo.Servicios</c>, by type and OSM element.</summary>
+    /// <summary>Active rows of <c>dbo.Servicios</c> ordered by type catalog and IdServicio.</summary>
     Task<IReadOnlyList<ServicioEmergencia>> ListarAsync(CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ServicioEmergencia>> ListarAdminAsync(bool incluirInactivos, CancellationToken cancellationToken) =>
+        ListarAsync(cancellationToken);
+
+    Task<ServicioEmergencia?> ObtenerAsync(int idServicio, CancellationToken cancellationToken) =>
+        Task.FromResult<ServicioEmergencia?>(null);
+
+    Task<ServicioEmergencia> CrearAsync(ServicioWriteModel modelo, string? actor, DateTimeOffset ahora, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Repositorio de solo lectura.");
+
+    Task<ServicioEmergencia?> ActualizarAsync(int idServicio, ServicioWriteModel modelo, string? actor, DateTimeOffset ahora, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Repositorio de solo lectura.");
+
+    Task<ServicioEmergencia?> CambiarActivoAsync(int idServicio, bool activo, string? actor, DateTimeOffset ahora, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Repositorio de solo lectura.");
+
+    Task<ResultadoSyncAplicada> AplicarSincronizacionAsync(IReadOnlyList<ServicioSyncWriteItem> items, string? actor, DateTimeOffset ahora, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Repositorio de solo lectura.");
 }
 
-/// <summary>A row of <c>dbo.Hexagonos</c>: population of an H3 resolution-9 cell with its source and date.</summary>
-public sealed record PoblacionHex(long IdHex, decimal Poblacion, string Fuente, DateOnly FechaFuente);
+/// <summary>A row of <c>dbo.Hexagonos</c>: population of an H3 resolution-9 cell with its source, date and origin.</summary>
+public sealed record PoblacionHex(long IdHex, decimal Poblacion, string Fuente, DateOnly FechaFuente, string Origen = "WorldPop");
+
+public sealed record ResultadoExpansionHexagonos(int Insertados, int YaExistentes);
 
 public interface IHexagonosRepository
 {
     Task<IReadOnlyList<PoblacionHex>> ListarAsync(CancellationToken cancellationToken);
+
+    Task<ResultadoExpansionHexagonos> ExpandirAsync(IReadOnlyList<long> celdas, string fuente, DateOnly fechaFuente, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Repositorio de solo lectura.");
+
+    Task<int> EliminarExpansionAsync(IReadOnlyList<long> celdas, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Repositorio de solo lectura.");
 }
 
 /// <summary>A row of <c>dbo.SusceptibilidadTramo</c> (one model version of one snapshot).</summary>

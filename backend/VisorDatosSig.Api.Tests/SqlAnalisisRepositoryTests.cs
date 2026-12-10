@@ -30,7 +30,7 @@ public sealed class SqlAnalisisRepositoryTests : IAsyncLifetime
         configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:MigrationDb"] = database }).Build();
         var scripts = DatabaseScriptPath.Find() ?? throw new InvalidOperationException("ScriptDatabase not found.");
         for (var run = 0; run < 2; run++)
-            foreach (var script in new[] { "11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql", "18_Analisis.sql" })
+            foreach (var script in new[] { "11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql", "18_Analisis.sql", "22_Catalogo_Servicios_Y_Hexagonos.sql" })
             {
                 var result = await new DatabaseScriptRunner(configuration).RunAsync(scripts, script);
                 Assert.True(result.Succeeded, result.Message);
@@ -73,7 +73,7 @@ public sealed class SqlAnalisisRepositoryTests : IAsyncLifetime
     public async Task Services_population_and_susceptibility_are_read_with_source_and_date()
     {
         var servicios = await new SqlServiciosRepository(configuration).ListarAsync(default);
-        Assert.Equal(["Hospital", "Bomberos"], servicios.Select(s => s.Tipo));
+        Assert.Equal(["Hospital", "Clinica", "Bomberos"], servicios.Select(s => s.Tipo));
         var h = servicios[0];
         Assert.Equal(("Hospital Ñ", -17.7834, -63.1821, "N", 1L), (h.Nombre, h.Lat, h.Lon, h.OsmTipo, h.OsmId));
         Assert.Equal(DateTimeOffset.Parse("2026-12-07T21:21:35Z"), h.FechaFuente);

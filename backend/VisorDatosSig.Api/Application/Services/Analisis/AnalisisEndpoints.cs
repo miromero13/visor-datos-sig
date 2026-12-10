@@ -67,7 +67,8 @@ public static class AnalisisEndpoints
         services.TryAddSingleton(AnalisisOptions.From(configuration));
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<AuthAuditService>();
-        // SQL Server storage (scripts 11, 14 and 18). Tests register in-memory implementations before calling this method.
+        // SQL Server storage (scripts 11, 14, 18 and 22). Tests register in-memory implementations before calling this method.
+        services.TryAddSingleton<ITiposServicioRepository, SqlTiposServicioRepository>();
         services.TryAddSingleton<IServiciosRepository, SqlServiciosRepository>();
         services.TryAddSingleton<IHexagonosRepository, SqlHexagonosRepository>();
         services.TryAddSingleton<ISusceptibilidadRepository, SqlSusceptibilidadRepository>();
@@ -285,43 +286,20 @@ public static class AnalisisEndpoints
 
     public static IEndpointRouteBuilder MapAlertaAnalisis(this IEndpointRouteBuilder app)
     {
-        // ---- Público (D8) ----
+        app.MapCatalogoServiciosYHexagonos();
 
-        app.MapGet("/api/public/servicios", (DatosAnalisis datos, ILogger<AccesibilidadService> logger, CancellationToken cancellationToken) =>
-            Seguro(logger, "la lista de servicios", async () =>
-            {
-                var servicios = await datos.ServiciosAsync(cancellationToken);
-                return Results.Ok(new
-                {
-                    data = new
-                    {
-                        items = servicios.Select(s => new
-                        {
-                            id = s.IdServicio.ToString(CultureInfo.InvariantCulture),
-                            tipo = s.Tipo,
-                            nombre = s.Nombre,
-                            lat = s.Lat,
-                            lon = s.Lon,
-                            fuente = s.Fuente,
-                            fecha = s.FechaFuente,
-                            osm = s.OsmTipo + s.OsmId.ToString(CultureInfo.InvariantCulture)
-                        }),
-                        fuente = FuenteServicios(servicios),
-                        fecha = servicios.Max(s => s.FechaFuente),
-                        nota = servicios.Count == 0
-                            ? "Todavía no hay hospitales ni bomberos cargados: el equipo los carga desde OpenStreetMap con `alerta-build servicios --load-db` (ver backend/docs/analisis.md). No se muestran ubicaciones inventadas."
-                            : null
-                    },
-                    meta = new { }
-                });
-            }))
-            .RequireRateLimiting(AccountRateLimits.PublicoPorIp);
+        // ---- Público (D8) ----
 
         app.MapGet("/api/public/accesibilidad", (string? bbox, string? servicio, AccesibilidadService accesibilidad, DatosAnalisis datos, AnalisisOptions options, ILogger<AccesibilidadService> logger, CancellationToken cancellationToken) =>
             Seguro(logger, "la accesibilidad pública", async () =>
             {
-                var tipo = TiposServicio.Normalizar(servicio);
-                if (tipo is null) return Problem(400, ServicioInvalido);
+                var catalogo = await datos.TiposServicioAsync(cancellationToken);
+                var tipo = TiposServicio.NormalizarEnCatalogo(servicio, catalogo, soloAccesibilidad: true);
+                if (tipo is null)
+                {
+                    var validos = string.Join(", ", catalogo.Where(t => t.Activo && t.EnAccesibilidad).Select(t => t.Codigo));
+                    return Problem(400, $"Indicá un servicio habilitado para accesibilidad: {validos}.");
+                }
                 if (!LeerCaja(bbox, out var caja)) return Problem(400, BboxInvalido);
                 var baseR = await accesibilidad.BaseAsync(cancellationToken);
                 var actual = await accesibilidad.ActualAsync(cancellationToken);
@@ -336,8 +314,13 @@ public static class AnalisisEndpoints
         app.MapGet("/api/analisis/accesibilidad", (string? escenario, string? servicio, string? bbox, AccesibilidadService accesibilidad, DatosAnalisis datos, IEscenarioRepository escenarios, GrafoVigenteService grafos, AnalisisOptions options, ILogger<AccesibilidadService> logger, CancellationToken cancellationToken) =>
             Seguro(logger, "la accesibilidad por escenario", async () =>
             {
-                var tipo = TiposServicio.Normalizar(servicio);
-                if (tipo is null) return Problem(400, ServicioInvalido);
+                var catalogo = await datos.TiposServicioAsync(cancellationToken);
+                var tipo = TiposServicio.NormalizarEnCatalogo(servicio, catalogo, soloAccesibilidad: true);
+                if (tipo is null)
+                {
+                    var validos = string.Join(", ", catalogo.Where(t => t.Activo && t.EnAccesibilidad).Select(t => t.Codigo));
+                    return Problem(400, $"Indicá un servicio habilitado para accesibilidad: {validos}.");
+                }
                 if (!LeerCaja(bbox, out var caja)) return Problem(400, BboxInvalido);
                 var nombre = string.IsNullOrWhiteSpace(escenario) ? AccesibilidadService.Actual : escenario.Trim();
                 int? id = null;
@@ -435,7 +418,8 @@ public static class AnalisisEndpoints
                 var instante = DateTimeOffset.FromUnixTimeSeconds((body.Instante ?? ahora).ToUnixTimeSeconds());
                 var r = await accesibilidad.SimuladoAsync(tramos, instante, cancellationToken);
                 if (r is null) return Problem(503, RuteoEndpoints.SinGrafo);
-                var resumen = JsonSerializer.Serialize(TiposServicio.Todos.ToDictionary(t => t, t => new
+                var tiposEscenario = r.PorTipo.Keys.ToList();
+                var resumen = JsonSerializer.Serialize(tiposEscenario.ToDictionary(t => t, t => new
                 {
                     serviciosEnRed = r.PorTipo[t].ServiciosEnRed,
                     serviciosFueraDeRed = r.PorTipo[t].ServiciosFueraDeRed
@@ -444,7 +428,7 @@ public static class AnalisisEndpoints
                     AccesibilidadService.Simulado, nombre, DateTimeOffset.FromUnixTimeSeconds(ahora.ToUnixTimeSeconds()), instante,
                     r.Grafo.Archivo.IdArchivoGrafo, r.Grafo.Archivo.IdInstantanea, r.Grafo.Archivo.Suma.ToLowerInvariant(), r.SumaServicios,
                     ruteo.MaxAjusteMetros, tramos, resumen, (int)Math.Ceiling(r.Ms),
-                    TiposServicio.Todos.ToDictionary(t => t, t => r.PorTipo[t].Celdas)), cancellationToken);
+                    tiposEscenario.ToDictionary(t => t, t => r.PorTipo[t].Celdas)), cancellationToken);
                 audit.Record("AlertaEscenarioGuardado", login: "cuenta:" + JwtTokenService.CuentaIdFromPrincipal(principal),
                     reason: string.Create(CultureInfo.InvariantCulture, $"escenario:{guardado.IdEscenario};tramos:{tramos.Count};ms:{r.Ms}"));
                 var poblacion = await datos.PoblacionAsync(cancellationToken);
@@ -456,9 +440,9 @@ public static class AnalisisEndpoints
                         data = new
                         {
                             escenario = EscenarioDto(guardado),
-                            resultados = TiposServicio.Todos.ToDictionary(t => t, t => new
+                            resultados = tiposEscenario.ToDictionary(t => t, t => new
                             {
-                                hexagonos = Hexagonos(r.PorTipo[t].Celdas, baseR?.SumaServicios == r.SumaServicios && baseR.Grafo.Archivo.Suma == r.Grafo.Archivo.Suma ? baseR.PorTipo[t].Celdas : null, poblacion, null),
+                                hexagonos = Hexagonos(r.PorTipo[t].Celdas, baseR?.SumaServicios == r.SumaServicios && baseR.Grafo.Archivo.Suma == r.Grafo.Archivo.Suma && baseR.PorTipo.TryGetValue(t, out var b) ? b.Celdas : null, poblacion, null),
                                 resumen = Resumen(r.PorTipo[t])
                             }),
                             calculo = Calculo(r)

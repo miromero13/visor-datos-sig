@@ -57,7 +57,7 @@ public sealed class AnalisisEndpointTests
     // ---- Servicios (D8) ----
 
     [Fact]
-    public async Task Public_services_carry_source_and_date_and_only_hospitals_and_fire_stations()
+    public async Task Public_services_carry_source_and_date_and_support_type_filtering()
     {
         await using var host = await AnalisisHost.StartAsync(servicios: s =>
         {
@@ -67,7 +67,7 @@ public sealed class AnalisisEndpointTests
         });
         var data = await AnalisisHost.Data(await host.Get("/api/public/servicios"));
         var items = data.GetProperty("items").EnumerateArray().ToArray();
-        Assert.Equal(2, items.Length);
+        Assert.Equal(3, items.Length);
         var hospital = items[0];
         Assert.Equal("1", hospital.GetProperty("id").GetString());
         Assert.Equal("Hospital", hospital.GetProperty("tipo").GetString());
@@ -77,9 +77,13 @@ public sealed class AnalisisEndpointTests
         Assert.Equal(AnalisisHost.FuenteOsm, hospital.GetProperty("fuente").GetString());
         Assert.Equal(DateTimeOffset.Parse(AnalisisHost.FechaServicios, CultureInfo.InvariantCulture), hospital.GetProperty("fecha").GetDateTimeOffset());
         Assert.Equal("N1001", hospital.GetProperty("osm").GetString());
-        Assert.Equal("Bomberos", items[1].GetProperty("tipo").GetString());
+        Assert.Equal("Clinica", items[1].GetProperty("tipo").GetString());
+        Assert.Equal("Bomberos", items[2].GetProperty("tipo").GetString());
         Assert.Equal(AnalisisHost.FuenteOsm, data.GetProperty("fuente").GetString());
         Assert.Equal(DateTimeOffset.Parse(AnalisisHost.FechaServicios, CultureInfo.InvariantCulture), data.GetProperty("fecha").GetDateTimeOffset());
+
+        var filtrados = await AnalisisHost.Data(await host.Get("/api/public/servicios?tipos=Hospital,Bomberos"));
+        Assert.Equal(["Hospital", "Bomberos"], filtrados.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("tipo").GetString()));
     }
 
     [Fact]
@@ -151,7 +155,10 @@ public sealed class AnalisisEndpointTests
     {
         await using var host = await AnalisisHost.StartAsync();
         Assert.Equal(HttpStatusCode.BadRequest, (await host.Get("/api/public/accesibilidad")).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await host.Get("/api/public/accesibilidad?servicio=Policia")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Get("/api/public/accesibilidad?servicio=Hidrante")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Get("/api/public/accesibilidad?servicio=Desconocido")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Get("/api/public/accesibilidad?servicio=Policia")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Get("/api/public/accesibilidad?servicio=Clinica")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await host.Get("/api/public/accesibilidad?servicio=Hospital&bbox=1,2,3")).StatusCode);
         var todo = await AnalisisHost.Data(await host.Get("/api/public/accesibilidad?servicio=Bomberos"));
         var (center, _) = AlertaH3.CellBoundary(0x0898_b221_a093_ffffUL);
@@ -270,7 +277,8 @@ public sealed class AnalisisEndpointTests
         var guardado = Assert.Single(host.Escenarios.Escenarios);
         Assert.Equal("Simulado", guardado.Tipo);
         Assert.Equal([2L, 8L], guardado.Tramos.Select(t => t.IdTramo));
-        Assert.Equal(14, host.Escenarios.Resultados.Count);
+        // 4 accessibility service types (Hospital, Clinica, Bomberos, Policia) × 7 cells.
+        Assert.Equal(28, host.Escenarios.Resultados.Count);
 
         var lista = await AnalisisHost.Data(await host.Get("/api/analisis/escenarios", token));
         var item = Assert.Single(lista.GetProperty("items").EnumerateArray());
