@@ -9,6 +9,10 @@ export interface BaseMapOptions {
   /** MapLibre zoom (512 px tiles: Leaflet zoom - 1). */
   zoom: number;
   maxZoom?: number;
+  /** Farthest zoom-out; unset keeps MapLibre's default. */
+  minZoom?: number;
+  /** [[west, south], [east, north]]: the map cannot pan outside it; unset keeps the map unbounded. */
+  maxBounds?: [[number, number], [number, number]];
   /** Map server style; changing it swaps the style and bumps `styleVersion` (overlays must be added again). */
   theme?: MapTheme;
   onClick?: (point: { lat: number; lon: number }, screen: { x: number; y: number }) => void;
@@ -30,8 +34,13 @@ export function useBaseMap(containerRef: RefObject<HTMLDivElement | null>, optio
       .then((lib) => {
         const container = containerRef.current;
         if (disposed || !container) return;
-        const { center, zoom, maxZoom = 18 } = latest.current;
-        map = new lib.Map({ container, style: mapStyleUrl(appliedTheme.current), center, zoom, maxZoom, attributionControl: { compact: false, customAttribution: MAP_ATTRIBUTION } });
+        const { center, zoom, maxZoom = 18, minZoom, maxBounds } = latest.current;
+        map = new lib.Map({
+          container, style: mapStyleUrl(appliedTheme.current), center, zoom, maxZoom,
+          ...(minZoom !== undefined ? { minZoom } : {}),
+          ...(maxBounds ? { maxBounds } : {}),
+          attributionControl: { compact: false, customAttribution: MAP_ATTRIBUTION },
+        });
         const localMap = map;
         localMap.addControl(new lib.NavigationControl({ showCompass: false }), "top-left");
         localMap.on("click", (event) => latest.current.onClick?.({ lat: event.lngLat.lat, lon: event.lngLat.lng }, { x: event.point?.x ?? 0, y: event.point?.y ?? 0 }));

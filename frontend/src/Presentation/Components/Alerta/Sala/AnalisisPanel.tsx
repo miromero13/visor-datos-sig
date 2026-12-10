@@ -264,7 +264,7 @@ export default function AnalisisPanel({ map, styleVersion, catalogo, administra 
   };
 
   const pill = (activa: boolean) =>
-    `rounded-lg px-2.5 py-1.5 text-xs font-medium ${activa ? "bg-[#5fd4e6] text-[#06222a]" : "border border-white/15 text-[#e7edf3] hover:bg-white/5"}`;
+    `rounded-lg px-2.5 py-1.5 text-xs font-medium ${activa ? "bg-[var(--a-acento)] text-[var(--a-tinta-acento)]" : "border border-[var(--a-borde-fuerte)] text-[var(--a-texto)] hover:bg-[var(--a-hover)]"}`;
 
   const celdasCount = acc?.resumen?.celdas ?? acc?.hexagonos.features.length ?? 0;
   const sinRutaCount = acc?.resumen?.celdasSinRuta ?? acc?.hexagonos.features.filter((f) => f.properties.costoMs === null).length ?? 0;
@@ -311,7 +311,7 @@ export default function AnalisisPanel({ map, styleVersion, catalogo, administra 
           {accError && <p role="alert" className={sala.error}>{accError}</p>}
 
           {acc && !accCargando && (
-            <div className="grid gap-2 border-t border-white/10 pt-2 text-xs">
+            <div className="grid gap-2 border-t border-[var(--a-borde)] pt-2 text-xs">
               <p className="m-0 text-sm font-medium">
                 {`${celdasCount === 1 ? "1 hexágono H3" : `${formatoEntero(celdasCount)} hexágonos H3`} · sin ruta: ${formatoEntero(sinRutaCount)}`}
               </p>
@@ -321,8 +321,8 @@ export default function AnalisisPanel({ map, styleVersion, catalogo, administra 
               {acc.comparacionBase && <p className={`m-0 ${sala.muted}`}>{acc.comparacionBase}</p>}
 
               {acc.umbral.poblacionSobreUmbral !== null && acc.umbral.minutos !== null ? (
-                <div className="rounded-lg border border-white/10 bg-[#18202a] p-2">
-                  <p className="m-0 font-medium text-[#e7edf3]">
+                <div className="rounded-lg border border-[var(--a-borde)] bg-[var(--a-control)] p-2">
+                  <p className="m-0 font-medium text-[var(--a-texto)]">
                     {`Población a más de ${acc.umbral.minutos} min: ${formatoEntero(Math.round(acc.umbral.poblacionSobreUmbral))} · sin ruta: ${formatoEntero(Math.round(acc.umbral.poblacionSinRuta ?? 0))}`}
                   </p>
                   {acc.umbral.justificacion && <p className={`m-0 mt-1 ${sala.dim}`}>{`Umbral: ${acc.umbral.justificacion}`}</p>}
@@ -331,7 +331,7 @@ export default function AnalisisPanel({ map, styleVersion, catalogo, administra 
                 <p className={`m-0 ${sala.muted}`}>{acc.umbral.nota}</p>
               )}
 
-              <div className={`grid gap-0.5 border-t border-white/10 pt-2 text-[11px] ${sala.dim}`}>
+              <div className={`grid gap-0.5 border-t border-[var(--a-borde)] pt-2 text-[11px] ${sala.dim}`}>
                 {acc.fuentes.servicios.fuente && (
                   <p className="m-0">{`Servicios: ${acc.fuentes.servicios.fuente}${acc.fuentes.servicios.fecha ? ` (${formatoFechaHora(acc.fuentes.servicios.fecha)})` : ""}`}</p>
                 )}
@@ -356,16 +356,16 @@ export default function AnalisisPanel({ map, styleVersion, catalogo, administra 
           </button>
 
           {cobertura && (
-            <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-white/10 bg-[#18202a] p-2.5 text-xs">
-              <div><span className={sala.dim}>Total H3</span><strong className="block text-sm text-[#e7edf3]">{formatoEntero(cobertura.resumen.totalHexagonos)}</strong></div>
-              <div><span className={sala.dim}>Con red vial</span><strong className="block text-sm text-[#5fd4e6]">{formatoEntero(cobertura.resumen.conRedVial)}</strong></div>
-              <div><span className={sala.dim}>Cobertura extendida</span><strong className="block text-sm text-[#c084fc]">{formatoEntero(cobertura.resumen.soloCobertura)}</strong></div>
-              <div><span className={sala.dim}>Agregados en panel</span><strong className="block text-sm text-[#e7edf3]">{formatoEntero(cobertura.resumen.expansionPanel)}</strong></div>
+            <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[var(--a-borde)] bg-[var(--a-control)] p-2.5 text-xs">
+              <div><span className={sala.dim}>Total H3</span><strong className="block text-sm text-[var(--a-texto)]">{formatoEntero(cobertura.resumen.totalHexagonos)}</strong></div>
+              <div><span className={sala.dim}>Con red vial</span><strong className="block text-sm text-[var(--a-acento)]">{formatoEntero(cobertura.resumen.conRedVial)}</strong></div>
+              <div><span className={sala.dim}>Cobertura extendida</span><strong className="block text-sm text-[var(--a-texto)]">{formatoEntero(cobertura.resumen.soloCobertura)}</strong></div>
+              <div><span className={sala.dim}>Agregados en panel</span><strong className="block text-sm text-[var(--a-texto)]">{formatoEntero(cobertura.resumen.expansionPanel)}</strong></div>
             </div>
           )}
 
           {administra && (
-            <div className="grid gap-2 border-t border-white/10 pt-2.5">
+            <div className="grid gap-2 border-t border-[var(--a-borde)] pt-2.5">
               <span className={sala.label}>Expandir rango de hexágonos</span>
               <button type="button" className={sala.primary} disabled={expandiendo || !map} onClick={expandirVistaActual}>
                 {expandiendo ? "Expandiendo…" : "Agregar hexágonos en vista actual"}
@@ -379,7 +379,7 @@ export default function AnalisisPanel({ map, styleVersion, catalogo, administra 
                 Expandir preset Gran Santa Cruz
               </button>
 
-              <div className="grid gap-1.5 rounded-lg border border-white/10 bg-[#11161d] p-2">
+              <div className="grid gap-1.5 rounded-lg border border-[var(--a-borde)] bg-[var(--a-panel)] p-2">
                 <label className="flex items-center justify-between gap-2 text-xs">
                   <span className={sala.muted}>Anillos H3 al tocar el mapa</span>
                   <select aria-label="Anillos H3" className={`${sala.control} !w-20 !py-1`} value={anillosK} onChange={(e) => setAnillosK(Number(e.target.value))}>
@@ -397,13 +397,13 @@ export default function AnalisisPanel({ map, styleVersion, catalogo, administra 
                 </button>
               </div>
 
-              <button type="button" className="rounded-lg border border-rose-400/30 px-2.5 py-1.5 text-xs text-rose-200 hover:bg-rose-500/10 disabled:opacity-50" disabled={expandiendo || !map} onClick={() => void quitarExpansionVistaActual()}>
+              <button type="button" className="rounded-lg border border-[var(--a-peligro)] px-2.5 py-1.5 text-xs text-[var(--a-tinta-peligro)] hover:bg-[var(--a-hover)] disabled:opacity-50" disabled={expandiendo || !map} onClick={() => void quitarExpansionVistaActual()}>
                 Quitar expansión manual en esta vista
               </button>
             </div>
           )}
 
-          {cobMensaje && <p role="status" className="m-0 rounded-lg border border-[#5fd4e6]/30 bg-[#5fd4e6]/10 p-2 text-xs text-[#9decf7]">{cobMensaje}</p>}
+          {cobMensaje && <p role="status" className="m-0 rounded-lg border border-[var(--a-acento)]/40 bg-[var(--a-acento)]/10 p-2 text-xs text-[var(--a-acento)]">{cobMensaje}</p>}
           {cobError && <p role="alert" className={sala.error}>{cobError}</p>}
         </div>
       )}
@@ -432,7 +432,7 @@ export default function AnalisisPanel({ map, styleVersion, catalogo, administra 
           </button>
           {concError && <p role="alert" className={sala.error}>{concError}</p>}
           {conc && (
-            <div className="grid gap-1.5 border-t border-white/10 pt-2 text-xs">
+            <div className="grid gap-1.5 border-t border-[var(--a-borde)] pt-2 text-xs">
               <p className="m-0 text-sm font-medium">{`${formatoEntero(conc.zonas.features.length)} zonas significativas · ${formatoEntero(conc.reportes)} reportes`}</p>
               {conc.nota && <p className={`m-0 ${sala.muted}`}>{conc.nota}</p>}
               <p className={`m-0 ${sala.muted}`}>{conc.aviso}</p>
@@ -450,7 +450,7 @@ export default function AnalisisPanel({ map, styleVersion, catalogo, administra 
           </button>
           {suscError && <p role="alert" className={sala.error}>{suscError}</p>}
           {susc && (
-            <div className="grid gap-1.5 border-t border-white/10 pt-2 text-xs">
+            <div className="grid gap-1.5 border-t border-[var(--a-borde)] pt-2 text-xs">
               <p className="m-0 text-sm font-medium">{`${formatoEntero(susc.tramos.features.length)} tramos en el área`}</p>
               {susc.versionModelo && (
                 <p className={`m-0 ${sala.dim}`}>{`Modelo: ${susc.versionModelo}${susc.fechaModelo ? ` (${susc.fechaModelo})` : ""}${susc.fuente ? ` · ${susc.fuente}` : ""}`}</p>

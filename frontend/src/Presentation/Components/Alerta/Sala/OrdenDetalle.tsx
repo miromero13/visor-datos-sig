@@ -93,7 +93,7 @@ export function OrdenDetalle({ id, cambio, onHecho, onAbrirIncidente, onEjecucio
   const de = codigo ? `Orden de ${codigo}` : "Orden preventiva";
   const actual = orden.cuadrilla?.id;
   const otras = (cuadrillas ?? []).filter((c) => c.idCuenta !== actual);
-  const seccion = "grid gap-2 border-t border-white/10 pt-3";
+  const seccion = "grid gap-2 border-t border-[var(--a-borde)] pt-3";
 
   return (
     <article aria-label={codigo ? `Orden de cuadrilla de ${codigo}` : "Orden de cuadrilla preventiva"} className="grid gap-3 text-sm">
@@ -109,11 +109,11 @@ export function OrdenDetalle({ id, cambio, onHecho, onAbrirIncidente, onEjecucio
       </header>
 
       {orden.estado === "Observada" && (
-        <p className="m-0 rounded-lg border border-[#ff8a3d] bg-[#ff8a3d]/10 p-2.5 text-[#ffd2b0]">
+        <p className="m-0 rounded-lg border border-[#ff8a3d] bg-[#ff8a3d]/10 p-2.5 text-[var(--a-texto)]">
           La cuadrilla no pudo resolverla{orden.ultimoResultado ? ` (último resultado: ${RESULTADO_TEXTO[orden.ultimoResultado] ?? orden.ultimoResultado})` : ""}. Puede volver a ejecutarla; si no, reasignala o cancelala.
         </p>
       )}
-      {orden.indicaciones && <p className="m-0 whitespace-pre-wrap rounded-lg bg-[#18202a] p-2.5">{orden.indicaciones}</p>}
+      {orden.indicaciones && <p className="m-0 whitespace-pre-wrap rounded-lg bg-[var(--a-control)] p-2.5">{orden.indicaciones}</p>}
       {orden.incidente && (
         <button type="button" className={sala.secondary} onClick={() => onAbrirIncidente(orden.incidente!.id)}>
           Abrir incidente {orden.incidente.codigoSeguimiento} ({orden.incidente.tipo ?? "incidente"}, {orden.incidente.estado})
@@ -125,7 +125,7 @@ export function OrdenDetalle({ id, cambio, onHecho, onAbrirIncidente, onEjecucio
         {orden.ejecuciones.length === 0 ? <p className={`m-0 ${sala.muted}`}>Todavía no tiene ejecuciones.</p> : (
           <ul aria-label="Ejecuciones" className="m-0 grid list-none gap-2 p-0">
             {orden.ejecuciones.map((e) => (
-              <li key={e.id} className="grid gap-1.5 rounded-lg bg-[#18202a] p-2.5">
+              <li key={e.id} className="grid gap-1.5 rounded-lg bg-[var(--a-control)] p-2.5">
                 <span className="font-medium">{RESULTADO_TEXTO[e.resultado] ?? e.resultado}</span>
                 <span className={sala.dim}>En el teléfono: {fechaHora(e.fechaDispositivo)} · recibida: {fechaHora(e.fechaRecepcion)}</span>
                 {e.observacion && <span className="whitespace-pre-wrap">{e.observacion}</span>}
@@ -167,7 +167,7 @@ export function OrdenDetalle({ id, cambio, onHecho, onAbrirIncidente, onEjecucio
               <input className={sala.control} value={motivo} maxLength={500} onChange={(event) => setMotivo(event.target.value)} />
             </label>
             {confirmando ? (
-              <div className="grid gap-2 rounded-lg border border-[#ff6b6b]/60 p-2.5">
+              <div className="grid gap-2 rounded-lg border border-[var(--a-peligro)]/60 p-2.5">
                 <p className="m-0">¿Cancelás la orden? La cuadrilla deja de verla y el incidente queda libre para otra orden.</p>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={sala.danger} disabled={pending} onClick={() => void accion(() => cancelarOrden(orden.id, motivo.trim() || undefined), `${de} cancelada.`)}>Sí, cancelar la orden</button>

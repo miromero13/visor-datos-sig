@@ -8,9 +8,12 @@ import type { MotorEscenarios } from "@/Infrastructure/Engine/motorEscenarios";
 import { SANTA_CRUZ_CENTER } from "@/Infrastructure/Maps/photon";
 import { dibujarRuta } from "@/Infrastructure/Maps/alertaLayers";
 import { dibujarAccesibilidadHexagonos, dibujarServiciosEmergencia } from "@/Infrastructure/Maps/analisisLayers";
-import { COLOR_RUTA, dibujarSeleccionTramo, dibujarTramosEscenario } from "@/Infrastructure/Maps/escenarioLayers";
+import { COLOR_BLOQUEO, COLOR_PENALIZACION, COLOR_RUTA, dibujarSeleccionTramo, dibujarTramosEscenario } from "@/Infrastructure/Maps/escenarioLayers";
+import { LIMITES_BOLIVIA, ZOOM_MINIMO_BOLIVIA } from "@/Infrastructure/Maps/mapServer";
 import { useBaseMap } from "@/Presentation/Hooks/useBaseMap";
+import { estiloMapaDe, type TemaAlerta } from "@/Presentation/Components/Alerta/temaAlerta";
 import type { RestriccionesMesa } from "@/Presentation/Hooks/useMesaEscenarios";
+import { ControlesMapaAlerta } from "@/Presentation/Components/Alerta/ControlesMapaAlerta";
 import { AccesibilidadServicios, type CapaAccesibilidadMesa } from "./AccesibilidadServicios";
 import { EscenariosGuardados } from "./EscenariosGuardados";
 import { TramosEscenario } from "./TramosEscenario";
@@ -24,6 +27,11 @@ const herramientas: Array<{ id: Herramienta; nombre: string; ayuda: string }> = 
   { id: "cortar", nombre: "Cortar tramo", ayuda: "Tocá una calle para bloquearla en el escenario; otro toque la vuelve a abrir." },
   { id: "penalizar", nombre: "Penalizar tramo", ayuda: "Tocá una calle para hacerla más lenta con el factor elegido; otro toque la quita." },
 ];
+/** Camera padding so the map centres in the area the floating panels leave visible (tools left, results right). */
+const PADDING_ESCRITORIO = { left: 272, right: 432, top: 84, bottom: 16 };
+const ESCRITORIO = "(min-width: 1024px)";
+/** Zoom of the Mesa when it opens and when you go back to Santa Cruz. */
+const ZOOM_MESA = 13;
 const FACTOR_INVALIDO = "El factor tiene que ser un número de 1 o más (por ejemplo 2 o 1,5).";
 
 interface Props {
@@ -33,13 +41,15 @@ interface Props {
   restricciones: RestriccionesMesa;
   instante: Date;
   fuenteServicios: FuenteServicios;
+  /** Interface theme: picks the map server style (bright or dark). */
+  tema: TemaAlerta;
 }
 
 /**
  * Working area of the Mesa de escenarios (PT-64, design 02): map with tools, scenario segments, the route recomputed
  * live by alerta-core in the browser (no API call, V40), accessibility and the local export.
  */
-export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, fuenteServicios }: Props) {
+export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, fuenteServicios, tema }: Props) {
   const vigentes = useMemo(() => (restricciones.estado === "ok" ? tramosDesdeVigentes(restricciones.datos.restricciones) : []), [restricciones]);
   const [tramos, setTramos] = useState(vigentes);
   const [herramienta, setHerramienta] = useState<Herramienta>("origen");
@@ -58,6 +68,7 @@ export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, 
   const [mensajeGuardado, setMensajeGuardado] = useState("");
   const [errorGuardar, setErrorGuardar] = useState("");
   const [versionGuardados, setVersionGuardados] = useState(0);
+  const [movil, setMovil] = useState<"herramientas" | "resultados">("herramientas");
 
   const actualizarCapa = useCallback((capa: CapaAccesibilidadMesa) => setCapaAcc(capa), []);
 
@@ -107,7 +118,27 @@ export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, 
   };
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const { map, error: mapError, styleVersion } = useBaseMap(containerRef, { center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 13, onClick: alTocar });
+  const { map, lib, error: mapError, styleVersion } = useBaseMap(containerRef, {
+    center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat],
+    zoom: ZOOM_MESA,
+    theme: estiloMapaDe(tema),
+    maxBounds: LIMITES_BOLIVIA,
+    minZoom: ZOOM_MINIMO_BOLIVIA,
+    onClick: alTocar,
+  });
+
+  // Desktop: panels at both sides; below lg: a bottom sheet of 55dvh (plus its 8 px margin).
+  useEffect(() => {
+    if (!map) return;
+    const consulta = typeof window.matchMedia === "function" ? window.matchMedia(ESCRITORIO) : null;
+    const aplicar = () => {
+      const escritorio = consulta ? consulta.matches : true;
+      map.setPadding?.(escritorio ? PADDING_ESCRITORIO : { top: 76, bottom: Math.round(window.innerHeight * 0.55) + 8, left: 0, right: 0 });
+    };
+    aplicar();
+    consulta?.addEventListener?.("change", aplicar);
+    return () => consulta?.removeEventListener?.("change", aplicar);
+  }, [map]);
 
   useEffect(() => {
     if (!map) return;
@@ -181,10 +212,24 @@ export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, 
   const ayuda = herramientas.find((h) => h.id === herramienta)!.ayuda;
   const fechaOsm = meta.fechaInstantaneaOsm ?? motor.info.fechaOsm;
 
+  const hojaMovil = "inset-x-2 bottom-2 h-[55dvh]";
+  const segmento = "h-8 rounded-full px-3 text-xs font-medium text-[var(--a-tenue)] aria-pressed:bg-[var(--a-acento)] aria-pressed:text-[var(--a-tinta-acento)]";
+
   return (
-    <div className="grid min-h-0 grid-cols-1 lg:grid-cols-[220px_1fr_380px]">
-      <aside aria-label="Herramientas" className="grid content-start gap-2 border-r border-[#d4dbe2] p-3">
-        <p className={mesa.label}>Herramientas</p>
+    <>
+      {/* Below lg the attribution keeps clear of the two-column map controls at the right (no overlap on phones). */}
+      <div ref={containerRef} className="absolute inset-0 max-lg:[&_.maplibregl-ctrl-bottom-right]:right-[108px]" role="region" aria-label="Mapa del escenario" />
+
+      <div role="group" aria-label="Vista de la Mesa" className={`${mesa.glass} absolute bottom-[calc(55dvh+0.75rem)] left-2 z-20 flex gap-1 p-1 lg:hidden`}>
+        <button type="button" aria-pressed={movil === "herramientas"} className={segmento} onClick={() => setMovil("herramientas")}>Herramientas</button>
+        <button type="button" aria-pressed={movil === "resultados"} className={segmento} onClick={() => setMovil("resultados")}>Resultados</button>
+      </div>
+
+      <aside
+        aria-label="Herramientas"
+        className={`${mesa.glass} absolute ${hojaMovil} z-10 ${movil === "herramientas" ? "grid" : "hidden"} content-start gap-2 overflow-y-auto p-3 lg:inset-x-auto lg:bottom-auto lg:left-4 lg:top-[84px] lg:grid lg:h-auto lg:max-h-[calc(100%-100px)] lg:w-[240px]`}
+      >
+        <p className={`${mesa.label} m-0`}>Herramientas</p>
         {herramientas.map((h) => (
           <button key={h.id} type="button" aria-pressed={herramienta === h.id} className={`${mesa.tool} ${herramienta === h.id ? mesa.toolOn : mesa.toolOff}`} onClick={() => { setHerramienta(h.id); setError(""); }}>
             {h.nombre}
@@ -196,26 +241,22 @@ export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, 
           <input id="mesa-factor" inputMode="decimal" className={mesa.control} value={factorTexto} onChange={(e) => setFactorTexto(e.target.value)} />
         </label>
         <p className={`m-0 text-xs ${mesa.dim}`}>Vos elegís el factor del escenario: 2 = el tramo tarda el doble.</p>
-        <form className="grid gap-1 border-t border-[#d4dbe2] pt-2" onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); porId("Bloqueo"); }}>
+        <form className="grid gap-1 border-t border-[var(--a-borde)] pt-2" onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); porId("Bloqueo"); }}>
           <label className="text-sm" htmlFor="mesa-id-tramo">ID del tramo</label>
           <input id="mesa-id-tramo" inputMode="numeric" className={mesa.control} value={idTexto} onChange={(e) => setIdTexto(e.target.value)} />
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button type="submit" className={mesa.secondary}>Cortar por ID</button>
             <button type="button" className={mesa.secondary} onClick={() => porId("Penalizacion")}>Penalizar por ID</button>
           </div>
         </form>
+        {error && <p role="alert" className={mesa.error}>{error}</p>}
         {(origen || destino) && <button type="button" className={mesa.secondary} onClick={() => { setOrigen(null); setDestino(null); setHerramienta("origen"); }}>Borrar origen y destino</button>}
       </aside>
 
-      <div className="relative min-h-[420px]">
-        <div ref={containerRef} className="absolute inset-0" aria-label="Mapa del escenario" />
-        {mapError && <p className="absolute left-3 top-3 m-0 rounded-lg bg-white px-3 py-2 text-sm text-[#c8322b] shadow">{mapError}</p>}
-      </div>
-
-      <div className="grid content-start gap-3 overflow-y-auto border-l border-[#d4dbe2] p-3 lg:h-[calc(100dvh-65px)]">
-        <p role="status" aria-label="Aviso de la Mesa" aria-live="polite" className={`m-0 text-sm ${mesa.muted} empty:hidden`}>{aviso}</p>
-        {error && <p role="alert" className={mesa.error}>{error}</p>}
-
+      <aside
+        aria-label="Resultados del escenario"
+        className={`${mesa.glass} absolute ${hojaMovil} z-10 ${movil === "resultados" ? "grid" : "hidden"} content-start gap-3 overflow-y-auto p-3 lg:inset-x-auto lg:bottom-4 lg:left-auto lg:right-4 lg:top-[84px] lg:grid lg:h-auto lg:w-[400px]`}
+      >
         <section aria-label="Red vial" className={`${mesa.panel} grid gap-1`}>
           <h2 className="m-0 text-sm font-semibold">Red vial cargada</h2>
           <p className="m-0 text-sm">{`${formatoEntero(motor.info.nodos)} nodos · ${formatoEntero(motor.info.aristas)} aristas`}</p>
@@ -235,7 +276,7 @@ export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, 
               <p className={`m-0 text-xs ${mesa.dim}`}>{ruta.tramos.length === 1 ? "Pasa por 1 tramo" : `Pasa por ${ruta.tramos.length} tramos`}</p>
             </>
           )}
-          {ruta?.estado === "SinRuta" && <p className="m-0 text-sm font-medium text-[#c8322b]">No hay ruta con este escenario: los cortes dejan el destino sin acceso.</p>}
+          {ruta?.estado === "SinRuta" && <p className="m-0 text-sm font-medium text-[var(--a-tinta-peligro)]">No hay ruta con este escenario: los cortes dejan el destino sin acceso.</p>}
           {(ruta?.estado === "OrigenFueraDeRed" || ruta?.estado === "DestinoFueraDeRed") && (
             <p className="m-0 text-sm">
               {`${ruta.estado === "OrigenFueraDeRed" ? "El origen" : "El destino"} está a más de 250 m de una calle de la red`}
@@ -269,7 +310,7 @@ export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, 
             Nombre del escenario
             <input id="mesa-nombre" className={mesa.control} value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={120} />
           </label>
-          {mensajeGuardado && <p role="status" className="m-0 text-xs font-medium text-[#166534]">{mensajeGuardado}</p>}
+          {mensajeGuardado && <p role="status" className={mesa.ok}>{mensajeGuardado}</p>}
           {errorGuardar && <p role="alert" className={mesa.error}>{errorGuardar}</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={mesa.primary} disabled={guardando} onClick={() => void guardar()}>
@@ -285,7 +326,28 @@ export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, 
           activoId={escenarioVisto?.idEscenario ?? null}
           onVer={setEscenarioVisto}
         />
-      </div>
-    </div>
+      </aside>
+
+      <ul aria-label="Leyenda del mapa" className={`${mesa.glass} absolute bottom-4 left-[272px] z-10 m-0 hidden list-none flex-wrap gap-x-4 gap-y-1 px-3 py-2 text-xs lg:flex`}>
+        <li className="flex items-center gap-2"><span aria-hidden="true" className="h-1 w-4 rounded" style={{ background: COLOR_BLOQUEO }} />Tramo cortado</li>
+        <li className="flex items-center gap-2"><span aria-hidden="true" className="h-0 w-4 border-t-4 border-dashed" style={{ borderColor: COLOR_PENALIZACION }} />Tramo penalizado</li>
+        <li className="flex items-center gap-2"><span aria-hidden="true" className="h-1 w-4 rounded" style={{ background: COLOR_RUTA }} />Ruta calculada</li>
+      </ul>
+
+      <ControlesMapaAlerta map={map} lib={lib} zoomInicio={ZOOM_MESA} onAviso={setAviso} className="absolute bottom-[calc(55dvh+1rem)] right-2 z-10 lg:bottom-12 lg:right-[432px]" />
+
+      {mapError && (
+        <p role="alert" className={`${mesa.glass} absolute inset-x-2 top-[136px] z-10 m-0 mx-auto w-max max-w-[calc(100%-1rem)] p-3 text-sm text-[var(--a-tinta-peligro)] lg:left-[272px] lg:right-[432px] lg:top-[84px]`}>{mapError}</p>
+      )}
+
+      <p
+        role="status"
+        aria-label="Aviso de la Mesa"
+        aria-live="polite"
+        className={`${mesa.glass} absolute bottom-[calc(55dvh+3rem)] left-1/2 z-20 m-0 w-max max-w-[calc(100%-1rem)] -translate-x-1/2 px-4 py-2.5 text-sm text-[var(--a-acento)] empty:hidden lg:bottom-16 lg:left-[calc(50%-80px)] lg:max-w-[min(520px,calc(100%-720px))]`}
+      >
+        {aviso}
+      </p>
+    </>
   );
 }

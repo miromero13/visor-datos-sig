@@ -20,12 +20,12 @@ export function BandejaLista({ items, seleccionado, nuevos, onSeleccionar }: Ban
             type="button"
             aria-current={item.id === seleccionado ? "true" : undefined}
             onClick={() => onSeleccionar(item.id)}
-            className="grid w-full gap-0.5 rounded-lg border border-white/10 bg-[#18202a] p-2.5 text-left text-sm hover:border-white/25 aria-[current=true]:border-[#5fd4e6]"
+            className="grid w-full gap-0.5 rounded-lg border border-[var(--a-borde)] bg-[var(--a-control)] p-2.5 text-left text-sm hover:border-[var(--a-tenue)] aria-[current=true]:border-[var(--a-acento)]"
           >
             <span className="flex items-center justify-between gap-2">
               <span className="font-semibold">{item.tipo ?? "Incidente"}</span>
               <span className="flex items-center gap-1.5 text-xs">
-                {nuevos.includes(item.id) && <span className="rounded bg-[#5fd4e6] px-1.5 font-semibold text-[#06222a]">Nuevo</span>}
+                {nuevos.includes(item.id) && <span className="rounded bg-[var(--a-acento)] px-1.5 font-semibold text-[var(--a-tinta-acento)]">Nuevo</span>}
                 <span className="rounded px-1.5 font-medium text-[#0a0d11]" style={{ background: COLOR_ESTADO[item.estado] ?? "#8794a1" }}>{item.estado}</span>
               </span>
             </span>

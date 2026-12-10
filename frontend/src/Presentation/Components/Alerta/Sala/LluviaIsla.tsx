@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { getAlertaLluvia, textoLluvia, textoNivel, type AlertaLluvia } from "@/Application/Services/alertaClima";
 
 const ISLA = "flex h-10 items-center gap-2.5 rounded-full px-3.5 text-[13px]";
-const ISLA_ACTIVA = "border border-[rgba(245,176,74,0.45)] bg-[rgba(40,28,10,0.88)] text-[#ffe2b0]";
+/** Amber while the rain alert is active: aviso tint over the theme glass, ink of the theme (readable in light and dark). */
+const ISLA_ACTIVA =
+  "border border-[var(--a-aviso)]/50 bg-[color-mix(in_srgb,var(--a-aviso)_16%,var(--a-panel))] text-[var(--a-tinta-aviso)] shadow-[var(--a-sombra)]";
 const ISLA_NEUTRA =
-  "border border-white/10 bg-[rgba(15,19,25,0.86)] text-[#e7edf3] shadow-[0_20px_50px_rgba(0,0,0,0.45)] backdrop-blur-[14px] " +
-  "[@media(prefers-reduced-transparency:reduce)]:bg-[#11161d] [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none";
+  "border border-[var(--a-borde)] bg-[var(--a-vidrio)] text-[var(--a-texto)] shadow-[var(--a-sombra)] backdrop-blur-[14px] " +
+  "[@media(prefers-reduced-transparency:reduce)]:bg-[var(--a-panel)] [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none";
 
 /**
  * Rain island of the Sala top bar (design 01, T41a): the public rain state (`GET /api/public/clima/alerta`) as the API
@@ -33,7 +35,7 @@ export function LluviaIsla({ onAbrir, version }: { onAbrir?: () => void; version
     <>
       <span className="font-semibold">{textoNivel(alerta.nivel)}</span>
       {lluvia && (
-        <span className={`truncate rounded-full border px-2 py-0.5 text-[11px] ${activa ? "border-[rgba(245,176,74,0.35)] text-[#f0c98f]" : "border-white/15 text-[#a2afbc]"}`}>{lluvia}</span>
+        <span className={`truncate rounded-full border px-2 py-0.5 text-[11px] ${activa ? "border-[var(--a-aviso)]/40 text-[var(--a-tinta-aviso)]" : "border-[var(--a-borde-fuerte)] text-[var(--a-tenue)]"}`}>{lluvia}</span>
       )}
     </>
   );
@@ -45,7 +47,7 @@ export function LluviaIsla({ onAbrir, version }: { onAbrir?: () => void; version
         <button
           type="button"
           onClick={onAbrir}
-          className={`h-7 shrink-0 rounded-full px-3 text-[12.5px] font-semibold ${activa ? "bg-[rgba(245,176,74,0.18)] text-[#ffe2b0] hover:bg-[rgba(245,176,74,0.3)]" : "bg-white/5 text-[#e7edf3] hover:bg-white/10"}`}
+          className={`h-7 shrink-0 rounded-full px-3 text-[12.5px] font-semibold ${activa ? "bg-[var(--a-aviso)]/20 text-[var(--a-tinta-aviso)] hover:bg-[var(--a-aviso)]/30" : "bg-[var(--a-hover)] text-[var(--a-texto)] hover:bg-[var(--a-hover)]"}`}
         >
           Ver lluvia
         </button>

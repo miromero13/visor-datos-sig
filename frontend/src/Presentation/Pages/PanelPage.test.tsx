@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PanelPage } from "./PanelPage";
 import { resetGoogleIdentityLoader } from "@/Infrastructure/Google/googleIdentity";
 import { completeGsiLoad, gsiScripts, resetGsi } from "@/test/googleIdentityMock";
+import { CLAVE_TEMA } from "@/Presentation/Hooks/useTemaAlerta";
 
 // The Sala de situación has its own tests (SalaDeSituacion.test.tsx); here it only hosts the account box.
 vi.mock("@/Presentation/Components/Alerta/Sala/SalaDeSituacion", () => ({
@@ -25,6 +26,7 @@ function renderPanel(options: { withGoogle: boolean } = { withGoogle: true }) {
 }
 
 afterEach(() => {
+  window.localStorage.clear();
   resetGsi();
   resetGoogleIdentityLoader();
   vi.unstubAllGlobals();
@@ -34,6 +36,7 @@ afterEach(() => {
 describe("PanelPage (/panel)", () => {
   it("warms up the dark map-server style while the session check is still running", async () => {
     precargarMapa.mockClear();
+    window.localStorage.setItem(CLAVE_TEMA, "dark");
     let resolveSession: (response: Response) => void = () => undefined;
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { resolveSession = resolve; })));
     renderPanel({ withGoogle: false });
@@ -44,6 +47,40 @@ describe("PanelPage (/panel)", () => {
     resolveSession(json(200, { data: { cuenta: validador } }));
     expect(await screen.findByTestId("sala")).toBeInTheDocument();
     expect(precargarMapa).toHaveBeenCalledTimes(1);
+  });
+
+  it("warms up the bright map-server style in light mode while the session check is still running (T43d, S18)", async () => {
+    precargarMapa.mockClear();
+    window.localStorage.setItem(CLAVE_TEMA, "light");
+    let resolveSession: (response: Response) => void = () => undefined;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { resolveSession = resolve; })));
+    renderPanel({ withGoogle: false });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Verificando sesión…");
+    expect(precargarMapa).toHaveBeenCalledTimes(1);
+    expect(precargarMapa).toHaveBeenCalledWith("bright");
+    resolveSession(json(200, { data: { cuenta: validador } }));
+    expect(await screen.findByTestId("sala")).toBeInTheDocument();
+    expect(precargarMapa).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the login in the saved light theme and switches it to dark (T43d, S18)", async () => {
+    precargarMapa.mockClear();
+    window.localStorage.setItem(CLAVE_TEMA, "light");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json(401, {})).mockResolvedValueOnce(json(401, {})));
+    renderPanel({ withGoogle: false });
+
+    expect(await screen.findByRole("button", { name: "Ingresar con cuenta local" })).toBeInTheDocument();
+    const raiz = screen.getByRole("main");
+    expect(raiz.style.getPropertyValue("--a-texto")).toBe("#0f172a");
+    expect(raiz.style.colorScheme).toBe("light");
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar a modo oscuro" }));
+
+    expect(screen.getByRole("button", { name: "Cambiar a modo claro" })).toBeInTheDocument();
+    expect(screen.getByRole("main").style.getPropertyValue("--a-texto")).toBe("#e7edf3");
+    expect(screen.getByRole("main").style.colorScheme).toBe("dark");
+    expect(window.localStorage.getItem(CLAVE_TEMA)).toBe("dark");
+    expect(precargarMapa).toHaveBeenLastCalledWith("dark");
   });
 
   it("offers Google and the local team account and signs in with the local account", async () => {

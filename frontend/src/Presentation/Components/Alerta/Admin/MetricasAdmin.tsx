@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { obtenerMetricas, type MedidaHoras, type Metricas } from "@/Application/Services/alertaAdmin";
-import { sala } from "@/Presentation/Components/Alerta/Sala/salaStyles";
+import { ui } from "@/Presentation/Components/Alerta/temaAlerta";
 import { ConteosMetricas as Conteos } from "./ConteosMetricas";
 
 const PERIODOS = [7, 30, 90, 365] as const;
@@ -34,30 +34,30 @@ export function MetricasAdmin() {
   return (
     <div className="grid gap-4">
       <h2 className="m-0 text-lg font-semibold">Métricas</h2>
-      <p className={`m-0 text-sm ${sala.muted}`}>
+      <p className={`m-0 text-sm ${ui.tenue}`}>
         Métricas operativas calculadas con datos propios, sin datos personales ni analítica de terceros. p50 es la mediana; p90
         quiere decir que 9 de cada 10 reportes tardaron eso o menos. Usá el tiempo hasta resolver de cada tipo para recalibrar su
         vigencia por defecto en «Tipos de incidente».
       </p>
       <label className="grid max-w-xs gap-1 text-sm" htmlFor="metricas-periodo">
         <span className="text-xs">Período</span>
-        <select id="metricas-periodo" className={sala.control} value={dias} onChange={(event) => setDias(Number(event.target.value))}>
+        <select id="metricas-periodo" className={ui.control} value={dias} onChange={(event) => setDias(Number(event.target.value))}>
           {PERIODOS.map((d) => <option key={d} value={d}>{`Últimos ${d} días`}</option>)}
         </select>
       </label>
-      {error && <p role="alert" className={sala.error}>{error}</p>}
-      {!datos && !error && <p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando métricas…</p>}
+      {error && <p role="alert" className={ui.error}>{error}</p>}
+      {!datos && !error && <p role="status" className={`m-0 text-sm ${ui.tenue}`}>Cargando métricas…</p>}
       {datos && (
         <>
-          <section aria-labelledby="metricas-incidentes" className={`${sala.panel} grid gap-2 p-3`}>
-            <h3 id="metricas-incidentes" className={`${sala.label} m-0`}>Incidentes</h3>
+          <section aria-labelledby="metricas-incidentes" className={`${ui.panel} grid gap-2 p-3`}>
+            <h3 id="metricas-incidentes" className={`${ui.etiqueta} m-0`}>Incidentes</h3>
             <p className="m-0 text-sm">{`Incidentes reportados en el período: ${datos.incidentes.total}`}</p>
             <Conteos titulo="Incidentes por estado" valores={Object.entries(datos.incidentes.porEstado)} />
             <Conteos titulo="Incidentes por categoría" valores={datos.incidentes.porCategoria.map((c) => [c.nombre, c.cantidad])} />
             <div className="overflow-x-auto">
               <table aria-label="Tiempo observado por tipo" className="w-full text-left text-sm">
                 <thead>
-                  <tr className={sala.muted}>
+                  <tr className={ui.tenue}>
                     <th scope="col" className="py-1 pr-3 font-medium">Tipo</th>
                     <th scope="col" className="py-1 pr-3 font-medium">Reportes</th>
                     <th scope="col" className="py-1 pr-3 font-medium">Vigencia por defecto</th>
@@ -68,7 +68,7 @@ export function MetricasAdmin() {
                 </thead>
                 <tbody>
                   {datos.incidentes.porTipo.map((t) => (
-                    <tr key={t.idTipo} className="border-t border-white/10">
+                    <tr key={t.idTipo} className="border-t border-[var(--a-borde)]">
                       <td className="py-1 pr-3">{t.nombre}</td>
                       <td className="py-1 pr-3">{t.cantidad}</td>
                       <td className="py-1 pr-3">{horas(t.vigenciaPorDefectoHoras)}</td>
@@ -81,15 +81,15 @@ export function MetricasAdmin() {
               </table>
             </div>
           </section>
-          <section aria-labelledby="metricas-rutas" className={`${sala.panel} grid gap-2 p-3`}>
-            <h3 id="metricas-rutas" className={`${sala.label} m-0`}>Rutas</h3>
+          <section aria-labelledby="metricas-rutas" className={`${ui.panel} grid gap-2 p-3`}>
+            <h3 id="metricas-rutas" className={`${ui.etiqueta} m-0`}>Rutas</h3>
             <p className="m-0 text-sm">{`Rutas pedidas en el período: ${datos.rutas.total}`}</p>
             {datos.rutas.items.length === 0
-              ? <p className={`m-0 text-sm ${sala.muted}`}>No se pidieron rutas en el período.</p>
+              ? <p className={`m-0 text-sm ${ui.tenue}`}>No se pidieron rutas en el período.</p>
               : <Conteos titulo="Rutas pedidas" valores={datos.rutas.items.map((r) => [`${r.canal} · ${r.motor} · ${r.resultado}`, r.cantidad])} />}
           </section>
-          <section aria-labelledby="metricas-ordenes" className={`${sala.panel} grid gap-2 p-3`}>
-            <h3 id="metricas-ordenes" className={`${sala.label} m-0`}>Órdenes de cuadrilla</h3>
+          <section aria-labelledby="metricas-ordenes" className={`${ui.panel} grid gap-2 p-3`}>
+            <h3 id="metricas-ordenes" className={`${ui.etiqueta} m-0`}>Órdenes de cuadrilla</h3>
             <p className="m-0 text-sm">{`Órdenes de cuadrilla asignadas en el período: ${datos.ordenesCuadrilla.total}`}</p>
             <Conteos titulo="Órdenes por estado" valores={Object.entries(datos.ordenesCuadrilla.porEstado)} />
             <Conteos titulo="Órdenes por tipo" valores={Object.entries(datos.ordenesCuadrilla.porTipo)} />

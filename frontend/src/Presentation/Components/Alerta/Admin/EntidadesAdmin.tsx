@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { actualizarEntidad, listarEntidades, type EntidadAdmin } from "@/Application/Services/alertaAdmin";
 import { enlaceOficial } from "@/Application/Services/alertaPublic";
-import { sala } from "@/Presentation/Components/Alerta/Sala/salaStyles";
+import { ui } from "@/Presentation/Components/Alerta/temaAlerta";
 import { EntidadForm } from "./EntidadForm";
 
 const estadoEntidad = (e: EntidadAdmin) =>
@@ -50,34 +50,34 @@ export function EntidadesAdmin() {
   return (
     <div className="grid gap-3">
       <h2 className="m-0 text-lg font-semibold">Entidades responsables</h2>
-      <p className={`m-0 text-sm ${sala.muted}`}>
+      <p className={`m-0 text-sm ${ui.tenue}`}>
         El equipo deriva incidentes solo a entidades activas, y el mapa público muestra su canal oficial. Marcá una entidad como
         verificada solo con la fuente oficial donde confirmaste el canal.
       </p>
-      <p role="status" aria-live="polite" className="m-0 text-sm text-[#5fd4e6] empty:hidden">{aviso}</p>
-      {error && <p role="alert" className={sala.error}>{error}</p>}
-      {!entidades && !error && <p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando entidades…</p>}
+      <p role="status" aria-live="polite" className="m-0 text-sm text-[var(--a-acento)] empty:hidden">{aviso}</p>
+      {error && <p role="alert" className={ui.error}>{error}</p>}
+      {!entidades && !error && <p role="status" className={`m-0 text-sm ${ui.tenue}`}>Cargando entidades…</p>}
       {entidades && entidades.length === 0 && (
-        <p className={`m-0 text-sm ${sala.muted}`}>Todavía no hay entidades responsables cargadas. Cargá cada una con su nombre y su canal oficial: Alerta Cruceña no sugiere entidades ni contactos.</p>
+        <p className={`m-0 text-sm ${ui.tenue}`}>Todavía no hay entidades responsables cargadas. Cargá cada una con su nombre y su canal oficial: Alerta Cruceña no sugiere entidades ni contactos.</p>
       )}
       {entidades && entidades.length > 0 && (
         <ul aria-label="Entidades responsables" className="m-0 grid list-none gap-2 p-0">
           {entidades.map((e) => {
             const enlace = enlaceOficial(e.canalOficialUrl);
             return (
-              <li key={e.idEntidad} className={`${sala.panel} grid gap-1 p-3 text-sm`}>
+              <li key={e.idEntidad} className={`${ui.panel} grid gap-1 p-3 text-sm`}>
                 <strong>{e.nombre}</strong>
-                <span className={`text-xs ${sala.muted}`}>{estadoEntidad(e)}</span>
+                <span className={`text-xs ${ui.tenue}`}>{estadoEntidad(e)}</span>
                 {enlace ? (
-                  <a href={enlace} target="_blank" rel="noreferrer" className="w-fit text-xs text-[#5fd4e6] underline">{e.canalOficialTexto ?? enlace}</a>
+                  <a href={enlace} target="_blank" rel="noreferrer" className="w-fit text-xs text-[var(--a-acento)] underline">{e.canalOficialTexto ?? enlace}</a>
                 ) : e.canalOficialTexto ? (
                   <span className="text-xs">{e.canalOficialTexto}</span>
                 ) : (
-                  <span className={`text-xs ${sala.dim}`}>Sin canal oficial cargado.</span>
+                  <span className={`text-xs ${ui.debil}`}>Sin canal oficial cargado.</span>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" className={sala.secondary} onClick={() => { setAviso(""); setEditando(e); }}>Editar</button>
-                  <button type="button" className={e.activa ? sala.danger : sala.secondary} disabled={pendiente === e.idEntidad} onClick={() => void alternar(e)}>{e.activa ? "Desactivar" : "Activar"}</button>
+                  <button type="button" className={ui.secundario} onClick={() => { setAviso(""); setEditando(e); }}>Editar</button>
+                  <button type="button" className={e.activa ? ui.peligro : ui.secundario} disabled={pendiente === e.idEntidad} onClick={() => void alternar(e)}>{e.activa ? "Desactivar" : "Activar"}</button>
                 </div>
               </li>
             );

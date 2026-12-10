@@ -7,6 +7,8 @@ import { resetSignalr, signalr } from "@/test/signalrMock";
 import { alertaCoreMock, resetCore } from "@/test/alertaCoreMock";
 import { cacheEnMemoria } from "@/Infrastructure/Storage/grafoCache";
 import { SANTA_CRUZ_CENTER } from "@/Infrastructure/Maps/photon";
+import { LIMITES_BOLIVIA, ZOOM_MINIMO_BOLIVIA } from "@/Infrastructure/Maps/mapServer";
+import { CLAVE_TEMA } from "@/Presentation/Hooks/useTemaAlerta";
 import type { AlertaCoreModule } from "@/Infrastructure/Engine/motorEscenarios";
 
 vi.mock("maplibre-gl", async () => (await import("@/test/maplibreMock")).maplibreMock);
@@ -121,8 +123,12 @@ beforeEach(async () => {
   accionStatus = 200;
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:foto-p1"), revokeObjectURL: vi.fn() }));
+  window.localStorage.setItem(CLAVE_TEMA, "dark");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  window.localStorage.clear();
+});
 
 describe("Sala de situación (PT-21)", () => {
   it("shows the live inbox, the map of pending and active incidents, and the restrictions to review", async () => {
@@ -447,6 +453,20 @@ describe("Sala de situación: mapa a pantalla completa y paneles flotantes (T41a
     expect(map.easeTo).toHaveBeenCalledWith({ center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 12 });
   });
 
+  it("announces the location problems of the map controls in the Sala live status", async () => {
+    await abrirSala();
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: { getCurrentPosition: (_ok: unknown, error: (e: { code: number }) => void) => error({ code: 1 }) },
+    });
+    try {
+      fireEvent.click(within(screen.getByRole("group", { name: "Controles del mapa" })).getByRole("button", { name: "Mi ubicación" }));
+    } finally {
+      Reflect.deleteProperty(navigator, "geolocation");
+    }
+    expect(await screen.findByText("Permití la ubicación en tu navegador para usar este botón.")).toHaveAttribute("role", "status");
+  });
+
   it("keeps the map controls disabled until the map exists", async () => {
     render(<MemoryRouter><SalaDeSituacion cuenta={cuenta(["Validador"])} dependenciasMotor={dependenciasMotor()} /></MemoryRouter>);
     await waitFor(() => expect(engine.maps).toHaveLength(1));
@@ -505,5 +525,61 @@ describe("Sala de situación: integración de eventos, paleta y capas (T41e, S15
     fireEvent.click(within(capas).getByRole("button", { name: /Restricciones de ruteo/ }));
     await waitFor(() => expect(map.setLayoutProperty).toHaveBeenCalledWith("sala-restricciones-line", "visibility", "none"));
     expect(map.setLayoutProperty).not.toHaveBeenCalledWith("sala-incidentes-circle", "visibility", "none");
+  });
+});
+
+describe("Sala de situación: modo claro y oscuro (T43a, S18-S20)", () => {
+  beforeAll(() => {
+    const proto = HTMLDialogElement.prototype as unknown as Record<string, unknown>;
+    proto.showModal = function (this: HTMLDialogElement) { this.setAttribute("open", ""); };
+    proto.close = function (this: HTMLDialogElement) { if (!this.hasAttribute("open")) return; this.removeAttribute("open"); this.dispatchEvent(new Event("close")); };
+  });
+  const raiz = () => screen.getByRole("region", { name: "Mapa de incidentes pendientes y activos" }).parentElement!;
+
+  it("draws the map with the server's bright style and light tokens when light mode was chosen", async () => {
+    window.localStorage.setItem(CLAVE_TEMA, "light");
+    const { map } = await abrirSala();
+    expect(map.options.style).toBe("https://maps.devhooh.com/styles/bright.json");
+    expect(raiz().style.getPropertyValue("--a-texto")).toBe("#0f172a");
+    expect(screen.getByRole("button", { name: "Cambiar a modo oscuro" })).toBeInTheDocument();
+  });
+
+  it("draws the map with the server's dark style and dark tokens in dark mode", async () => {
+    window.localStorage.setItem(CLAVE_TEMA, "dark");
+    const { map } = await abrirSala();
+    expect(map.options.style).toBe("https://maps.devhooh.com/styles/dark.json");
+    expect(raiz().style.getPropertyValue("--a-texto")).toBe("#e7edf3");
+  });
+
+  it("keeps the map inside Bolivia without zooming out past level 5", async () => {
+    const { map } = await abrirSala();
+    expect(map.options.maxBounds).toEqual(LIMITES_BOLIVIA);
+    expect(map.options.minZoom).toBe(ZOOM_MINIMO_BOLIVIA);
+    expect(map.options.minZoom).toBe(5);
+  });
+
+  it("swaps to the bright style with «Cambiar a modo claro» and draws the overlays and the layer visibility again", async () => {
+    const { map } = await abrirSala();
+    await waitFor(() => expect(map.getSource("sala-incidentes")?.data.features).toHaveLength(2));
+    (map as unknown as { getStyle: () => unknown }).getStyle = () => ({ layers: [...map.layers.values()].map((l: { id: string }) => ({ id: l.id })) });
+    fireEvent.click(screen.getByRole("button", { name: /^Capas/ }));
+    const capas = await screen.findByRole("dialog", { name: "Capas del mapa" });
+    fireEvent.click(within(capas).getByRole("button", { name: /Restricciones de ruteo/ }));
+    await waitFor(() => expect(map.setLayoutProperty).toHaveBeenCalledWith("sala-restricciones-line", "visibility", "none"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar a modo claro" }));
+    await waitFor(() => expect(map.setStyle).toHaveBeenCalledWith("https://maps.devhooh.com/styles/bright.json"));
+    expect(raiz().style.getPropertyValue("--a-texto")).toBe("#0f172a");
+    expect(screen.getByRole("button", { name: "Cambiar a modo oscuro" })).toBeInTheDocument();
+
+    // The new style arrives without the Sala layers: they must come back, with the hidden group still hidden.
+    map.sources.clear();
+    map.layers.clear();
+    map.setLayoutProperty.mockClear();
+    await act(async () => { map.emit("style.load"); });
+    await waitFor(() => expect(map.getSource("sala-incidentes")?.data.features).toHaveLength(2));
+    await waitFor(() => expect(map.getSource("sala-restricciones")?.data.features).toHaveLength(2));
+    expect(map.setLayoutProperty).toHaveBeenCalledWith("sala-restricciones-line", "visibility", "none");
+    expect(map.setLayoutProperty).toHaveBeenCalledWith("sala-incidentes-circle", "visibility", "visible");
   });
 });

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ROLES_DEL_EQUIPO, crearIntegrante, nombreCuenta, type CuentaAdmin } from "@/Application/Services/alertaAdmin";
-import { sala } from "@/Presentation/Components/Alerta/Sala/salaStyles";
+import { ui } from "@/Presentation/Components/Alerta/temaAlerta";
 
 const ROLES_INICIALES = ["Cuadrilla"];
 
@@ -42,32 +42,32 @@ export function IntegranteEquipoForm({ onCreado }: { onCreado: (cuenta: CuentaAd
   }
 
   return (
-    <form aria-label="Nuevo integrante del equipo" className={`${sala.panel} grid gap-2 p-3 text-sm`} onSubmit={(event) => void enviar(event)}>
-      <h3 className={`${sala.label} m-0`}>Nuevo integrante del equipo</h3>
-      <p className={`m-0 text-xs ${sala.muted}`}>
+    <form aria-label="Nuevo integrante del equipo" className={`${ui.panel} grid gap-2 p-3 text-sm`} onSubmit={(event) => void enviar(event)}>
+      <h3 className={`${ui.etiqueta} m-0`}>Nuevo integrante del equipo</h3>
+      <p className={`m-0 text-xs ${ui.tenue}`}>
         Crea su usuario local y su cuenta de Alerta Cruceña en un solo paso. Después entra al panel o a la app con ese usuario y contraseña,
         o con Google usando el mismo correo: es la misma cuenta, con los mismos roles. Si alguien ya entró con Google, buscalo en la lista y
         asignale el rol desde su cuenta.
       </p>
       <label className="grid gap-1" htmlFor="integrante-email">
         <span className="text-xs">Correo</span>
-        <input id="integrante-email" type="email" className={sala.control} value={email} required autoComplete="off" onChange={(event) => setEmail(event.target.value)} />
+        <input id="integrante-email" type="email" className={ui.control} value={email} required autoComplete="off" onChange={(event) => setEmail(event.target.value)} />
       </label>
       <label className="grid gap-1" htmlFor="integrante-nombre">
         <span className="text-xs">Nombre y apellido</span>
-        <input id="integrante-nombre" className={sala.control} value={nombre} required maxLength={120} autoComplete="off" aria-describedby="integrante-nombre-ayuda" onChange={(event) => setNombre(event.target.value)} />
+        <input id="integrante-nombre" className={ui.control} value={nombre} required maxLength={120} autoComplete="off" aria-describedby="integrante-nombre-ayuda" onChange={(event) => setNombre(event.target.value)} />
       </label>
-      <span id="integrante-nombre-ayuda" className={`-mt-1 text-xs ${sala.dim}`}>Lo ven la Sala y las cuadrillas. Si después entra con Google, se usa el nombre de su cuenta de Google.</span>
+      <span id="integrante-nombre-ayuda" className={`-mt-1 text-xs ${ui.debil}`}>Lo ven la Sala y las cuadrillas. Si después entra con Google, se usa el nombre de su cuenta de Google.</span>
       <label className="grid gap-1" htmlFor="integrante-login">
         <span className="text-xs">Usuario local (opcional)</span>
-        <input id="integrante-login" className={sala.control} value={login} maxLength={50} autoComplete="off" aria-describedby="integrante-login-ayuda" onChange={(event) => setLogin(event.target.value)} />
+        <input id="integrante-login" className={ui.control} value={login} maxLength={50} autoComplete="off" aria-describedby="integrante-login-ayuda" onChange={(event) => setLogin(event.target.value)} />
       </label>
-      <span id="integrante-login-ayuda" className={`-mt-1 text-xs ${sala.dim}`}>Si lo dejás vacío, el usuario es el correo.</span>
+      <span id="integrante-login-ayuda" className={`-mt-1 text-xs ${ui.debil}`}>Si lo dejás vacío, el usuario es el correo.</span>
       <label className="grid gap-1" htmlFor="integrante-clave">
         <span className="text-xs">Contraseña inicial</span>
-        <input id="integrante-clave" type="password" className={sala.control} value={password} required autoComplete="new-password" aria-describedby="integrante-clave-ayuda" onChange={(event) => setPassword(event.target.value)} />
+        <input id="integrante-clave" type="password" className={ui.control} value={password} required autoComplete="new-password" aria-describedby="integrante-clave-ayuda" onChange={(event) => setPassword(event.target.value)} />
       </label>
-      <span id="integrante-clave-ayuda" className={`-mt-1 text-xs ${sala.dim}`}>Al menos 16 caracteres, con mayúscula, minúscula, número y símbolo. Pasásela a la persona por un canal seguro.</span>
+      <span id="integrante-clave-ayuda" className={`-mt-1 text-xs ${ui.debil}`}>Al menos 16 caracteres, con mayúscula, minúscula, número y símbolo. Pasásela a la persona por un canal seguro.</span>
       <fieldset className="m-0 grid gap-1 border-0 p-0">
         <legend className="mb-1 text-xs">Roles del equipo (al menos uno)</legend>
         {ROLES_DEL_EQUIPO.map((rol) => (
@@ -77,8 +77,8 @@ export function IntegranteEquipoForm({ onCreado }: { onCreado: (cuenta: CuentaAd
           </label>
         ))}
       </fieldset>
-      {error && <p role="alert" className={sala.error}>{error}</p>}
-      <button type="submit" className={`${sala.primary} w-fit`} disabled={pending}>{pending ? "Creando…" : "Crear integrante"}</button>
+      {error && <p role="alert" className={ui.error}>{error}</p>}
+      <button type="submit" className={`${ui.primario} w-fit`} disabled={pending}>{pending ? "Creando…" : "Crear integrante"}</button>
     </form>
   );
 }

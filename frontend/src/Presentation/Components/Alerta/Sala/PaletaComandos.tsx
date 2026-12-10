@@ -123,30 +123,30 @@ export function PaletaComandos({ abierta, onCerrar, incidentes, ordenes, accione
   return (
     <dialog ref={dialogo} aria-label="Paleta de comandos" onCancel={cerrar}
       onClick={(e) => { if (e.target === e.currentTarget) onCerrar(); }}
-      className="mt-[110px] w-[620px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-white/15 bg-[#12171e] p-0 text-[#e7edf3] shadow-[0_30px_80px_rgba(0,0,0,0.6)] backdrop:bg-[rgba(4,6,9,0.6)]">
-      <div className="flex items-center gap-2.5 border-b border-white/10 px-4">
-        <label htmlFor={`${prefijo}-q`} className="whitespace-nowrap text-xs text-[#a2afbc]">Buscar o ejecutar</label>
+      className="mt-[110px] w-[620px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-[var(--a-borde-fuerte)] bg-[var(--a-panel)] p-0 text-[var(--a-texto)] shadow-[var(--a-sombra)] backdrop:bg-[rgba(4,6,9,0.6)]">
+      <div className="flex items-center gap-2.5 border-b border-[var(--a-borde)] px-4">
+        <label htmlFor={`${prefijo}-q`} className="whitespace-nowrap text-xs text-[var(--a-tenue)]">Buscar o ejecutar</label>
         <input ref={entrada} id={`${prefijo}-q`} type="text" role="combobox" aria-expanded="true" aria-controls={`${prefijo}-lista`} aria-autocomplete="list"
           aria-activedescendant={indiceActivo >= 0 ? idOpcion(indiceActivo) : undefined} autoComplete="off"
           placeholder="Código AC-…, tipo, cuadrilla, calle o acción"
           value={consulta} onChange={(e) => { setConsulta(e.target.value); setActivo(0); }} onKeyDown={alPresionar}
-          className="h-[54px] flex-1 border-0 bg-transparent text-base text-[#e7edf3] outline-none placeholder:text-[#8794a1]" />
+          className="h-[54px] flex-1 border-0 bg-transparent text-base text-[var(--a-texto)] outline-none placeholder:text-[var(--a-debil)]" />
       </div>
       <div id={`${prefijo}-lista`} role="listbox" aria-label="Resultados" className="max-h-[420px] overflow-auto p-1.5">
         {grupos.map((g) => (
           <div key={g.nombre} role="group" aria-label={g.nombre}>
-            <div role="presentation" className="px-2.5 pb-1 pt-2.5 text-[11.5px] text-[#8794a1]">{g.nombre}</div>
+            <div role="presentation" className="px-2.5 pb-1 pt-2.5 text-[11.5px] text-[var(--a-debil)]">{g.nombre}</div>
             {g.items.map((r) => {
               const i = posicion++;
               return (
                 <div key={r.clave} id={idOpcion(i)} role="option" aria-selected={i === indiceActivo}
                   onMouseMove={() => { if (i !== indiceActivo) setActivo(i); }} onClick={() => ejecutar(r)}
-                  className={`flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] ${i === indiceActivo ? "bg-[#5fd4e6]/15 shadow-[inset_2px_0_0_#5fd4e6]" : ""}`}>
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] ${i === indiceActivo ? "bg-[var(--a-acento)]/15 shadow-[inset_2px_0_0_var(--a-acento)]" : ""}`}>
                   <span>{r.etiqueta}</span>
                   {(r.detalle || r.atajo) && (
-                    <small className="ml-auto text-right text-xs text-[#a2afbc]">
+                    <small className="ml-auto text-right text-xs text-[var(--a-tenue)]">
                       {r.detalle}
-                      {r.atajo && <kbd className="ml-1 rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[11px] font-semibold">{r.atajo}</kbd>}
+                      {r.atajo && <kbd className="ml-1 rounded border border-[var(--a-borde-fuerte)] bg-[var(--a-hover)] px-1.5 py-0.5 font-mono text-[11px] font-semibold">{r.atajo}</kbd>}
                     </small>
                   )}
                 </div>
@@ -155,10 +155,10 @@ export function PaletaComandos({ abierta, onCerrar, incidentes, ordenes, accione
           </div>
         ))}
         {!planos.length && lugares.estado !== "buscando" && texto && (
-          <p className="m-0 px-4 py-5 text-[13px] text-[#a2afbc]">Sin resultados para «{texto}». Probá con un código (AC-…), un tipo, una cuadrilla o una calle.</p>
+          <p className="m-0 px-4 py-5 text-[13px] text-[var(--a-tenue)]">Sin resultados para «{texto}». Probá con un código (AC-…), un tipo, una cuadrilla o una calle.</p>
         )}
       </div>
-      <div className="flex justify-between border-t border-white/10 px-3.5 py-2 text-[11.5px] text-[#8794a1]">
+      <div className="flex justify-between border-t border-[var(--a-borde)] px-3.5 py-2 text-[11.5px] text-[var(--a-debil)]">
         <span role="status">
           {lugares.estado === "buscando" ? "Buscando lugares…" : lugares.estado === "error" ? "No pudimos buscar lugares ahora." : `${planos.length} resultado${planos.length === 1 ? "" : "s"}`}
         </span>

@@ -8,7 +8,10 @@ interface CategoryChipsProps {
 
 /** Category filter of the public map (catalog §3.1 from `/api/public/tipos-incidente`). */
 export function CategoryChips({ categorias, seleccionada, onSeleccionar }: CategoryChipsProps) {
-  const base = "border-slate-300 bg-white text-slate-700 aria-pressed:border-slate-900 aria-pressed:bg-slate-900 aria-pressed:text-white";
+  // Theme tokens (`estiloTema` on the page root); the dot keeps the category colour of the map.
+  const base =
+    "border-[var(--a-borde-fuerte)] bg-[var(--a-control)] text-[var(--a-texto)] hover:bg-[var(--a-hover)] " +
+    "aria-pressed:border-[var(--a-acento)] aria-pressed:bg-[var(--a-acento)] aria-pressed:text-[var(--a-tinta-acento)]";
   const chip = `inline-flex min-h-9 items-center gap-2 rounded-full border px-3 text-sm font-medium transition ${base}`;
   return (
     <div role="group" aria-label="Filtrar por categoría" className="flex flex-wrap gap-2">

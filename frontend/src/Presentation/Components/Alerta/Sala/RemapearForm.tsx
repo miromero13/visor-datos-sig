@@ -102,7 +102,7 @@ export function RemapearForm({ restriccion, tramos, onTramos, eligiendo, onEligi
   const sugerencia = motor.estado === "listo" && incidente ? motor.motor.ajustar({ lat: incidente.lat, lon: incidente.lon }) : null;
 
   return (
-    <form aria-label={`Re-mapear ${nombre(restriccion)}`} className="grid gap-2 rounded-lg border border-white/10 bg-[#11161d] p-2.5" onSubmit={(event) => void enviar(event)}>
+    <form aria-label={`Re-mapear ${nombre(restriccion)}`} className="grid gap-2 rounded-lg border border-[var(--a-borde)] bg-[var(--a-panel)] p-2.5" onSubmit={(event) => void enviar(event)}>
       {anterior && <p className={`m-0 text-xs ${sala.muted}`}>{anterior}</p>}
       <p className={`m-0 text-xs ${sala.muted}`}>
         La restricción nueva conserva el tipo ({restriccion.tipo === "Penalizacion" ? "Penalización" : restriccion.tipo}), el fin y el incidente.
@@ -115,7 +115,7 @@ export function RemapearForm({ restriccion, tramos, onTramos, eligiendo, onEligi
         </label>
         <button type="button" className={sala.secondary} onClick={() => void agregar()}>Agregar</button>
       </div>
-      {aviso && <p role="status" className="m-0 text-xs text-[#ffb3b3]">{aviso}</p>}
+      {aviso && <p role="status" className="m-0 text-xs text-[var(--a-tinta-peligro)]">{aviso}</p>}
 
       <button type="button" className={sala.secondary} aria-pressed={eligiendo} onClick={() => onEligiendo(!eligiendo)}>
         {eligiendo ? "Terminar de elegir" : "Elegir en el mapa"}
@@ -130,7 +130,7 @@ export function RemapearForm({ restriccion, tramos, onTramos, eligiendo, onEligi
           </div>
         ) : <p className={`m-0 text-xs ${sala.muted}`}>No hay un tramo a menos de 50 m del incidente para sugerir.</p>
       )}
-      {avisoMapa && <p role="status" className="m-0 text-xs text-[#ffb3b3]">{avisoMapa}</p>}
+      {avisoMapa && <p role="status" className="m-0 text-xs text-[var(--a-tinta-peligro)]">{avisoMapa}</p>}
 
       {tramos.length > 0 ? (
         <fieldset className="grid gap-1">
@@ -143,7 +143,7 @@ export function RemapearForm({ restriccion, tramos, onTramos, eligiendo, onEligi
           ))}
         </fieldset>
       ) : <p className={`m-0 text-xs ${sala.muted}`}>Todavía no elegiste tramos.</p>}
-      {faltantes.length > 0 && <p role="status" className="m-0 text-xs text-[#ffb3b3]">Estos tramos no están en la red vial vigente: {faltantes.join(", ")}.</p>}
+      {faltantes.length > 0 && <p role="status" className="m-0 text-xs text-[var(--a-tinta-peligro)]">Estos tramos no están en la red vial vigente: {faltantes.join(", ")}.</p>}
 
       {error && <p role="alert" className={sala.error}>{error}</p>}
       <div className="flex flex-wrap gap-2">

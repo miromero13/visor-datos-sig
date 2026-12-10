@@ -19,6 +19,14 @@ export function mapServerUrl(): string {
   return configured || DEFAULT_MAP_SERVER_URL;
 }
 
+/**
+ * Extent of the map server's `bolivia.pmtiles` (PMTiles v3 header, read 2026-12-09): the Alerta maps cannot pan
+ * outside it, so nobody ends up looking at tiles that do not exist. [[west, south], [east, north]].
+ */
+export const LIMITES_BOLIVIA: [[number, number], [number, number]] = [[-69.656754, -22.925511], [-57.434807, -9.63866]];
+/** Farthest zoom-out of the Alerta maps: the whole country at most, never the world. */
+export const ZOOM_MINIMO_BOLIVIA = 5;
+
 export function mapStyleUrl(theme: MapTheme = "bright"): string {
   return `${mapServerUrl()}/styles/${theme}.json`;
 }

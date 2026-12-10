@@ -7,6 +7,8 @@ import { alertaCoreMock, core, resetCore } from "@/test/alertaCoreMock";
 import { cacheEnMemoria } from "@/Infrastructure/Storage/grafoCache";
 import { MOTIVO_SIN_SERVICIOS, type FuenteServicios } from "@/Application/Services/serviciosEmergencia";
 import type { AlertaCoreModule } from "@/Infrastructure/Engine/motorEscenarios";
+import { LIMITES_BOLIVIA, ZOOM_MINIMO_BOLIVIA } from "@/Infrastructure/Maps/mapServer";
+import { CLAVE_TEMA } from "@/Presentation/Hooks/useTemaAlerta";
 
 vi.mock("maplibre-gl", async () => (await import("@/test/maplibreMock")).maplibreMock);
 vi.stubGlobal("ResizeObserver", class { observe = vi.fn(); disconnect = vi.fn(); });
@@ -166,7 +168,10 @@ beforeEach(async () => {
   resetCore();
   vi.stubGlobal("fetch", fetchMock);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+});
 
 describe("Mesa de escenarios", () => {
   it("loads the verified graph, the active restrictions and the engine, and describes the network", async () => {
@@ -340,5 +345,74 @@ describe("Mesa de escenarios", () => {
     click.mockRestore();
     await new Promise((resolve) => setTimeout(resolve, 0));
     Object.assign(URL, originales);
+  });
+});
+
+describe("diseño flotante y temas (T43b, S18-S20)", () => {
+  it("shows the map full-bleed under floating panels, without MapLibre's own zoom control", async () => {
+    await abrir();
+    const mapa = screen.getByRole("region", { name: "Mapa del escenario" });
+    expect(mapa).toHaveClass("absolute", "inset-0");
+    const raiz = mapa.closest<HTMLElement>("[data-tema]");
+    expect(raiz).toHaveClass("relative", "h-[100dvh]", "overflow-hidden", "[&_.maplibregl-ctrl-top-left]:hidden");
+    expect(screen.getByRole("complementary", { name: "Herramientas" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Resultados del escenario" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Mapa público" })).toHaveAttribute("href", "/");
+    expect(screen.getByText("Tu cuenta")).toBeInTheDocument();
+  });
+
+  it("uses the map server's bright style with the saved light theme and exposes the light tokens", async () => {
+    window.localStorage.setItem(CLAVE_TEMA, "light");
+    const map = await abrir();
+    expect(map.options.style).toMatch(/\/styles\/bright\.json$/);
+    const raiz = screen.getByRole("heading", { name: "Mesa de escenarios", level: 1 }).closest<HTMLElement>("[data-tema]");
+    expect(raiz).toHaveAttribute("data-tema", "light");
+    expect(raiz!.style.getPropertyValue("--a-fondo")).toBe("#eef2f6");
+    expect(raiz!.style.getPropertyValue("--a-acento")).toBe("#0e7490");
+  });
+
+  it("uses the dark style with the saved dark theme, and the toggle swaps the map style and the tokens", async () => {
+    window.localStorage.setItem(CLAVE_TEMA, "dark");
+    const map = await abrir();
+    expect(map.options.style).toMatch(/\/styles\/dark\.json$/);
+    const raiz = screen.getByRole("heading", { name: "Mesa de escenarios", level: 1 }).closest<HTMLElement>("[data-tema]");
+    expect(raiz!.style.getPropertyValue("--a-fondo")).toBe("#0a0d11");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar a modo claro" }));
+    await waitFor(() => expect(map.setStyle).toHaveBeenCalledWith(expect.stringMatching(/\/styles\/bright\.json$/)));
+    expect(raiz).toHaveAttribute("data-tema", "light");
+    expect(raiz!.style.getPropertyValue("--a-fondo")).toBe("#eef2f6");
+    expect(window.localStorage.getItem(CLAVE_TEMA)).toBe("light");
+  });
+
+  it("keeps the map inside Bolivia and never zooms out past the country", async () => {
+    const map = await abrir();
+    expect(map.options.maxBounds).toEqual(LIMITES_BOLIVIA);
+    expect(map.options.minZoom).toBe(ZOOM_MINIMO_BOLIVIA);
+  });
+
+  it("zooms with the floating controls and goes back to Santa Cruz", async () => {
+    const map = await abrir();
+    const controles = screen.getByRole("group", { name: "Controles del mapa" });
+    fireEvent.click(within(controles).getByRole("button", { name: "Acercar" }));
+    fireEvent.click(within(controles).getByRole("button", { name: "Alejar" }));
+    fireEvent.click(within(controles).getByRole("button", { name: "Volver a Santa Cruz" }));
+    expect(map.zoomIn).toHaveBeenCalledTimes(1);
+    expect(map.zoomOut).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith(expect.objectContaining({ zoom: 13 }));
+  });
+
+  it("shows the location problems of the map controls in the Mesa notice", async () => {
+    await abrir();
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: { getCurrentPosition: (_ok: unknown, error: (e: { code: number }) => void) => error({ code: 1 }) },
+    });
+    try {
+      fireEvent.click(within(screen.getByRole("group", { name: "Controles del mapa" })).getByRole("button", { name: "Mi ubicación" }));
+    } finally {
+      Reflect.deleteProperty(navigator, "geolocation");
+    }
+    expect(await screen.findByRole("status", { name: "Aviso de la Mesa" })).toHaveTextContent("Permití la ubicación en tu navegador para usar este botón.");
   });
 });

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { actualizarTipo, type CambioTipo, type TipoAdmin } from "@/Application/Services/alertaAdmin";
-import { sala } from "@/Presentation/Components/Alerta/Sala/salaStyles";
+import { ui } from "@/Presentation/Components/Alerta/temaAlerta";
 
 const veces = (milesimas: number) => (milesimas / 1000).toLocaleString("es-BO", { maximumFractionDigits: 3 });
 
@@ -60,31 +60,31 @@ export function TipoIncidenteForm({ tipo: inicial }: { tipo: TipoAdmin }) {
   }
 
   return (
-    <form aria-label={`Tipo ${guardado.nombre}`} className={`${sala.panel} grid gap-2 p-3 text-sm`} onSubmit={(event) => void enviar(event)}>
+    <form aria-label={`Tipo ${guardado.nombre}`} className={`${ui.panel} grid gap-2 p-3 text-sm`} onSubmit={(event) => void enviar(event)}>
       <h4 className="m-0 font-semibold">{guardado.nombre}</h4>
-      <span className={`text-xs ${sala.muted}`}>
+      <span className={`text-xs ${ui.tenue}`}>
         {guardado.restriccionRuteo === "Bloqueo" ? "Bloquea el tramo en las rutas" : penaliza ? "Penaliza el tramo en las rutas" : "No cambia las rutas"}
         {guardado.vigenciaHastaResolver ? " · puede quedar vigente hasta que se resuelva" : ""}
       </span>
-      <span className={`text-xs ${resultado ? "text-[#62d69e]" : sala.muted}`} role={resultado ? "status" : undefined}>{textoGuardado(guardado, penaliza)}</span>
+      <span className={`text-xs ${resultado ? "text-[var(--a-acento)]" : ui.tenue}`} role={resultado ? "status" : undefined}>{textoGuardado(guardado, penaliza)}</span>
       <label className="grid gap-1" htmlFor={`${id}-vigencia`}>
         <span className="text-xs">Vigencia por defecto (horas)</span>
-        <input id={`${id}-vigencia`} type="number" inputMode="numeric" step={1} className={sala.control} value={vigencia} onChange={(event) => setVigencia(event.target.value)} />
+        <input id={`${id}-vigencia`} type="number" inputMode="numeric" step={1} className={ui.control} value={vigencia} onChange={(event) => setVigencia(event.target.value)} />
       </label>
       {penaliza && (
         <>
           <label className="grid gap-1" htmlFor={`${id}-factor`}>
             <span className="text-xs">Factor de penalización (milésimas: 1000 = sin recargo, 2000 = el doble de tiempo)</span>
-            <input id={`${id}-factor`} type="number" inputMode="numeric" step={1} className={sala.control} value={factor} onChange={(event) => setFactor(event.target.value)} />
+            <input id={`${id}-factor`} type="number" inputMode="numeric" step={1} className={ui.control} value={factor} onChange={(event) => setFactor(event.target.value)} />
           </label>
           <label className="grid gap-1" htmlFor={`${id}-radio`}>
             <span className="text-xs">Radio de penalización (m)</span>
-            <input id={`${id}-radio`} type="number" inputMode="numeric" step={1} className={sala.control} value={radio} onChange={(event) => setRadio(event.target.value)} />
+            <input id={`${id}-radio`} type="number" inputMode="numeric" step={1} className={ui.control} value={radio} onChange={(event) => setRadio(event.target.value)} />
           </label>
         </>
       )}
-      {error && <p role="alert" className={sala.error}>{error}</p>}
-      <button type="submit" className={`${sala.primary} w-fit`} disabled={pending}>{pending ? "Guardando…" : "Guardar tipo"}</button>
+      {error && <p role="alert" className={ui.error}>{error}</p>}
+      <button type="submit" className={`${ui.primario} w-fit`} disabled={pending}>{pending ? "Guardando…" : "Guardar tipo"}</button>
     </form>
   );
 }

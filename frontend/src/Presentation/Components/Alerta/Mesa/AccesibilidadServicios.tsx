@@ -115,7 +115,7 @@ export function AccesibilidadServicios({ motor, tramos, instante, fuente, servic
   }, [onCapa, vistaMapa, hexagonosLive, servicios]);
 
   const tabClass = (activo: boolean) =>
-    `rounded-md border px-2 py-1 text-xs font-medium ${activo ? "border-[#1f5fd6] bg-[rgba(31,95,214,.1)] text-[#1f5fd6]" : "border-[#d4dbe2] bg-white text-[#132030] hover:bg-[#eef2f6]"}`;
+    `${mesa.tab} ${activo ? mesa.tabOn : mesa.tabOff}`;
 
   return (
     <section aria-labelledby="mesa-acc-titulo" className={`${mesa.panel} grid gap-2`}>
@@ -151,8 +151,8 @@ export function AccesibilidadServicios({ motor, tramos, instante, fuente, servic
             {`Recalculada en tu navegador en ${formatoMs(escenario.ms)} · ${escenario.serviciosEnRed} en red${escenario.serviciosFueraDeRed > 0 ? ` (${escenario.serviciosFueraDeRed} fuera de red)` : ""}`}
           </p>
           {umbralLive && umbralLive.poblacionSobreUmbral !== null && umbralLive.minutos !== null ? (
-            <div className="rounded-lg border border-[#d4dbe2] bg-white p-2 text-xs">
-              <p className="m-0 font-medium text-[#132030]">
+            <div className={`${mesa.item} p-2 text-xs`}>
+              <p className="m-0 font-medium">
                 {`Población a más de ${umbralLive.minutos} min: ${formatoEntero(Math.round(umbralLive.poblacionSobreUmbral))} · sin ruta: ${formatoEntero(Math.round(umbralLive.poblacionSinRuta ?? 0))}`}
               </p>
               {umbralLive.justificacion && <p className={`m-0 mt-0.5 ${mesa.dim}`}>{`Umbral: ${umbralLive.justificacion}`}</p>}
@@ -160,7 +160,7 @@ export function AccesibilidadServicios({ motor, tramos, instante, fuente, servic
           ) : umbralLive ? (
             <p className={`m-0 text-xs ${mesa.muted}`}>{umbralLive.nota}</p>
           ) : null}
-          <div className={`grid gap-0.5 border-t border-[#d4dbe2] pt-1.5 text-[11px] ${mesa.dim}`}>
+          <div className={`grid gap-0.5 border-t border-[var(--a-borde)] pt-1.5 text-[11px] ${mesa.dim}`}>
             <p className="m-0">
               {`Servicios: ${[...new Set(servicios.map((s) => (s.fecha ? `${s.fuente} (${formatoFechaHora(s.fecha)})` : s.fuente)))].join("; ")}`}
             </p>

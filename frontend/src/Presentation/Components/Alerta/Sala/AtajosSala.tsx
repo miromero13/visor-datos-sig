@@ -12,7 +12,7 @@ const ATAJOS: Array<{ accion: string; teclas: string[]; separador?: string }> = 
   { accion: "Mirá esta ayuda", teclas: ["?"] },
 ];
 
-const kbd = "rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#a2afbc]";
+const kbd = "rounded border border-[var(--a-borde-fuerte)] bg-[var(--a-hover)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--a-tenue)]";
 
 export function AtajosSala({ abierta, onCerrar }: { abierta: boolean; onCerrar: () => void }) {
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -38,12 +38,12 @@ export function AtajosSala({ abierta, onCerrar }: { abierta: boolean; onCerrar: 
   return (
     <dialog ref={dialogo} aria-labelledby="atajos-sala-titulo" onCancel={alCancelar} onKeyDown={alPresionar}
       onClick={(e) => { if (e.target === e.currentTarget) onCerrar(); }}
-      className="mt-[90px] w-[560px] max-w-[calc(100vw-32px)] rounded-[14px] border border-white/15 bg-[#12171e] p-[18px] text-[#e7edf3] shadow-[0_30px_80px_rgba(0,0,0,0.6)] backdrop:bg-[rgba(4,6,9,0.6)]">
+      className="mt-[90px] w-[560px] max-w-[calc(100vw-32px)] rounded-[14px] border border-[var(--a-borde-fuerte)] bg-[var(--a-panel)] p-[18px] text-[var(--a-texto)] shadow-[var(--a-sombra)] backdrop:bg-[rgba(4,6,9,0.6)]">
       <h2 id="atajos-sala-titulo" className="m-0 mb-1 text-[17px] font-semibold">Atajos de teclado</h2>
-      <p className="m-0 mb-3 text-[13px] text-[#a2afbc]">Funcionan cuando el foco no está en un campo de texto; Esc y ⌘K funcionan siempre.</p>
+      <p className="m-0 mb-3 text-[13px] text-[var(--a-tenue)]">Funcionan cuando el foco no está en un campo de texto; Esc y ⌘K funcionan siempre.</p>
       <ul className="m-0 grid list-none grid-cols-1 gap-x-[18px] gap-y-1.5 p-0 text-[13px] sm:grid-cols-2">
         {ATAJOS.map((a) => (
-          <li key={a.accion} className="flex items-center justify-between gap-2 border-b border-white/10 py-1">
+          <li key={a.accion} className="flex items-center justify-between gap-2 border-b border-[var(--a-borde)] py-1">
             <span>{a.accion}</span>
             <span className="shrink-0">
               {a.teclas.map((t, i) => (
