@@ -11,15 +11,172 @@ import type { CeldaAccesibilidad } from "@/Infrastructure/Engine/motorEscenarios
  * `Validador` or `Administrador` via `alertaFetch` (cookie/session).
  */
 
+export type EstadoOperativoServicio = "Operativo" | "Parcial" | "FueraDeServicio" | "PorVerificar";
+
+export interface TipoServicioCatalogoApi {
+  codigo: string;
+  nombre: string;
+  descripcion: string | null;
+  icono: string;
+  colorHex: string;
+  enAccesibilidad: boolean;
+  tagOsmQuery: string | null;
+  orden: number;
+  activo: boolean;
+  esSistema: boolean;
+  cantidad?: number | null;
+}
+
 export interface ServicioPublicoApi {
   id: string;
+  idNumero?: number;
   tipo: TipoServicio;
   nombre: string | null;
   lat: number;
   lon: number;
+  direccion?: string | null;
+  referenciaZona?: string | null;
+  telefono?: string | null;
+  horario?: string | null;
+  estadoOperativo?: EstadoOperativoServicio;
+  origen?: "OsmPbf" | "Overpass" | "Manual" | string;
+  verificadoManual?: boolean;
+  notas?: string | null;
+  metadatos?: Record<string, unknown> | null;
+  activo?: boolean;
   fuente: string | null;
   fecha: string | null;
-  osm: string;
+  actualizadoEn?: string | null;
+  osm: string | null;
+}
+
+export interface FiltroServiciosPublicos {
+  tipos?: string[];
+  bbox?: Bbox;
+  q?: string;
+  soloOperativos?: boolean;
+}
+
+export interface PresetCoberturaApi {
+  codigo: string;
+  nombre: string;
+  descripcion: string;
+  sur: number;
+  oeste: number;
+  norte: number;
+  este: number;
+}
+
+export interface PropiedadesHexCobertura {
+  idHex: string;
+  enRedVial: boolean;
+  origen: string;
+  poblacion: number | null;
+}
+
+export interface RespuestaCoberturaHexagonos {
+  resumen: {
+    totalHexagonos: number;
+    enBaseDatos: number;
+    conRedVial: number;
+    soloCobertura: number;
+    expansionPanel: number;
+    truncado: boolean;
+  };
+  presets: PresetCoberturaApi[];
+  hexagonos: GeoJSON.FeatureCollection<GeoJSON.Polygon, PropiedadesHexCobertura> | null;
+}
+
+export interface SolicitudExpandirHexagonos {
+  modo: "preset" | "bbox" | "anillos" | "celdas";
+  preset?: string;
+  bbox?: { sur: number; oeste: number; norte: number; este: number };
+  lat?: number;
+  lon?: number;
+  anillosK?: number;
+  celdas?: string[];
+  fuente?: string;
+}
+
+export interface RespuestaExpandirHexagonos {
+  solicitados: number;
+  agregados: number;
+  yaExistentes: number;
+  conRedVial: number;
+  sinRedVial: number;
+  requiereRecompilarGrafo: boolean;
+  nota: string;
+}
+
+export interface ItemPrevisualizacionSyncApi {
+  accion: "Nuevo" | "Actualizable" | "ProtegidoManual" | "SinCambios";
+  motivo: string | null;
+  osmTipo: "N" | "W" | "R";
+  osmId: number;
+  tipo: string;
+  nombre: string | null;
+  lat: number;
+  lon: number;
+  direccion: string | null;
+  referenciaZona: string | null;
+  telefono: string | null;
+  horario: string | null;
+  metadatosJson: string | null;
+  idExistente: number | null;
+}
+
+export interface RespuestaPrevisualizacionSyncApi {
+  resumen: {
+    totalConsultados: number;
+    nuevos: number;
+    actualizables: number;
+    protegidosManuales: number;
+    sinCambios: number;
+  };
+  fuente: string;
+  consultadoEn: string;
+  items: ItemPrevisualizacionSyncApi[];
+}
+
+export interface RespuestaAplicarSyncApi {
+  insertados: number;
+  actualizados: number;
+  omitidosProtegidos: number;
+}
+
+export interface DireccionGeocodificadaApi {
+  direccion: string | null;
+  referenciaZona: string | null;
+  displayName: string | null;
+  enCache: boolean;
+}
+
+export interface SolicitudServicioAdmin {
+  tipo: string;
+  nombre: string;
+  lat: number;
+  lon: number;
+  direccion?: string | null;
+  referenciaZona?: string | null;
+  telefono?: string | null;
+  horario?: string | null;
+  estadoOperativo?: EstadoOperativoServicio;
+  notas?: string | null;
+  metadatos?: Record<string, unknown> | null;
+  verificadoManual?: boolean;
+  fuente?: string | null;
+}
+
+export interface SolicitudTipoServicioAdmin {
+  codigo?: string;
+  nombre: string;
+  descripcion?: string | null;
+  icono?: string;
+  colorHex: string;
+  enAccesibilidad: boolean;
+  tagOsmQuery?: string | null;
+  orden?: number;
+  activo?: boolean;
 }
 
 export interface RespuestaServiciosPublicos {
@@ -185,9 +342,156 @@ async function leerEquipo<T>(path: string, init?: RequestInit): Promise<T> {
   return ((await response.json()) as { data: T }).data;
 }
 
-/** Public list of emergency services (Hospital, Bomberos) with source and date (D8). */
-export function getServiciosPublicos(signal?: AbortSignal): Promise<RespuestaServiciosPublicos> {
-  return leerPublico<RespuestaServiciosPublicos>("/api/public/servicios", "No pudimos consultar los servicios de emergencia.", signal);
+/** Public catalog of active service categories with item counts. */
+export async function getTiposServicioPublicos(signal?: AbortSignal): Promise<TipoServicioCatalogoApi[]> {
+  const data = await leerPublico<{ items: TipoServicioCatalogoApi[] }>(
+    "/api/public/tipos-servicio",
+    "No pudimos consultar el catálogo de servicios.",
+    signal,
+  );
+  return data.items ?? [];
+}
+
+/** Public list of services (all active categories or filtered by `tipos`, `bbox`, `q`, `soloOperativos`). */
+export function getServiciosPublicos(
+  filtroOrSignal?: FiltroServiciosPublicos | AbortSignal,
+  signal?: AbortSignal,
+): Promise<RespuestaServiciosPublicos> {
+  const esSignal = typeof AbortSignal !== "undefined" && filtroOrSignal instanceof AbortSignal;
+  const filtro = esSignal ? undefined : (filtroOrSignal as FiltroServiciosPublicos | undefined);
+  const sig = esSignal ? filtroOrSignal : signal;
+  const params = new URLSearchParams();
+  if (filtro?.tipos?.length) params.set("tipos", filtro.tipos.join(","));
+  if (filtro?.bbox) params.set("bbox", filtro.bbox.map(round).join(","));
+  if (filtro?.q?.trim()) params.set("q", filtro.q.trim());
+  if (filtro?.soloOperativos) params.set("soloOperativos", "true");
+  const qs = params.toString();
+  return leerPublico<RespuestaServiciosPublicos>(
+    qs ? `/api/public/servicios?${qs}` : "/api/public/servicios",
+    "No pudimos consultar los servicios de emergencia.",
+    sig,
+  );
+}
+
+/** H3 coverage summary and polygons filtered by optional `bbox` (`Validador` | `Administrador`). */
+export function getCoberturaHexagonos(bbox?: Bbox, incluirGeometria = true): Promise<RespuestaCoberturaHexagonos> {
+  const params = new URLSearchParams({ incluirGeometria: String(incluirGeometria) });
+  if (bbox) params.set("bbox", bbox.map(round).join(","));
+  return leerEquipo<RespuestaCoberturaHexagonos>(`/api/analisis/hexagonos/cobertura?${params}`);
+}
+
+/** Expands H3 resolution-9 hexagons by preset, bbox, rings or cell list (`Administrador`). */
+export function expandirHexagonos(solicitud: SolicitudExpandirHexagonos): Promise<RespuestaExpandirHexagonos> {
+  return leerEquipo<RespuestaExpandirHexagonos>("/api/admin/hexagonos/expandir", {
+    method: "POST",
+    body: JSON.stringify(solicitud),
+  });
+}
+
+/** Removes manually expanded H3 hexagons (never deletes WorldPop base cells, `Administrador`). */
+export function quitarExpansionHexagonos(solicitud: {
+  celdas?: string[];
+  bbox?: { sur: number; oeste: number; norte: number; este: number };
+}): Promise<{ eliminados: number; nota: string }> {
+  return leerEquipo<{ eliminados: number; nota: string }>("/api/admin/hexagonos/quitar-expansion", {
+    method: "POST",
+    body: JSON.stringify(solicitud),
+  });
+}
+
+/** Admin catalog of all service categories (active and inactive, `Administrador`). */
+export async function getTiposServicioAdmin(): Promise<TipoServicioCatalogoApi[]> {
+  return (await leerEquipo<{ items: TipoServicioCatalogoApi[] }>("/api/admin/tipos-servicio")).items ?? [];
+}
+
+export function crearTipoServicioAdmin(solicitud: SolicitudTipoServicioAdmin): Promise<TipoServicioCatalogoApi> {
+  return leerEquipo<TipoServicioCatalogoApi>("/api/admin/tipos-servicio", {
+    method: "POST",
+    body: JSON.stringify(solicitud),
+  });
+}
+
+export function actualizarTipoServicioAdmin(codigo: string, solicitud: SolicitudTipoServicioAdmin): Promise<TipoServicioCatalogoApi> {
+  return leerEquipo<TipoServicioCatalogoApi>(`/api/admin/tipos-servicio/${encodeURIComponent(codigo)}`, {
+    method: "PUT",
+    body: JSON.stringify(solicitud),
+  });
+}
+
+/** Operational list of services with filters (`Validador` | `Administrador`). */
+export function getServiciosAdmin(filtro?: {
+  tipo?: string;
+  estado?: string;
+  origen?: string;
+  q?: string;
+  incluirInactivos?: boolean;
+}): Promise<{ items: ServicioPublicoApi[]; resumen: { total: number; activos: number; verificadosManuales: number; conDireccion: number } }> {
+  const params = new URLSearchParams();
+  if (filtro?.tipo) params.set("tipo", filtro.tipo);
+  if (filtro?.estado) params.set("estado", filtro.estado);
+  if (filtro?.origen) params.set("origen", filtro.origen);
+  if (filtro?.q?.trim()) params.set("q", filtro.q.trim());
+  if (filtro?.incluirInactivos !== undefined) params.set("incluirInactivos", String(filtro.incluirInactivos));
+  const qs = params.toString();
+  return leerEquipo(qs ? `/api/admin/servicios?${qs}` : "/api/admin/servicios");
+}
+
+export function crearServicioAdmin(solicitud: SolicitudServicioAdmin): Promise<ServicioPublicoApi> {
+  return leerEquipo<ServicioPublicoApi>("/api/admin/servicios", {
+    method: "POST",
+    body: JSON.stringify(solicitud),
+  });
+}
+
+export function actualizarServicioAdmin(id: number, solicitud: SolicitudServicioAdmin): Promise<ServicioPublicoApi> {
+  return leerEquipo<ServicioPublicoApi>(`/api/admin/servicios/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(solicitud),
+  });
+}
+
+export function cambiarActivoServicioAdmin(id: number, activo: boolean): Promise<ServicioPublicoApi> {
+  return leerEquipo<ServicioPublicoApi>(`/api/admin/servicios/${id}/activo`, {
+    method: "PATCH",
+    body: JSON.stringify({ activo }),
+  });
+}
+
+export function geocodificarInversaAdmin(lat: number, lon: number): Promise<DireccionGeocodificadaApi | null> {
+  return leerEquipo<DireccionGeocodificadaApi | null>("/api/admin/servicios/geocodificar-inversa", {
+    method: "POST",
+    body: JSON.stringify({ lat, lon }),
+  });
+}
+
+export function previsualizarSyncServiciosAdmin(solicitud: {
+  tipos?: string[];
+  preset?: string;
+  bbox?: { sur: number; oeste: number; norte: number; este: number };
+}): Promise<RespuestaPrevisualizacionSyncApi> {
+  return leerEquipo<RespuestaPrevisualizacionSyncApi>("/api/admin/servicios/sincronizar/previsualizar", {
+    method: "POST",
+    body: JSON.stringify(solicitud),
+  });
+}
+
+export function aplicarSyncServiciosAdmin(items: Array<{
+  osmTipo: string;
+  osmId: number;
+  tipo: string;
+  nombre: string | null;
+  lat: number;
+  lon: number;
+  direccion: string | null;
+  referenciaZona: string | null;
+  telefono: string | null;
+  horario: string | null;
+  metadatosJson: string | null;
+}>): Promise<RespuestaAplicarSyncApi> {
+  return leerEquipo<RespuestaAplicarSyncApi>("/api/admin/servicios/sincronizar/aplicar", {
+    method: "POST",
+    body: JSON.stringify({ items }),
+  });
 }
 
 /** Public accessibility (`Actual` vs `Base`) with source and date (D8). */

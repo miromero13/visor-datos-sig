@@ -9,9 +9,23 @@ import { emptyFeatureCollection, upsertGeoJson } from "./overlays";
 export type ModoAccesibilidad = "minutos" | "diferencia";
 
 export const CAPA_ACCESIBILIDAD = "analisis-accesibilidad-fill";
+export const CAPA_COBERTURA_HEX = "analisis-cobertura-hex-fill";
 export const CAPA_SERVICIOS = "analisis-servicios-circle";
 export const CAPA_CONCENTRACION = "analisis-concentracion-fill";
 export const CAPA_SUSCEPTIBILIDAD = "analisis-susceptibilidad-line";
+
+const COLORES_SERVICIO_BASE: Record<string, string> = {
+  Hospital: "#e11d48",
+  Clinica: "#db2777",
+  Bomberos: "#ea580c",
+  Policia: "#2563eb",
+  Hidrante: "#0284c7",
+  Colegio: "#7c3aed",
+  Albergue: "#0d9488",
+  PuntoAgua: "#0891b2",
+  Farmacia: "#16a34a",
+  Surtidor: "#d97706",
+};
 
 const colorMinutos = [
   "case",
@@ -67,10 +81,55 @@ export function dibujarAccesibilidadHexagonos(
   }
 }
 
-/** Draws hospitals (crimson) and fire stations (orange) as points. */
+/** Draws H3 coverage hexagons distinguishing active road-graph cells from expanded coverage cells. */
+export function dibujarCoberturaHexagonos(map: GLMap, hexagonos: GeoJSON.FeatureCollection | null) {
+  upsertGeoJson(map, "analisis-cobertura-hex", hexagonos ?? emptyFeatureCollection, [
+    {
+      id: CAPA_COBERTURA_HEX,
+      type: "fill",
+      paint: {
+        "fill-color": [
+          "case",
+          ["==", ["get", "enRedVial"], true], "#22d3ee",
+          "#a855f7",
+        ] as unknown as string,
+        "fill-opacity": [
+          "case",
+          ["==", ["get", "enRedVial"], true], 0.14,
+          0.22,
+        ] as unknown as number,
+      },
+    },
+    {
+      id: "analisis-cobertura-hex-outline",
+      type: "line",
+      paint: {
+        "line-color": [
+          "case",
+          ["==", ["get", "enRedVial"], true], "#38bdf8",
+          "#c084fc",
+        ] as unknown as string,
+        "line-width": 0.9,
+        "line-opacity": 0.55,
+      },
+    },
+  ]);
+}
+
+/** Draws emergency services and infrastructure points with data-driven category colors and zoom-scaled radii. */
 export function dibujarServiciosEmergencia(
   map: GLMap,
-  servicios: Array<{ id: string; tipo: string; nombre: string; lat: number; lon: number }> | null,
+  servicios: Array<{
+    id: string;
+    tipo: string;
+    nombre: string | null;
+    lat: number;
+    lon: number;
+    direccion?: string | null;
+    referenciaZona?: string | null;
+    estadoOperativo?: string;
+  }> | null,
+  coloresPorTipo?: Readonly<Record<string, string>>,
 ) {
   upsertGeoJson(
     map,
@@ -82,7 +141,15 @@ export function dibujarServiciosEmergencia(
             type: "Feature",
             id: s.id,
             geometry: { type: "Point", coordinates: [s.lon, s.lat] },
-            properties: { id: s.id, tipo: s.tipo, nombre: s.nombre },
+            properties: {
+              id: s.id,
+              tipo: s.tipo,
+              nombre: s.nombre ?? `${s.tipo} #${s.id}`,
+              direccion: s.direccion ?? "",
+              referenciaZona: s.referenciaZona ?? "",
+              estadoOperativo: s.estadoOperativo ?? "PorVerificar",
+              color: coloresPorTipo?.[s.tipo] ?? COLORES_SERVICIO_BASE[s.tipo] ?? "#0ea5e9",
+            },
           })),
         }
       : emptyFeatureCollection,
@@ -91,10 +158,17 @@ export function dibujarServiciosEmergencia(
         id: CAPA_SERVICIOS,
         type: "circle",
         paint: {
-          "circle-radius": 6,
-          "circle-color": ["match", ["get", "tipo"], "Hospital", "#e11d48", "#ea580c"] as unknown as string,
-          "circle-stroke-color": "#ffffff",
-          "circle-stroke-width": 2,
+          "circle-radius": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            10, 3.5,
+            13, 6,
+            16, 8.5,
+          ] as unknown as number,
+          "circle-color": ["coalesce", ["get", "color"], "#0ea5e9"] as unknown as string,
+          "circle-stroke-color": "#0a0d11",
+          "circle-stroke-width": 1.8,
         },
       },
     ],

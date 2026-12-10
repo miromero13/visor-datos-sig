@@ -3,6 +3,13 @@ import { Link, useNavigate } from "react-router-dom";
 import type { Map as GLMap } from "maplibre-gl";
 import type { CuentaAlerta } from "@/Application/Services/alertaAuth";
 import { getCatalogo, type CatalogoIncidentes } from "@/Application/Services/alertaPublic";
+import {
+  getServiciosPublicos,
+  getTiposServicioPublicos,
+  type ServicioPublicoApi,
+  type TipoServicioCatalogoApi,
+} from "@/Application/Services/alertaAnalisis";
+import { CAPA_SERVICIOS, dibujarServiciosEmergencia } from "@/Infrastructure/Maps/analisisLayers";
 import { ROLES_REVISORES, type RestriccionSinRemapear, type TramosGeoJson } from "@/Application/Services/alertaEquipo";
 import { cargarAlertaCore } from "@/Infrastructure/Engine/alertaCore";
 import { crearCacheGrafo } from "@/Infrastructure/Storage/grafoCache";
@@ -82,6 +89,12 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
   const [capasAbiertas, setCapasAbiertas] = useState(false);
   const [ayudaAbierta, setAyudaAbierta] = useState(false);
   const [capasVisibles, setCapasVisibles] = useState(TODAS_LAS_CAPAS);
+  const [tiposServicio, setTiposServicio] = useState<TipoServicioCatalogoApi[]>([]);
+  const [serviciosVisibles, setServiciosVisibles] = useState<Record<string, boolean>>({});
+  const [serviciosMapa, setServiciosMapa] = useState<ServicioPublicoApi[]>([]);
+  const [servicioSeleccionado, setServicioSeleccionado] = useState<ServicioPublicoApi | null>(null);
+  const serviciosMapaRef = useRef<ServicioPublicoApi[]>([]);
+  serviciosMapaRef.current = serviciosMapa;
   const navigate = useNavigate();
   const hora = useHoraSantaCruz();
   const [deps] = useState<DependenciasMotorSala>(() => dependenciasMotor ?? { cargarMotor: cargarAlertaCore, cache: crearCacheGrafo() });
@@ -102,10 +115,22 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
         setRemapeo({ ...remapeo, tramos: tramos.includes(ajuste.idTramo) ? tramos.filter((t) => t !== ajuste.idTramo) : [...tramos, ajuste.idTramo] });
         return;
       }
-      const hits = mapRef.current?.queryRenderedFeatures([screen.x, screen.y], { layers: [CAPA_SALA, CAPA_ORDENES] }) ?? [];
-      // An incident point wins over the ring of its order.
-      const hit = hits.find((h) => h.layer?.id !== CAPA_ORDENES) ?? hits[0];
+      const hits = mapRef.current?.queryRenderedFeatures([screen.x, screen.y], { layers: [CAPA_SALA, CAPA_ORDENES, CAPA_SERVICIOS] }) ?? [];
+      // An incident point wins over the ring of its order or service markers.
+      const hit = hits.find((h) => h.layer?.id === CAPA_SALA)
+        ?? hits.find((h) => h.layer?.id === CAPA_ORDENES)
+        ?? hits[0];
       if (!hit?.properties?.id) return;
+      if (hit.layer?.id === CAPA_SERVICIOS) {
+        const encontrado = serviciosMapaRef.current.find((sv) => sv.id === String(hit.properties?.id));
+        if (encontrado) {
+          setSeleccionado(null);
+          setOrdenSeleccionada(null);
+          setServicioSeleccionado(encontrado);
+        }
+        return;
+      }
+      setServicioSeleccionado(null);
       if (hit.layer?.id === CAPA_ORDENES) { setOrdenSeleccionada(String(hit.properties.id)); return; }
       setOrdenSeleccionada(null);
       setSeleccionado(String(hit.properties.id));
@@ -128,7 +153,30 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
 
   useEffect(() => {
     getCatalogo().then(setCatalogo).catch(() => { /* filters by category stay empty */ });
+    getTiposServicioPublicos().then(setTiposServicio).catch(() => { /* service layers remain optional */ });
   }, []);
+
+  // Load only toggled service categories (opt-in keeps initial load fast and clean).
+  useEffect(() => {
+    const activos = Object.entries(serviciosVisibles).filter(([, v]) => v).map(([k]) => k);
+    if (activos.length === 0) {
+      setServiciosMapa([]);
+      return;
+    }
+    const controller = new AbortController();
+    getServiciosPublicos({ tipos: activos }, controller.signal)
+      .then((res) => { if (!controller.signal.aborted) setServiciosMapa(res.items ?? []); })
+      .catch(() => { if (!controller.signal.aborted) setServiciosMapa([]); });
+    return () => controller.abort();
+  }, [serviciosVisibles]);
+
+  // Draw active service markers with dynamic catalog colors.
+  useEffect(() => {
+    if (!map) return;
+    const colores: Record<string, string> = {};
+    for (const t of tiposServicio) colores[t.codigo] = t.colorHex;
+    dibujarServiciosEmergencia(map, serviciosMapa.length > 0 ? serviciosMapa : null, colores);
+  }, [map, serviciosMapa, tiposServicio, styleVersion]);
 
   // One effect, in drawing order: segment lines below the incident points.
   useEffect(() => {
@@ -185,6 +233,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
   const cerrarDetalle = () => {
     setSeleccionado(null);
     setOrdenSeleccionada(null);
+    setServicioSeleccionado(null);
   };
   const verPunto = (lat: number, lon: number) => map?.easeTo({ center: [lon, lat], zoom: 17 });
   const observadas = s.ordenesAbiertas?.filter((o) => o.estado === "Observada").length ?? 0;
@@ -336,13 +385,42 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
             </section>
           )}
 
+          {servicioSeleccionado && !conDetalle && (
+            <section aria-label="Detalle del servicio" className={`${sala.panel} relative grid gap-1.5 p-3 pt-9 text-xs`}>
+              <button type="button" aria-label="Cerrar detalle de servicio" className="absolute right-2 top-2 grid size-8 place-items-center rounded-lg text-[#a2afbc] hover:bg-white/10" onClick={() => setServicioSeleccionado(null)}>
+                <span aria-hidden="true" className="text-lg leading-none">×</span>
+              </button>
+              <span className="w-fit rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] font-medium text-[#5fd4e6]">
+                {tiposServicio.find((t) => t.codigo === servicioSeleccionado.tipo)?.nombre ?? servicioSeleccionado.tipo}
+              </span>
+              <h3 className="m-0 text-sm font-semibold text-[#e7edf3]">{servicioSeleccionado.nombre ?? `${servicioSeleccionado.tipo} #${servicioSeleccionado.id}`}</h3>
+              <p className="m-0 text-[#cbd5e1]">
+                <strong>Dirección: </strong>
+                {servicioSeleccionado.direccion || "Sin dirección registrada (a verificar)"}
+              </p>
+              {servicioSeleccionado.referenciaZona && <p className={`m-0 ${sala.muted}`}>Zona: {servicioSeleccionado.referenciaZona}</p>}
+              {servicioSeleccionado.telefono && <p className={`m-0 ${sala.muted}`}>Teléfono: {servicioSeleccionado.telefono}</p>}
+              {servicioSeleccionado.horario && <p className={`m-0 ${sala.muted}`}>Horario: {servicioSeleccionado.horario}</p>}
+              <p className={`m-0 ${sala.dim}`}>
+                Estado: {servicioSeleccionado.estadoOperativo ?? "PorVerificar"} · Origen: {servicioSeleccionado.origen ?? "OSM"}
+                {servicioSeleccionado.verificadoManual ? " · Verificado manual" : ""}
+              </p>
+              {servicioSeleccionado.notas && <p className={`m-0 ${sala.muted}`}>{servicioSeleccionado.notas}</p>}
+              {revisa && (
+                <div className="mt-1 flex gap-2">
+                  <Link to="/panel/admin?tab=servicios" className="text-[#5fd4e6] underline">Editar o actualizar dirección</Link>
+                </div>
+              )}
+            </section>
+          )}
+
           {vista === "ordenes" && revisa ? (
             <OrdenesPanel version={s.version} seleccionada={ordenSeleccionada} onSeleccionar={abrirOrden} />
           ) : vista === "lluvia" && revisa ? (
             <LluviaPanel version={s.version} onVerPunto={verPunto} onHecho={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }} />
           ) : vista === "analisis" && revisa ? (
             <Suspense fallback={<p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando análisis…</p>}>
-              <AnalisisPanel map={map} styleVersion={styleVersion} catalogo={catalogo} />
+              <AnalisisPanel map={map} styleVersion={styleVersion} catalogo={catalogo} administra={administra} />
             </Suspense>
           ) : (<>
           <h3 className={`${sala.label} m-0`}>En cola</h3>
@@ -405,6 +483,14 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
           visibles={capasVisibles}
           onCambiar={(grupo, visible) => setCapasVisibles((previas) => ({ ...previas, [grupo]: visible }))}
           grupos={revisa ? ["incidentes", "restricciones", "ordenes", "ejecuciones"] : ["incidentes", "restricciones"]}
+          tiposServicio={tiposServicio}
+          serviciosVisibles={serviciosVisibles}
+          onCambiarServicio={(codigo, visible) => setServiciosVisibles((prev) => ({ ...prev, [codigo]: visible }))}
+          onCambiarTodosServicios={(visible) => {
+            const next: Record<string, boolean> = {};
+            for (const t of tiposServicio) next[t.codigo] = visible;
+            setServiciosVisibles(next);
+          }}
         />
       </div>
       <PaletaComandos

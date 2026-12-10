@@ -2,11 +2,12 @@ import { getServiciosPublicos } from "./alertaAnalisis";
 import type { Punto } from "./escenarios";
 
 /**
- * Emergency service locations (hospitals, fire stations) for accessibility in the Mesa de escenarios (E9.1).
+ * Emergency service and critical infrastructure locations (hospitals, clinics, fire stations, police, hydrants,
+ * schools, shelters, water points, pharmacies, fuel stations, plus admin-defined categories).
  * Reads `GET /api/public/servicios` (D8); when the database has none loaded yet, reports the API note honestly
  * without inventing locations (S5).
  */
-export type TipoServicio = "Hospital" | "Bomberos";
+export type TipoServicio = string;
 export interface ServicioEmergencia extends Punto {
   id: string;
   nombre: string;
@@ -14,6 +15,14 @@ export interface ServicioEmergencia extends Punto {
   /** Data source and date, shown with the result (D8). */
   fuente: string;
   fecha: string;
+  direccion?: string | null;
+  referenciaZona?: string | null;
+  telefono?: string | null;
+  horario?: string | null;
+  estadoOperativo?: string;
+  origen?: string;
+  verificadoManual?: boolean;
+  notas?: string | null;
 }
 export type EstadoServicios = { disponible: true; servicios: ServicioEmergencia[]; fuente: string | null; fecha: string | null } | { disponible: false; motivo: string };
 export interface FuenteServicios { listar(): Promise<EstadoServicios> }
@@ -36,6 +45,14 @@ export const fuenteServiciosApi: FuenteServicios = {
         lon: s.lon,
         fuente: s.fuente ?? res.fuente ?? "OpenStreetMap",
         fecha: s.fecha ?? res.fecha ?? "",
+        direccion: s.direccion,
+        referenciaZona: s.referenciaZona,
+        telefono: s.telefono,
+        horario: s.horario,
+        estadoOperativo: s.estadoOperativo,
+        origen: s.origen,
+        verificadoManual: s.verificadoManual,
+        notas: s.notas,
       })),
       fuente: res.fuente,
       fecha: res.fecha,

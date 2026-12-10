@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import type { Map as GLMap } from "maplibre-gl";
-import { getAccesibilidadPublica, type RespuestaAccesibilidad } from "@/Application/Services/alertaAnalisis";
+import {
+  getAccesibilidadPublica,
+  getTiposServicioPublicos,
+  type RespuestaAccesibilidad,
+  type TipoServicioCatalogoApi,
+} from "@/Application/Services/alertaAnalisis";
 import type { TipoServicio } from "@/Application/Services/serviciosEmergencia";
 import { dibujarAccesibilidadHexagonos, type ModoAccesibilidad } from "@/Infrastructure/Maps/analisisLayers";
 import { formatoEntero, formatoFechaHora } from "./Mesa/mesaFormato";
@@ -10,16 +15,34 @@ interface Props {
   styleVersion: number;
 }
 
+const TIPOS_ACC_FALLBACK: Array<{ codigo: TipoServicio; nombre: string }> = [
+  { codigo: "Hospital", nombre: "Hospitales" },
+  { codigo: "Bomberos", nombre: "Bomberos" },
+];
+
 /**
  * Public read-only accessibility layer (D8, E9.1, V26) over `GET /api/public/accesibilidad` (no session required).
  * Lazy-loaded from `AlertaMapPage` when the visitor turns the layer on.
  */
 export default function PublicAccessibilityPanel({ map, styleVersion }: Props) {
+  const [tiposAcc, setTiposAcc] = useState<Array<{ codigo: TipoServicio; nombre: string }>>(TIPOS_ACC_FALLBACK);
   const [servicio, setServicio] = useState<TipoServicio>("Hospital");
   const [modo, setModo] = useState<ModoAccesibilidad>("minutos");
   const [datos, setDatos] = useState<RespuestaAccesibilidad | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getTiposServicioPublicos(controller.signal)
+      .then((items: TipoServicioCatalogoApi[]) => {
+        if (controller.signal.aborted) return;
+        const accesibles = items.filter((t) => t.activo && t.enAccesibilidad).map((t) => ({ codigo: t.codigo, nombre: t.nombre }));
+        if (accesibles.length > 0) setTiposAcc(accesibles);
+      })
+      .catch(() => { /* keep fallback */ });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -62,9 +85,9 @@ export default function PublicAccessibilityPanel({ map, styleVersion }: Props) {
   return (
     <div className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Tipo de servicio">
-        {(["Hospital", "Bomberos"] as TipoServicio[]).map((tipo) => (
-          <button key={tipo} type="button" aria-pressed={servicio === tipo} className={pill(servicio === tipo)} onClick={() => setServicio(tipo)}>
-            {tipo === "Hospital" ? "Hospitales" : "Bomberos"}
+        {tiposAcc.map((tipo) => (
+          <button key={tipo.codigo} type="button" aria-pressed={servicio === tipo.codigo} className={pill(servicio === tipo.codigo)} onClick={() => setServicio(tipo.codigo)}>
+            {tipo.nombre}
           </button>
         ))}
         <button type="button" aria-pressed={modo === "minutos"} className={pill(modo === "minutos")} onClick={() => setModo("minutos")}>Minutos</button>

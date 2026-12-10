@@ -1,12 +1,17 @@
-import { useEffect, useState } from "react";
-import type { Map as GLMap } from "maplibre-gl";
+import { useCallback, useEffect, useState } from "react";
+import type { Map as GLMap, MapMouseEvent } from "maplibre-gl";
 import {
+  expandirHexagonos,
   getAccesibilidadEquipo,
+  getCoberturaHexagonos,
   getConcentracion,
   getSusceptibilidad,
+  getTiposServicioPublicos,
   listarEscenarios,
+  quitarExpansionHexagonos,
   type EscenarioResumen,
   type RespuestaAccesibilidad,
+  type RespuestaCoberturaHexagonos,
   type RespuestaConcentracion,
   type RespuestaSusceptibilidad,
 } from "@/Application/Services/alertaAnalisis";
@@ -14,6 +19,7 @@ import type { Bbox, CatalogoIncidentes } from "@/Application/Services/alertaPubl
 import type { TipoServicio } from "@/Application/Services/serviciosEmergencia";
 import {
   dibujarAccesibilidadHexagonos,
+  dibujarCoberturaHexagonos,
   dibujarConcentracionGi,
   dibujarSusceptibilidadTramos,
   type ModoAccesibilidad,
@@ -21,13 +27,19 @@ import {
 import { formatoEntero, formatoFechaHora, formatoMs } from "../Mesa/mesaFormato";
 import { sala } from "./salaStyles";
 
-type CapaActiva = "accesibilidad" | "concentracion" | "susceptibilidad";
+type CapaActiva = "accesibilidad" | "cobertura" | "concentracion" | "susceptibilidad";
 
 interface Props {
   map: GLMap | null;
   styleVersion: number;
   catalogo: CatalogoIncidentes | null;
+  administra?: boolean;
 }
+
+const TIPOS_ACC_FALLBACK: Array<{ codigo: TipoServicio; nombre: string }> = [
+  { codigo: "Hospital", nombre: "Hospitales" },
+  { codigo: "Bomberos", nombre: "Bomberos" },
+];
 
 const isoFecha = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -36,10 +48,11 @@ const isoFecha = (d: Date) => d.toISOString().slice(0, 10);
  * Requires `Validador` or `Administrador`. Draws accessibility H3 hexagons, Gi* concentration zones, or AHP
  * flood-susceptibility segments onto the Sala map, always showing sources, dates (D8) and honest method notes.
  */
-export default function AnalisisPanel({ map, styleVersion, catalogo }: Props) {
+export default function AnalisisPanel({ map, styleVersion, catalogo, administra = false }: Props) {
   const [capa, setCapa] = useState<CapaActiva>("accesibilidad");
 
   // Accessibility state
+  const [tiposAcc, setTiposAcc] = useState<Array<{ codigo: TipoServicio; nombre: string }>>(TIPOS_ACC_FALLBACK);
   const [servicio, setServicio] = useState<TipoServicio>("Hospital");
   const [escenario, setEscenario] = useState<string>("Actual");
   const [modo, setModo] = useState<ModoAccesibilidad>("minutos");
@@ -47,6 +60,15 @@ export default function AnalisisPanel({ map, styleVersion, catalogo }: Props) {
   const [acc, setAcc] = useState<RespuestaAccesibilidad | null>(null);
   const [accCargando, setAccCargando] = useState(false);
   const [accError, setAccError] = useState("");
+
+  // H3 coverage & interactive expansion state
+  const [cobertura, setCobertura] = useState<RespuestaCoberturaHexagonos | null>(null);
+  const [cobCargando, setCobCargando] = useState(false);
+  const [cobError, setCobError] = useState("");
+  const [cobMensaje, setCobMensaje] = useState("");
+  const [expandiendo, setExpandiendo] = useState(false);
+  const [modoAnillos, setModoAnillos] = useState(false);
+  const [anillosK, setAnillosK] = useState(3);
 
   // Gi* concentration state
   const [desde, setDesde] = useState(() => isoFecha(new Date(Date.now() - 30 * 86_400_000)));
@@ -66,8 +88,64 @@ export default function AnalisisPanel({ map, styleVersion, catalogo }: Props) {
     listarEscenarios()
       .then((lista) => { if (activo) setEscenarios(lista); })
       .catch(() => { /* keep Base and Actual selectable */ });
+    getTiposServicioPublicos()
+      .then((items) => {
+        if (!activo) return;
+        const accTipos = items.filter((t) => t.activo && t.enAccesibilidad).map((t) => ({ codigo: t.codigo, nombre: t.nombre }));
+        if (accTipos.length > 0) setTiposAcc(accTipos);
+      })
+      .catch(() => { /* keep fallback */ });
     return () => { activo = false; };
   }, []);
+
+  const cargarCobertura = useCallback(async () => {
+    setCobCargando(true);
+    setCobError("");
+    try {
+      let bbox: Bbox | undefined;
+      if (map?.getBounds) {
+        const b = map.getBounds();
+        bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+      }
+      const resp = await getCoberturaHexagonos(bbox, true);
+      setCobertura(resp);
+    } catch (err) {
+      setCobertura(null);
+      setCobError(err instanceof Error && err.message ? err.message : "No pudimos consultar la cobertura H3.");
+    } finally {
+      setCobCargando(false);
+    }
+  }, [map]);
+
+  useEffect(() => {
+    if (capa !== "cobertura") {
+      setModoAnillos(false);
+      return;
+    }
+    void cargarCobertura();
+  }, [capa, cargarCobertura]);
+
+  // Interactive click-to-expand rings on the map when active.
+  useEffect(() => {
+    if (!map || !modoAnillos || !administra) return;
+    const onMapClick = (e: MapMouseEvent) => {
+      const { lat, lng } = e.lngLat;
+      setExpandiendo(true);
+      setCobError("");
+      setCobMensaje("");
+      expandirHexagonos({ modo: "anillos", lat, lon: lng, anillosK })
+        .then((res) => {
+          setCobMensaje(res.nota);
+          return cargarCobertura();
+        })
+        .catch((err: unknown) => {
+          setCobError(err instanceof Error && err.message ? err.message : "No pudimos expandir los hexágonos.");
+        })
+        .finally(() => setExpandiendo(false));
+    };
+    map.on?.("click", onMapClick);
+    return () => { map.off?.("click", onMapClick); };
+  }, [map, modoAnillos, administra, anillosK, cargarCobertura]);
 
   useEffect(() => {
     if (capa !== "accesibilidad") return;
@@ -91,19 +169,64 @@ export default function AnalisisPanel({ map, styleVersion, catalogo }: Props) {
   useEffect(() => {
     if (!map) return;
     dibujarAccesibilidadHexagonos(map, capa === "accesibilidad" ? (acc?.hexagonos ?? null) : null, modo);
+    dibujarCoberturaHexagonos(map, capa === "cobertura" ? (cobertura?.hexagonos ?? null) : null);
     dibujarConcentracionGi(map, capa === "concentracion" ? (conc?.zonas ?? null) : null);
     dibujarSusceptibilidadTramos(map, capa === "susceptibilidad" ? (susc?.tramos ?? null) : null);
-  }, [map, capa, acc, modo, conc, susc, styleVersion]);
+  }, [map, capa, acc, modo, cobertura, conc, susc, styleVersion]);
 
   // Clear all analysis layers when leaving the Análisis tab.
   useEffect(() => {
     return () => {
       if (!map) return;
       dibujarAccesibilidadHexagonos(map, null, "minutos");
+      dibujarCoberturaHexagonos(map, null);
       dibujarConcentracionGi(map, null);
       dibujarSusceptibilidadTramos(map, null);
     };
   }, [map]);
+
+  const ejecutarExpansion = async (solicitud: Parameters<typeof expandirHexagonos>[0]) => {
+    setExpandiendo(true);
+    setCobError("");
+    setCobMensaje("");
+    try {
+      const res = await expandirHexagonos(solicitud);
+      setCobMensaje(res.nota);
+      await cargarCobertura();
+    } catch (err) {
+      setCobError(err instanceof Error && err.message ? err.message : "No pudimos expandir los hexágonos.");
+    } finally {
+      setExpandiendo(false);
+    }
+  };
+
+  const expandirVistaActual = () => {
+    if (!map?.getBounds) return;
+    const b = map.getBounds();
+    void ejecutarExpansion({
+      modo: "bbox",
+      bbox: { sur: b.getSouth(), oeste: b.getWest(), norte: b.getNorth(), este: b.getEast() },
+    });
+  };
+
+  const quitarExpansionVistaActual = async () => {
+    if (!map?.getBounds) return;
+    const b = map.getBounds();
+    setExpandiendo(true);
+    setCobError("");
+    setCobMensaje("");
+    try {
+      const res = await quitarExpansionHexagonos({
+        bbox: { sur: b.getSouth(), oeste: b.getWest(), norte: b.getNorth(), este: b.getEast() },
+      });
+      setCobMensaje(`Se retiraron ${res.eliminados} hexágonos expandidos manualmente en esta vista.`);
+      await cargarCobertura();
+    } catch (err) {
+      setCobError(err instanceof Error && err.message ? err.message : "No pudimos retirar la expansión.");
+    } finally {
+      setExpandiendo(false);
+    }
+  };
 
   const consultarConcentracion = async () => {
     setConcCargando(true);
@@ -150,6 +273,7 @@ export default function AnalisisPanel({ map, styleVersion, catalogo }: Props) {
     <section aria-label="Análisis espacial" className="grid gap-3">
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Capa de análisis">
         <button type="button" aria-pressed={capa === "accesibilidad"} className={pill(capa === "accesibilidad")} onClick={() => setCapa("accesibilidad")}>Accesibilidad</button>
+        <button type="button" aria-pressed={capa === "cobertura"} className={pill(capa === "cobertura")} onClick={() => setCapa("cobertura")}>Hexágonos H3</button>
         <button type="button" aria-pressed={capa === "concentracion"} className={pill(capa === "concentracion")} onClick={() => setCapa("concentracion")}>Concentración (Gi*)</button>
         <button type="button" aria-pressed={capa === "susceptibilidad"} className={pill(capa === "susceptibilidad")} onClick={() => setCapa("susceptibilidad")}>Susceptibilidad</button>
       </div>
@@ -159,8 +283,9 @@ export default function AnalisisPanel({ map, styleVersion, catalogo }: Props) {
           <label className="grid gap-1">
             <span className={sala.label}>Servicio</span>
             <select aria-label="Servicio" className={sala.control} value={servicio} onChange={(e) => setServicio(e.target.value as TipoServicio)}>
-              <option value="Hospital">Hospitales</option>
-              <option value="Bomberos">Bomberos</option>
+              {tiposAcc.map((t) => (
+                <option key={t.codigo} value={t.codigo}>{t.nombre}</option>
+              ))}
             </select>
           </label>
 
@@ -218,6 +343,68 @@ export default function AnalisisPanel({ map, styleVersion, catalogo }: Props) {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {capa === "cobertura" && (
+        <div className={`${sala.panel} grid gap-2.5 p-3 text-sm`}>
+          <p className={`m-0 text-xs ${sala.muted}`}>
+            Visualizá la grilla H3 de resolución 9 en el área visible y expandí el rango de cobertura para Gran Santa Cruz (2026–2027).
+          </p>
+          <button type="button" className={sala.secondary} disabled={cobCargando} onClick={() => void cargarCobertura()}>
+            {cobCargando ? "Actualizando…" : "Actualizar hexágonos en esta vista"}
+          </button>
+
+          {cobertura && (
+            <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-white/10 bg-[#18202a] p-2.5 text-xs">
+              <div><span className={sala.dim}>Total H3</span><strong className="block text-sm text-[#e7edf3]">{formatoEntero(cobertura.resumen.totalHexagonos)}</strong></div>
+              <div><span className={sala.dim}>Con red vial</span><strong className="block text-sm text-[#5fd4e6]">{formatoEntero(cobertura.resumen.conRedVial)}</strong></div>
+              <div><span className={sala.dim}>Cobertura extendida</span><strong className="block text-sm text-[#c084fc]">{formatoEntero(cobertura.resumen.soloCobertura)}</strong></div>
+              <div><span className={sala.dim}>Agregados en panel</span><strong className="block text-sm text-[#e7edf3]">{formatoEntero(cobertura.resumen.expansionPanel)}</strong></div>
+            </div>
+          )}
+
+          {administra && (
+            <div className="grid gap-2 border-t border-white/10 pt-2.5">
+              <span className={sala.label}>Expandir rango de hexágonos</span>
+              <button type="button" className={sala.primary} disabled={expandiendo || !map} onClick={expandirVistaActual}>
+                {expandiendo ? "Expandiendo…" : "Agregar hexágonos en vista actual"}
+              </button>
+              <button
+                type="button"
+                className={sala.secondary}
+                disabled={expandiendo}
+                onClick={() => void ejecutarExpansion({ modo: "preset", preset: "gran-santa-cruz" })}
+              >
+                Expandir preset Gran Santa Cruz
+              </button>
+
+              <div className="grid gap-1.5 rounded-lg border border-white/10 bg-[#11161d] p-2">
+                <label className="flex items-center justify-between gap-2 text-xs">
+                  <span className={sala.muted}>Anillos H3 al tocar el mapa</span>
+                  <select aria-label="Anillos H3" className={`${sala.control} !w-20 !py-1`} value={anillosK} onChange={(e) => setAnillosK(Number(e.target.value))}>
+                    {[1, 2, 3, 5, 7, 10].map((k) => <option key={k} value={k}>{`${k}`}</option>)}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  aria-pressed={modoAnillos}
+                  className={pill(modoAnillos)}
+                  disabled={expandiendo || !map}
+                  onClick={() => setModoAnillos((v) => !v)}
+                >
+                  {modoAnillos ? "Activo: tocá el mapa para expandir" : "Activar expansión tocando el mapa"}
+                </button>
+              </div>
+
+              <button type="button" className="rounded-lg border border-rose-400/30 px-2.5 py-1.5 text-xs text-rose-200 hover:bg-rose-500/10 disabled:opacity-50" disabled={expandiendo || !map} onClick={() => void quitarExpansionVistaActual()}>
+                Quitar expansión manual en esta vista
+              </button>
+            </div>
+          )}
+
+          {cobMensaje && <p role="status" className="m-0 rounded-lg border border-[#5fd4e6]/30 bg-[#5fd4e6]/10 p-2 text-xs text-[#9decf7]">{cobMensaje}</p>}
+          {cobError && <p role="alert" className={sala.error}>{cobError}</p>}
         </div>
       )}
 
