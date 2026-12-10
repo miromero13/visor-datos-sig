@@ -1,13 +1,21 @@
 import { createExpression, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import type { LineLayerSpecification, StyleSpecification, SymbolLayerSpecification } from "maplibre-gl";
 import { describe, expect, it } from "vitest";
-import plantillaClara from "../../../../map-server/styles/bright.json";
-import plantillaOscura from "../../../../map-server/styles/dark.json";
+// @ts-expect-error Node built-ins are available in Vitest's Node environment.
+import { readFileSync } from "node:fs";
 import { ajustarEstiloOscuroSala } from "./salaEstiloOscuro";
 
+// Read at runtime, not imported: map-server/ is outside the frontend Docker build context, and `tsc -b`
+// (part of `npm run build`) type-checks test files too, so a static import breaks the production image.
+declare const process: { cwd(): string };
+const plantilla = (nombre: string): unknown =>
+  JSON.parse(readFileSync(`${process.cwd()}/../map-server/styles/${nombre}.json`, "utf8"));
+const plantillaClara = plantilla("bright");
+const plantillaOscura = plantilla("dark");
+
 // Ejercita los IDs, filtros, capas y stops reales de las plantillas. render-config.sh solo sustituye la URL.
-function renderizar(plantilla: typeof plantillaClara | typeof plantillaOscura) {
-  return JSON.parse(JSON.stringify(plantilla).replaceAll("{{MAP_BASE_URL}}", "https://maps.devhooh.com")) as StyleSpecification;
+function renderizar(base: unknown) {
+  return JSON.parse(JSON.stringify(base).replaceAll("{{MAP_BASE_URL}}", "https://maps.devhooh.com")) as StyleSpecification;
 }
 
 function via(estilo: StyleSpecification, id: string) {
