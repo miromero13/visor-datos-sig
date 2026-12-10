@@ -9,6 +9,12 @@ import { conectarOperacion, type ConexionOperacion, type EstadoConexion, type Ev
 /** Wait after a burst of hub events before reloading the lists once. */
 export const SALA_RECARGA_MS = 300;
 export const SALA_MAPA_PAGE_SIZE = 200;
+/** Most entries kept in the live events feed; the oldest are dropped. */
+export const SALA_EVENTOS_MAX = 100;
+
+export type GrupoEvento = "reportes" | "restricciones" | "cuadrillas" | "lluvia";
+/** One hub event as shown in «Eventos en vivo» (T41b). There is no history API: the feed starts empty each session. */
+export interface EventoSala { id: string; at: string; grupo: GrupoEvento; titulo: string; detalle: string | null; idIncidente: string | null; idOrden: string | null }
 
 const mensaje = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
 const coincide = (filtro: FiltroBandeja, incidente: IncidenteEquipo) =>
@@ -22,6 +28,55 @@ export function textoEjecucion(orden: OrdenEquipo, ejecucion: EjecucionOrden): s
     ? `${quien} resolvió ${cual}.`
     : `${quien} registró «${RESULTADO_TEXTO[ejecucion.resultado] ?? ejecucion.resultado}» en ${cual}: necesita atención.`;
 }
+
+const texto = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
+const unir = (...partes: Array<string | null>) => partes.filter((p): p is string => !!p).join(" · ") || null;
+
+/** Feed entry of a hub event, built only from the payload fields that exist. */
+export function eventoDeOperacion(nombre: EventoOperacion, payload: unknown): Omit<EventoSala, "id" | "at"> {
+  const datos = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
+  const base = { detalle: null, idIncidente: null, idOrden: null };
+  switch (nombre) {
+    case "IncidenteReportado":
+    case "IncidenteValidado": {
+      const incidente = (datos.incidente ?? {}) as Partial<IncidenteEquipo>;
+      const reportado = nombre === "IncidenteReportado";
+      return {
+        ...base, grupo: "reportes",
+        titulo: reportado ? `Nuevo reporte · ${texto(incidente.tipo) ?? "Incidente"}` : "Incidente validado",
+        detalle: reportado ? unir(texto(incidente.codigoSeguimiento), texto(incidente.categoria)) : texto(incidente.codigoSeguimiento),
+        idIncidente: texto(incidente.id),
+      };
+    }
+    case "IncidenteEstadoCambiado":
+      return { ...base, grupo: "reportes", titulo: unir("Estado actualizado", texto(datos.estado))!, detalle: texto(datos.codigoSeguimiento), idIncidente: texto(datos.id) };
+    case "RestriccionActivada":
+    case "RestriccionLevantada": {
+      const tramo = typeof datos.idTramo === "number" || texto(datos.idTramo) ? `tramo ${String(datos.idTramo)}` : null;
+      return {
+        ...base, grupo: "restricciones", titulo: nombre === "RestriccionActivada" ? "Restricción activada" : "Restricción levantada",
+        detalle: unir(texto(datos.tipo), tramo, texto(datos.codigo)), idIncidente: texto(datos.idIncidente),
+      };
+    }
+    case "OrdenCuadrillaActualizada":
+    case "EjecucionCuadrillaRegistrada": {
+      const orden = (nombre === "OrdenCuadrillaActualizada" ? datos : datos.orden ?? {}) as Partial<OrdenEquipo>;
+      const ejecucion = nombre === "EjecucionCuadrillaRegistrada" ? (datos.ejecucion as EjecucionOrden | undefined) : undefined;
+      const codigo = texto(orden.incidente?.codigoSeguimiento);
+      const ids = { idIncidente: texto(orden.incidente?.id), idOrden: texto(orden.id) };
+      if (nombre === "EjecucionCuadrillaRegistrada")
+        return ejecucion && orden.id
+          ? { ...base, ...ids, grupo: "cuadrillas", titulo: textoEjecucion(orden as OrdenEquipo, ejecucion), detalle: texto(ejecucion.observacion) }
+          : { ...base, ...ids, grupo: "cuadrillas", titulo: "Ejecución registrada", detalle: codigo };
+      const quien = orden.cuadrilla ? nombreCuadrilla(orden.cuadrilla.nombre) : null;
+      return { ...base, ...ids, grupo: "cuadrillas", titulo: unir(`Orden ${texto(orden.estado) ?? "actualizada"}`, quien)!, detalle: codigo };
+    }
+    case "AlertaLluviaActualizada":
+      return { ...base, grupo: "lluvia", titulo: "Alerta de lluvia", detalle: texto(datos.mensaje) };
+  }
+}
+
+let secuenciaEvento = 0;
 
 /**
  * State of the Sala de situación (PT-21): the inbox with its filters, the map of pending and active incidents, the
@@ -50,6 +105,8 @@ export function useSala({ ordenes = false }: { ordenes?: boolean } = {}) {
   const filtroRef = useRef(filtro);
   filtroRef.current = filtro;
   const conexionRef = useRef<ConexionOperacion | null>(null);
+  /** Live events feed, newest first (T41b); starts empty each session. */
+  const [eventos, setEventos] = useState<EventoSala[]>([]);
 
   const recargar = useCallback(() => setVersion((value) => value + 1), []);
 
@@ -85,6 +142,8 @@ export function useSala({ ordenes = false }: { ordenes?: boolean } = {}) {
     let timer: number | undefined;
     const programar = () => { window.clearTimeout(timer); timer = window.setTimeout(recargar, SALA_RECARGA_MS); };
     const onEvento = (nombre: EventoOperacion, payload: unknown) => {
+      const evento: EventoSala = { id: `ev-${++secuenciaEvento}-${Date.now()}`, at: new Date().toISOString(), ...eventoDeOperacion(nombre, payload) };
+      setEventos((previous) => [evento, ...previous].slice(0, SALA_EVENTOS_MAX));
       if (nombre === "IncidenteReportado") {
         const incidente = (payload as { incidente?: IncidenteEquipo }).incidente;
         if (!incidente) return;
@@ -137,6 +196,6 @@ export function useSala({ ordenes = false }: { ordenes?: boolean } = {}) {
 
   return {
     filtro, setFiltro, bandeja, cargando, error, mapa, vigentes, sinRemapear, grafoNoDisponible, conexion, anuncio, setAnuncio, nuevos, cambio,
-    ordenesAbiertas, cambioOrden, version, recargar, cargarMas, reconectar: () => void conexionRef.current?.reintentar(),
+    ordenesAbiertas, cambioOrden, eventos, version, recargar, cargarMas, reconectar: () => void conexionRef.current?.reintentar(),
   };
 }
