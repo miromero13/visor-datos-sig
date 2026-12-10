@@ -71,6 +71,7 @@ import com.visordatossig.alerta.ui.components.MonoStyle
 import com.visordatossig.alerta.ui.places.PlacesScreen
 import com.visordatossig.alerta.ui.report.MyReportsScreen
 import com.visordatossig.alerta.ui.report.ReportScreen
+import com.visordatossig.alerta.ui.nav.NavegacionScreen
 import com.visordatossig.alerta.ui.theme.LocalAlertaColors
 
 /**
@@ -87,11 +88,17 @@ fun CiudadanoScreen(mapStyleUrl: String, onOwnsTopBar: (Boolean) -> Unit = {}, v
     /** Tipo elegido en el selector de «Reportar» (mantener presionado); el reporte lo consume una vez. */
     var pickedTipo by rememberSaveable { mutableStateOf<Int?>(null) }
     val map by viewModel.map.collectAsStateWithLifecycle()
-    val searchOpen = viewModel.route.collectAsStateWithLifecycle().value.searchOpen
+    val routeUi by viewModel.route.collectAsStateWithLifecycle()
+    val searchOpen = routeUi.searchOpen
+    // S26: viaje en auto a pantalla completa (sin la barra de la carcasa).
+    val navigation: NavegacionViewModel = hiltViewModel()
+    val trip by navigation.ui.collectAsStateWithLifecycle()
+    var driving by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(driving, trip.active) { if (driving && !trip.active) driving = false }
     // L31: las pantallas completas (y la búsqueda de destino) traen su barra; la carcasa oculta la suya mientras se
     // muestran, así hay un solo botón de tema.
     val ownsTopBar by rememberUpdatedState(onOwnsTopBar)
-    val hideShellBar = shellTopBarHidden(pane, searchOpen)
+    val hideShellBar = shellTopBarHidden(pane, searchOpen) || driving
     LaunchedEffect(hideShellBar) { ownsTopBar(hideShellBar) }
     DisposableEffect(Unit) { onDispose { ownsTopBar(false) } }
     // Un aviso tocado vuelve al mapa con su incidente.
@@ -103,6 +110,18 @@ fun CiudadanoScreen(mapStyleUrl: String, onOwnsTopBar: (Boolean) -> Unit = {}, v
             pane = CiudadanoPane.MyReports
             viewModel.reportOpened()
         }
+    }
+    if (driving && trip.active) {
+        NavegacionScreen(
+            mapStyleUrl = mapStyleUrl,
+            favorites = remember(routeUi.saved) { Favoritos.markers(routeUi.saved) },
+            viewModel = navigation,
+            onFinish = {
+                navigation.stop()
+                driving = false
+            },
+        )
+        return
     }
     when (pane) {
         CiudadanoPane.Report -> {
@@ -131,6 +150,10 @@ fun CiudadanoScreen(mapStyleUrl: String, onOwnsTopBar: (Boolean) -> Unit = {}, v
             },
             onMyReports = { pane = CiudadanoPane.MyReports },
             onPlaces = { pane = CiudadanoPane.Places },
+            onStartTrip = { place, found ->
+                navigation.start(place, found)
+                driving = true
+            },
         )
     }
 }
@@ -143,6 +166,7 @@ private fun CiudadanoMap(
     onReportTipo: (Int) -> Unit,
     onMyReports: () -> Unit,
     onPlaces: () -> Unit,
+    onStartTrip: (Place, RouteOutcome.Found) -> Unit,
 ) {
     val map by viewModel.map.collectAsStateWithLifecycle()
     val route by viewModel.route.collectAsStateWithLifecycle()
@@ -166,7 +190,12 @@ private fun CiudadanoMap(
     var rainOpen by rememberSaveable { mutableStateOf(false) }
     var focus by remember { mutableStateOf<MapFocus?>(null) }
     val found = route.outcome as? RouteOutcome.Found
-    LaunchedEffect(Unit) { viewModel.loadRain() }
+    LaunchedEffect(Unit) {
+        viewModel.loadRain()
+        // S26: los lugares guardados se dibujan en el mapa.
+        viewModel.loadSaved()
+    }
+    val favorites = remember(route.saved) { Favoritos.markers(route.saved) }
     LaunchedEffect(found) { if (found != null) focus = MapFocus.Bounds(found.geometry) }
     // Elegir un destino lleva a la pestaña «Ruta».
     LaunchedEffect(route.computing, route.outcome) { if (route.computing || route.outcome != null) tab = RadarTab.Ruta }
@@ -192,10 +221,13 @@ private fun CiudadanoMap(
             modifier = Modifier.fillMaxSize(),
             attributionPadding = Modifier.padding(bottom = (RADAR_BAR_DP + sheetDp + if (tab == RadarTab.Ruta) ROUTE_SHEET_RESERVE else 0f).dp),
             initialCamera = viewModel.camera,
-            overlays = MapOverlays(incidents = map.incidents, route = found?.geometry.orEmpty(), selectedId = map.selected?.id),
+            overlays = MapOverlays(incidents = map.incidents, route = found?.geometry.orEmpty(), selectedId = map.selected?.id, favorites = favorites),
             focus = focus,
             onCameraIdle = viewModel::onCameraIdle,
             onIncidentClick = selectIncident,
+            onFavoriteClick = { marker ->
+                if (context.hasLocationPermission()) viewModel.chooseFavorite(marker) else choose(Favoritos.place(marker))
+            },
         )
 
         RadarTop(
@@ -236,6 +268,9 @@ private fun CiudadanoMap(
                         onSearch = viewModel::openSearch,
                         onRetry = viewModel::computeRoute,
                         onClose = viewModel::clearRoute,
+                        onStartTrip = found?.takeIf { it.geometry.size >= 2 }?.let { trip ->
+                            route.destination?.let { place -> { onStartTrip(place, trip) } }
+                        },
                     )
                 }
             }

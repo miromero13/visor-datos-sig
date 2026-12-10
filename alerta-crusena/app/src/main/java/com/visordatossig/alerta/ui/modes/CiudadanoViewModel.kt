@@ -8,6 +8,7 @@ import com.visordatossig.alerta.clima.rainBanner
 import com.visordatossig.alerta.location.LocationProvider
 import com.visordatossig.alerta.report.CatalogRepository
 import com.visordatossig.alerta.map.BBox
+import com.visordatossig.alerta.map.FavoriteMarker
 import com.visordatossig.alerta.map.IncidentLocator
 import com.visordatossig.alerta.map.LocateResult
 import com.visordatossig.alerta.map.MapCamera
@@ -225,6 +226,13 @@ class CiudadanoViewModel @Inject constructor(
 
     fun openSearch() {
         _route.update { it.copy(searchOpen = true) }
+        loadSaved()
+    }
+
+    fun closeSearch() = _route.update { it.copy(searchOpen = false) }
+
+    /** Lugares guardados: destinos rápidos de la búsqueda (PT-24) y marcadores del mapa (S26). */
+    fun loadSaved() {
         viewModelScope.launch {
             when (val r = places.list()) {
                 is ApiResult.Ok -> _route.update { it.copy(saved = r.data.items, savedError = null) }
@@ -234,7 +242,8 @@ class CiudadanoViewModel @Inject constructor(
         }
     }
 
-    fun closeSearch() = _route.update { it.copy(searchOpen = false) }
+    /** S26: un lugar guardado tocado en el mapa pasa a ser el destino. */
+    fun chooseFavorite(marker: FavoriteMarker) = chooseDestination(Favoritos.place(marker))
 
     fun onQueryChange(query: String) {
         searchJob?.cancel()
@@ -266,7 +275,8 @@ class CiudadanoViewModel @Inject constructor(
             val origin = location.current()
             val target = LatLon(destination.lat, destination.lon)
             val outcome = if (origin == null) RouteOutcome.Error(CiudadanoCopy.NEEDS_LOCATION)
-            else routes.route(origin, target).let { online ->
+            // Con maniobras (S26): «Iniciar viaje» arranca sin volver a pedir la ruta.
+            else routes.route(origin, target, steps = true).let { online ->
                 // Sin conexión con la API, el equipo calcula en el teléfono (D43); la ciudadanía ve el error de siempre.
                 if (online is RouteOutcome.Error && online.unreachable) offline.route(origin, target) ?: online else online
             }

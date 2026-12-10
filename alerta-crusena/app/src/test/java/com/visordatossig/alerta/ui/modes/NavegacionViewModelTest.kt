@@ -1,0 +1,367 @@
+package com.visordatossig.alerta.ui.modes
+
+import com.visordatossig.alerta.map.PublicIncidentsRepository
+import com.visordatossig.alerta.nav.CameraMode
+import com.visordatossig.alerta.nav.Fix
+import com.visordatossig.alerta.nav.Instructions
+import com.visordatossig.alerta.nav.ManeuverSource
+import com.visordatossig.alerta.nav.NavFixtures
+import com.visordatossig.alerta.nav.NavFixtures.A
+import com.visordatossig.alerta.nav.NavFixtures.B
+import com.visordatossig.alerta.nav.NavFixtures.C
+import com.visordatossig.alerta.nav.NavFixtures.L
+import com.visordatossig.alerta.nav.NavFixtures.offset
+import com.visordatossig.alerta.nav.RouteLine
+import com.visordatossig.alerta.network.ApiJson
+import com.visordatossig.alerta.network.IncidentesApi
+import com.visordatossig.alerta.network.MapServerApi
+import com.visordatossig.alerta.network.apiRetrofit
+import com.visordatossig.alerta.offline.OfflineRouteFallback
+import com.visordatossig.alerta.route.LatLon
+import com.visordatossig.alerta.route.Place
+import com.visordatossig.alerta.route.RouteOutcome
+import com.visordatossig.alerta.route.RouteRepository
+import com.visordatossig.alerta.testing.MainDispatcherRule
+import com.visordatossig.alerta.testing.RoutingDispatcher
+import com.visordatossig.alerta.testing.awaitValue
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+/**
+ * S26: viaje en auto. Pasos guiados, fuera de ruta → nueva ruta desde la posición, chequeo en vivo de incidentes
+ * validados y de la ruta de la API (cambio automático por un corte), límites de pedidos (30 s, 429), sin conexión y
+ * llegada. Reloj fijo: los tiempos los pone la prueba.
+ */
+class NavegacionViewModelTest {
+
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    private class TestClock(var ms: Long) : Clock() {
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+        override fun withZone(zone: ZoneId?): Clock = this
+        override fun instant(): Instant = Instant.ofEpochMilli(ms)
+    }
+
+    /** 14:00 en Santa Cruz. */
+    private val t0 = Instant.parse("2026-12-09T18:00:00Z").toEpochMilli()
+    private val clock = TestClock(t0)
+    private lateinit var server: MockWebServer
+    private lateinit var routes: RoutingDispatcher
+
+    @Before
+    fun setUp() {
+        routes = RoutingDispatcher()
+        server = MockWebServer().apply { dispatcher = routes; start() }
+    }
+
+    @After
+    fun tearDown() = server.shutdown()
+
+    private fun viewModel(offline: OfflineRouteFallback = OfflineRouteFallback { _, _ -> null }): NavegacionViewModel {
+        val retrofit = apiRetrofit(server.url("/").toString(), OkHttpClient())
+        val incidentes = retrofit.create(IncidentesApi::class.java)
+        return NavegacionViewModel(
+            RouteRepository(retrofit.create(MapServerApi::class.java), incidentes),
+            PublicIncidentsRepository(incidentes),
+            offline,
+            clock,
+        )
+    }
+
+    private val casa = Place("lugar:1", "Casa", C.lat, C.lon)
+    private val line = RouteLine(L)
+    private val found = RouteOutcome.Found(
+        L, "osrm", 400.0, 80.0, null, false,
+        maneuvers = NavFixtures.lManeuvers(line), maneuverSource = ManeuverSource.Osrm,
+    )
+
+    private fun started(): NavegacionViewModel = viewModel().also { it.start(casa, found) }
+
+    private fun grafo(points: List<LatLon>) = MockResponse().setBody(
+        """{"data":{"motor":"grafo","resultado":"Ruta","fechaInstantaneaOsm":null,"ruta":{"geometria":{"type":"LineString",""" +
+            """"coordinates":[${points.joinToString(",") { "[${it.lon},${it.lat}]" }}]},"distanciaM":420.0,"duracionS":90.0,"tramos":[]}},"meta":{}}"""
+    )
+
+    private fun incidentes(vararg points: LatLon) = MockResponse().setBody(
+        """{"data":{"type":"FeatureCollection","features":[""" +
+            points.mapIndexed { i, p ->
+                """{"type":"Feature","id":"i-$i","geometry":{"type":"Point","coordinates":[${p.lon},${p.lat}]},""" +
+                    """"properties":{"idTipo":1,"tipo":"Calle anegada","categoria":"AguaDrenaje","estado":"Validado"}}"""
+            }.joinToString(",") + """]},"meta":{}}"""
+    )
+
+    private fun posts() = routes.requests.count { it.method == "POST" && it.path == "/api/rutas" }
+    private fun incidentGets() = routes.requests.count { it.method == "GET" && it.path!!.startsWith("/api/public/incidentes") }
+    private fun check(vm: NavegacionViewModel) = runBlocking { vm.checkNow().join() }
+
+    @Test
+    fun startingTheTripShowsTheNextManeuverEtaAndSpeaksIt() {
+        val vm = started()
+        val ui = vm.ui.value
+
+        assertTrue(ui.active)
+        assertEquals("Casa", ui.destination!!.label)
+        assertEquals(L, ui.route)
+        assertEquals("Girá a la derecha por Calle B", ui.instruction)
+        assertEquals("200 m", ui.distanceToNext)
+        assertEquals("Después: llegás a tu destino", ui.thenText)
+        assertEquals("Calle A", ui.street)
+        assertEquals("400 m", ui.remainingDistance)
+        assertEquals("1 min", ui.remainingTime)
+        assertEquals("14:01", ui.eta)
+        assertFalse(ui.offline)
+        assertEquals(CameraMode.HeadingUp, ui.camera.mode)
+        assertEquals(listOf("En 200 metros, girá a la derecha por Calle B"), vm.drainSpeech())
+        // Arrancar no pide nada: la ruta ya está calculada.
+        assertEquals(0, routes.requests.size)
+    }
+
+    @Test
+    fun drivingUpdatesTheBannerAndAnnouncesTheTurn() {
+        val vm = started()
+        vm.drainSpeech()
+        vm.onLocation(Fix(offset(A, 190.0, 2.0), t0 + 30_000, speedMps = 8.0, bearingDeg = 0.0))
+
+        val ui = vm.ui.value
+        assertEquals("10 m", ui.distanceToNext)
+        assertEquals("210 m", ui.remainingDistance)
+        assertEquals(listOf("Girá a la derecha por Calle B"), vm.drainSpeech())
+        assertEquals(0.0, ui.courseDeg!!, 1e-9)
+        assertEquals(8.0, ui.speedMps!!, 1e-9)
+    }
+
+    @Test
+    fun leavingTheRouteForMoreThan8SecondsReroutesFromThePosition() {
+        val away = offset(A, 100.0, 60.0)
+        val detour = listOf(away, offset(B, 0.0, 60.0), C)
+        routes.on("POST", "/api/rutas", grafo(detour))
+        val vm = started()
+        vm.drainSpeech()
+
+        vm.onLocation(Fix(away, t0, speedMps = 6.0))
+        clock.ms = t0 + 7_000
+        vm.onLocation(Fix(away, t0 + 7_000, speedMps = 6.0))
+        assertEquals(0, posts())
+        clock.ms = t0 + 8_000
+        vm.onLocation(Fix(away, t0 + 8_000, speedMps = 6.0))
+
+        val ui = vm.ui.awaitValue { it.route == detour }
+        assertEquals(1, posts())
+        val body = ApiJson.parseToJsonElement(routes.requests.first { it.method == "POST" }.body.readUtf8()).jsonObject
+        assertEquals(away.lat, body["origen"]!!.jsonObject["lat"]!!.jsonPrimitive.double, 1e-9)
+        assertEquals(C.lon, body["destino"]!!.jsonObject["lon"]!!.jsonPrimitive.double, 1e-9)
+        assertEquals(ManeuverSource.Geometry, ui.source)
+        assertFalse(ui.offRoute)
+        assertTrue(vm.drainSpeech().contains(Instructions.REROUTE))
+    }
+
+    @Test
+    fun aConfirmedIncidentOnTheRouteIsShownAndTheApiDetourIsTakenAutomatically() {
+        val detour = listOf(A, offset(A, 0.0, 200.0), C)
+        routes.on("GET", "/api/public/incidentes", incidentes(B))
+        routes.on("POST", "/api/rutas", grafo(detour))
+        val vm = started()
+        vm.drainSpeech()
+
+        check(vm)
+
+        val ui = vm.ui.value
+        assertEquals(detour, ui.route)
+        assertEquals(Instructions.REROUTE_CUT, ui.notice)
+        // El incidente ya no está en la ruta nueva.
+        assertNull(ui.incidentAlert)
+        // Hora de llegada nueva: 90 s de la ruta de la API (antes 80 s, «14:01»).
+        assertEquals("14:02", ui.eta)
+        val spoken = vm.drainSpeech()
+        assertTrue(spoken.toString(), spoken.contains(Instructions.REROUTE_CUT))
+        assertEquals(1, incidentGets())
+        val box = routes.requests.first { it.method == "GET" }.requestUrl!!.queryParameter("bbox")!!.split(',').map { it.toDouble() }
+        assertTrue(box[0] < A.lon && box[2] > C.lon && box[1] < A.lat && box[3] > C.lat)
+    }
+
+    @Test
+    fun anIncidentTheApiCannotAvoidStaysAsABannerWithoutSwitching() {
+        routes.on("GET", "/api/public/incidentes", incidentes(B))
+        // La API no tiene otra ruta: la alternativa también pasa por la esquina.
+        routes.on("POST", "/api/rutas", grafo(L))
+        val vm = started()
+        vm.drainSpeech()
+
+        check(vm)
+
+        val ui = vm.ui.value
+        assertEquals(L, ui.route)
+        assertEquals("Incidente confirmado en tu ruta: Calle anegada, a 200 m", ui.incidentAlert)
+        assertEquals(1, ui.incidentsNearby.size)
+        val spoken = vm.drainSpeech()
+        assertEquals(listOf("Incidente confirmado en tu ruta: Calle anegada, a 200 m"), spoken)
+        // El mismo incidente no se repite en voz en el próximo chequeo.
+        clock.ms = t0 + 45_000
+        check(vm)
+        assertEquals(emptyList<String>(), vm.drainSpeech())
+    }
+
+    @Test
+    fun atMostOneRouteRequestEvery30Seconds() {
+        routes.on("GET", "/api/public/incidentes", incidentes())
+        routes.on("POST", "/api/rutas", grafo(L))
+        val vm = started()
+
+        check(vm)
+        clock.ms = t0 + 10_000
+        check(vm)
+        assertEquals(1, posts())
+        assertEquals(2, incidentGets())
+        clock.ms = t0 + 30_000
+        check(vm)
+        assertEquals(2, posts())
+        // La misma geometría: no se cambia ni se anuncia nada.
+        assertEquals(L, vm.ui.value.route)
+        assertNull(vm.ui.value.notice)
+    }
+
+    @Test
+    fun a429BacksOffTheRouteRequests() {
+        routes.on("GET", "/api/public/incidentes", incidentes())
+        routes.on("POST", "/api/rutas", MockResponse().setResponseCode(429))
+        val vm = started()
+
+        check(vm)
+        assertEquals(1, posts())
+        clock.ms = t0 + 31_000
+        check(vm)
+        assertEquals(2, posts())
+        // Segundo 429: espera 60 s.
+        clock.ms = t0 + 62_000
+        check(vm)
+        assertEquals(2, posts())
+        clock.ms = t0 + 91_000
+        check(vm)
+        assertEquals(3, posts())
+        assertEquals(L, vm.ui.value.route)
+        assertFalse(vm.ui.value.offline)
+    }
+
+    @Test
+    fun withoutConnectionTheLastRouteIsKeptAndTheBannerSaysSo() {
+        routes.on("GET", "/api/public/incidentes", MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        routes.on("POST", "/api/rutas", MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        val vm = started()
+
+        check(vm)
+
+        assertTrue(vm.ui.value.offline)
+        assertEquals(L, vm.ui.value.route)
+        assertEquals("Girá a la derecha por Calle B", vm.ui.value.instruction)
+        assertEquals("Sin conexión: sin datos en vivo", Instructions.OFFLINE)
+
+        vm.onNetworkLost()
+        assertTrue(vm.ui.value.offline)
+    }
+
+    @Test
+    fun whenTheNetworkComesBackTheLiveCheckRunsAgain() {
+        routes.on("GET", "/api/public/incidentes", MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START), incidentes())
+        routes.on("POST", "/api/rutas", MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START), grafo(L))
+        val vm = started()
+        check(vm)
+        assertTrue(vm.ui.value.offline)
+
+        clock.ms = t0 + 31_000
+        vm.onNetworkAvailable()
+
+        vm.ui.awaitValue { !it.offline }
+        assertEquals(2, incidentGets())
+    }
+
+    @Test
+    fun arrivingBelow30MetresEndsTheGuidance() {
+        val vm = started()
+        vm.drainSpeech()
+
+        vm.onLocation(Fix(offset(C, 0.0, -20.0), t0 + 60_000, speedMps = 3.0))
+
+        assertTrue(vm.ui.value.arrived)
+        assertEquals(Instructions.ARRIVED, vm.ui.value.instruction)
+        assertEquals(listOf(Instructions.ARRIVED), vm.drainSpeech())
+        check(vm)
+        assertEquals(0, routes.requests.size)
+    }
+
+    /** S26: un lugar guardado tocado durante el viaje pasa a ser el destino (ruta nueva desde la posición). */
+    @Test
+    fun aFavoriteTappedWhileDrivingBecomesTheNewDestination() {
+        val trabajoPoint = offset(A, 0.0, -300.0)
+        val trabajo = Place("lugar:2", "Trabajo", trabajoPoint.lat, trabajoPoint.lon)
+        routes.on("POST", "/api/rutas", grafo(listOf(A, trabajoPoint)))
+        val vm = started()
+        vm.drainSpeech()
+
+        vm.changeDestination(trabajo)
+
+        val ui = vm.ui.awaitValue { it.route == listOf(A, trabajoPoint) }
+        assertEquals(trabajo, ui.destination)
+        assertEquals(1, posts())
+        val body = ApiJson.parseToJsonElement(routes.requests.first { it.method == "POST" }.body.readUtf8()).jsonObject
+        assertEquals(trabajoPoint.lon, body["destino"]!!.jsonObject["lon"]!!.jsonPrimitive.double, 1e-9)
+        assertFalse(ui.arrived)
+    }
+
+    /** Volver a la app y recuperar la red a la vez no duplica el chequeo. */
+    @Test
+    fun resumeAndNetworkTogetherCheckOnce() {
+        routes.on("GET", "/api/public/incidentes", incidentes())
+        routes.on("POST", "/api/rutas", grafo(L))
+        val vm = started()
+
+        vm.onResume()
+        val until = System.currentTimeMillis() + 5_000
+        while (posts() == 0 && System.currentTimeMillis() < until) Thread.sleep(20)
+        assertEquals(1, posts())
+        vm.onNetworkAvailable()
+
+        Thread.sleep(300)
+        assertEquals(1, incidentGets())
+    }
+
+    @Test
+    fun cameraMuteAndStop() {
+        val vm = started()
+        vm.toggleCamera()
+        assertEquals(CameraMode.NorthUp, vm.ui.value.camera.mode)
+        vm.onUserPan()
+        assertTrue(vm.ui.value.camera.showRecenter)
+        vm.recenter()
+        assertFalse(vm.ui.value.camera.showRecenter)
+
+        vm.drainSpeech()
+        vm.toggleMute()
+        assertTrue(vm.ui.value.muted)
+        vm.onLocation(Fix(offset(A, 190.0, 0.0), t0 + 30_000, speedMps = 8.0))
+        assertEquals(emptyList<String>(), vm.drainSpeech())
+
+        vm.stop()
+        assertFalse(vm.ui.value.active)
+        check(vm)
+        assertEquals(0, routes.requests.size)
+    }
+}

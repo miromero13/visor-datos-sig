@@ -4,10 +4,18 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Reporte (PT-23) y ruta segura (PT-24): ubicación por GPS y foto con CameraX; se piden al usarlas. -->
+    <!-- Reporte (PT-23), ruta segura (PT-24) y navegación (S26, ubicación precisa solo con la app a la vista): GPS y foto
+         con CameraX; se piden al usarlas. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- Navegación (S26): visibilidad del motor de voz (TextToSpeech) del teléfono; no es un permiso. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />

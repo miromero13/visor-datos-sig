@@ -11,6 +11,13 @@ import com.visordatossig.alerta.network.apiCall
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import com.visordatossig.alerta.nav.GeometryManeuvers
+import com.visordatossig.alerta.nav.Maneuver
+import com.visordatossig.alerta.nav.ManeuverSource
+import com.visordatossig.alerta.nav.OsrmManeuvers
+import com.visordatossig.alerta.nav.RouteLine
+import com.visordatossig.alerta.nav.ViaPoints
+import com.visordatossig.alerta.network.OsrmRuta
 import java.io.IOException
 import java.util.Locale
 
@@ -49,6 +56,10 @@ sealed interface RouteOutcome {
         /** Tramos recorridos (solo rutas del grafo; vacío con OSRM). */
         val tramos: List<RouteSegment> = emptyList(),
         override val offline: OfflineCalculation? = null,
+        /** Maniobras para la navegación (solo si se pidieron con `steps`); vacío si no se pidieron. */
+        val maneuvers: List<Maneuver> = emptyList(),
+        /** De dónde salen [maneuvers]: OSRM, OSRM por puntos de paso sobre la geometría de la API o la geometría sola. */
+        val maneuverSource: ManeuverSource? = null,
     ) : RouteOutcome
 
     /** `SinRuta`: todos los caminos pasan por un bloqueo. Nunca se dibujan líneas rectas. */
@@ -76,7 +87,14 @@ sealed interface RouteOutcome {
         override val osmSnapshot: String? = null,
         override val osrmUnavailable: Boolean = false,
         val unreachable: Boolean = false,
-    ) : RouteOutcome
+    ) : RouteOutcome {
+        /**
+         * Código HTTP del problema de la API (429 = límite de pedidos: la navegación espera antes de volver a pedir).
+         * Fuera del constructor: no cambia la igualdad de los errores.
+         */
+        var status: Int? = null
+            internal set
+    }
 }
 
 object RouteMessages {
@@ -119,8 +137,13 @@ class RouteRepository(
         return SearchResult.Ok(body.features.mapIndexedNotNull(::toPlace))
     }
 
-    suspend fun route(origin: LatLon, destination: LatLon): RouteOutcome {
-        val osrm = osrmRoute(origin, destination)
+    /**
+     * [steps]: también las maniobras para navegar (S26). OSRM se pide con `steps=true`; si la API devuelve su propia
+     * geometría (desvío por un corte validado), las maniobras salen de OSRM con puntos de paso sobre esa geometría y, si
+     * eso no encaja, de los giros de la geometría.
+     */
+    suspend fun route(origin: LatLon, destination: LatLon, steps: Boolean = false): RouteOutcome {
+        val osrm = osrmRoute(origin, destination, steps)
         val request = RutaRequest(
             origen = PuntoLatLon(origin.lat, origin.lon),
             destino = PuntoLatLon(destination.lat, destination.lon),
@@ -130,24 +153,39 @@ class RouteRepository(
         )
         val unavailable = osrm == null
         return when (val result = apiCall { api.ruta(request) }) {
-            is ApiResult.Problem ->
-                RouteOutcome.Error(result.message, osrmUnavailable = unavailable, unreachable = result.status in UNREACHABLE_STATUS)
+            is ApiResult.Problem -> RouteOutcome.Error(
+                result.message,
+                osrmUnavailable = unavailable,
+                unreachable = result.status in UNREACHABLE_STATUS,
+            ).also { it.status = result.status }
             is ApiResult.Network -> RouteOutcome.Error(result.message, osrmUnavailable = unavailable, unreachable = true)
             is ApiResult.Ok -> {
                 val data = result.data
                 when (data.resultado) {
                     "Ruta" -> when {
-                        data.motor == "osrm" && osrm != null ->
-                            RouteOutcome.Found(osrm.points, "osrm", osrm.distance, osrm.duration, data.fechaInstantaneaOsm, false)
-                        data.ruta != null -> RouteOutcome.Found(
-                            data.ruta.geometria.coordinates.mapNotNull { c -> if (c.size >= 2) LatLon(c[1], c[0]) else null },
-                            data.motor,
-                            data.ruta.distanciaM,
-                            data.ruta.duracionS,
-                            data.fechaInstantaneaOsm,
-                            unavailable,
-                            data.ruta.tramos.map { RouteSegment(it.idTramo, it.desdeNodo, it.hastaNodo) },
-                        )
+                        data.motor == "osrm" && osrm != null -> {
+                            val found = RouteOutcome.Found(osrm.points, "osrm", osrm.distance, osrm.duration, data.fechaInstantaneaOsm, false)
+                            if (!steps) found
+                            else {
+                                val line = RouteLine(osrm.points)
+                                val own = osrm.route?.let { OsrmManeuvers.from(it, line) }
+                                if (own != null) found.copy(maneuvers = own, maneuverSource = ManeuverSource.Osrm)
+                                else found.copy(maneuvers = GeometryManeuvers.derive(line), maneuverSource = ManeuverSource.Geometry)
+                            }
+                        }
+                        data.ruta != null -> {
+                            val geometry = data.ruta.geometria.coordinates.mapNotNull { c -> if (c.size >= 2) LatLon(c[1], c[0]) else null }
+                            val found = RouteOutcome.Found(
+                                geometry,
+                                data.motor,
+                                data.ruta.distanciaM,
+                                data.ruta.duracionS,
+                                data.fechaInstantaneaOsm,
+                                unavailable,
+                                data.ruta.tramos.map { RouteSegment(it.idTramo, it.desdeNodo, it.hastaNodo) },
+                            )
+                            if (!steps) found else withManeuvers(found)
+                        }
                         else -> RouteOutcome.Error(RouteMessages.NO_ROUTE, data.fechaInstantaneaOsm, unavailable)
                     }
                     "SinRuta" -> RouteOutcome.NoRoute(data.fechaInstantaneaOsm, unavailable)
@@ -158,18 +196,47 @@ class RouteRepository(
         }
     }
 
+    /**
+     * Maniobras para una geometría que no salió de OSRM (la de la API o la del teléfono sin conexión): OSRM con puntos de
+     * paso sobre ella (`waypoints=0;N`, una sola etapa) o, si no responde o sus pasos no encajan, los giros de la línea.
+     */
+    suspend fun withManeuvers(found: RouteOutcome.Found): RouteOutcome.Found {
+        if (found.geometry.size < 2) return found.copy(maneuvers = emptyList(), maneuverSource = ManeuverSource.Geometry)
+        val line = RouteLine(found.geometry)
+        val via = ViaPoints.sample(line)
+        val coordinates = via.joinToString(";") { String.format(Locale.ROOT, "%.6f,%.6f", it.lon, it.lat) }
+        val response = try {
+            mapServer.rutaConPasos(coordinates, waypoints = "0;${via.size - 1}")
+        } catch (_: IOException) {
+            null
+        } catch (_: SerializationException) {
+            null
+        }
+        val body = response?.takeIf { it.isSuccessful }?.body()?.takeIf { it.code == "Ok" }
+        val steps = body?.routes?.firstOrNull()?.let { OsrmManeuvers.from(it, line) }
+        return if (steps != null) found.copy(maneuvers = steps, maneuverSource = ManeuverSource.OsrmVia)
+        else found.copy(maneuvers = GeometryManeuvers.derive(line), maneuverSource = ManeuverSource.Geometry)
+    }
+
     private companion object {
         /** La API no está (proxy sin servicio, caída o sin grafo cargado): el equipo puede calcular sin conexión. */
         val UNREACHABLE_STATUS = setOf(502, 503, 504)
     }
 
-    private data class OsrmGeometry(val geometry: String, val points: List<LatLon>, val distance: Double?, val duration: Double?)
+    private data class OsrmGeometry(
+        val geometry: String,
+        val points: List<LatLon>,
+        val distance: Double?,
+        val duration: Double?,
+        /** La respuesta completa (con `legs[].steps` si se pidieron). */
+        val route: OsrmRuta?,
+    )
 
     /** Null si OSRM no respondió con una ruta usable (paso 4 del plan §5.2: se pide solo a la API). */
-    private suspend fun osrmRoute(origin: LatLon, destination: LatLon): OsrmGeometry? {
+    private suspend fun osrmRoute(origin: LatLon, destination: LatLon, steps: Boolean): OsrmGeometry? {
         val coordinates = String.format(Locale.ROOT, "%.6f,%.6f;%.6f,%.6f", origin.lon, origin.lat, destination.lon, destination.lat)
         val response = try {
-            mapServer.ruta(coordinates)
+            if (steps) mapServer.rutaConPasos(coordinates) else mapServer.ruta(coordinates)
         } catch (_: IOException) {
             return null
         } catch (_: SerializationException) {
@@ -180,7 +247,7 @@ class RouteRepository(
         val first = body.routes.firstOrNull() ?: return null
         val geometry = first.geometry?.takeIf { it.isNotEmpty() } ?: return null
         val points = runCatching { Polyline.decode(geometry, 6) }.getOrNull()?.takeIf { it.size >= 2 } ?: return null
-        return OsrmGeometry(geometry, points, first.distance, first.duration)
+        return OsrmGeometry(geometry, points, first.distance, first.duration, first)
     }
 
     private fun toPlace(index: Int, feature: PhotonFeature): Place? {

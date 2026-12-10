@@ -97,6 +97,27 @@ class CiudadanoViewModelTest {
         assertNull(route.savedError)
     }
 
+    /** S26: los lugares guardados se dibujan en el mapa; tocar uno lo pone como destino (ruta con maniobras). */
+    @Test
+    fun savedPlacesAreOnTheMapAndATapRoutesThere() {
+        routes.on("GET", "/api/lugares", lugares)
+        val vm = viewModel()
+
+        vm.loadSaved()
+
+        val saved = vm.route.awaitValue { it.saved.isNotEmpty() }.saved
+        val markers = Favoritos.markers(saved)
+        assertEquals(listOf("lugar:p1", "lugar:p2"), markers.map { it.id })
+        assertEquals(listOf("Casa", "Trabajo"), markers.map { it.label })
+        assertFalse(vm.route.value.searchOpen)
+
+        vm.chooseFavorite(markers[1])
+
+        val route = vm.route.awaitValue { !it.computing && it.outcome != null }
+        assertEquals(Place("lugar:p2", "Trabajo", -17.80, -63.20), route.destination)
+        assertTrue(routes.paths("GET").toString(), routes.paths("GET").any { it.startsWith("/osrm/route/v1/driving/") && it.contains("steps=true") })
+    }
+
     @Test
     fun aTappedNearbyNoticeSelectsTheIncidentAndCentersTheMapOnIt() {
         routes.on("GET", "/api/lugares", lugares)

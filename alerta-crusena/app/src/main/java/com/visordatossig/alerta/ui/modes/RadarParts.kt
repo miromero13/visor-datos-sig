@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Thunderstorm
@@ -327,7 +328,7 @@ private fun Skeleton(modifier: Modifier, reduced: Boolean) {
 
 /** Pestaña «Ruta» (`.rsheet` del 01) con el resultado real de la ruta segura. */
 @Composable
-internal fun RouteSheet(route: RouteUi, onSearch: () -> Unit, onRetry: () -> Unit, onClose: () -> Unit) {
+internal fun RouteSheet(route: RouteUi, onSearch: () -> Unit, onRetry: () -> Unit, onClose: () -> Unit, onStartTrip: (() -> Unit)? = null) {
     val colors = LocalAlertaColors.current
     val scheme = MaterialTheme.colorScheme
     val card = RouteCard.of(route.computing, route.outcome, route.destination?.label)
@@ -378,6 +379,14 @@ internal fun RouteSheet(route: RouteUi, onSearch: () -> Unit, onRetry: () -> Uni
                     card.distance?.let { Text(it, color = scheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp)) }
                 }
                 card.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
+                // S26: modo navegación para auto.
+                onStartTrip?.let { start ->
+                    Button(onClick = start, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = AlertaShapes.Control) {
+                        Icon(Icons.Filled.Navigation, contentDescription = null, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Iniciar viaje", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
             }
             RouteCard.Kind.NoRoute -> {
                 card.badge?.let { StatusPill(it, colors.peligroSuave, colors.onPeligroSuave, scheme.error, icon = Icons.Filled.Close) }

@@ -104,6 +104,20 @@ interface MapServerApi {
         @Query("overview") overview: String = "full",
         @Query("geometries") geometries: String = "polyline6",
     ): Response<OsrmRespuesta>
+
+    /**
+     * Ruta con maniobras para la navegación (S26): `steps=true` agrega `legs[].steps[]` (tipo, modificador, salida de
+     * rotonda y nombre de la calle). [waypoints] = `0;N` hace que los puntos intermedios sean puntos de paso sin partir la
+     * ruta en tramos (se usa para pedir las maniobras de una geometría que devolvió la API).
+     */
+    @GET("osrm/route/v1/driving/{coordenadas}")
+    suspend fun rutaConPasos(
+        @Path("coordenadas", encoded = true) coordenadas: String,
+        @Query("overview") overview: String = "full",
+        @Query("geometries") geometries: String = "polyline6",
+        @Query("steps") steps: Boolean = true,
+        @Query("waypoints", encoded = true) waypoints: String? = null,
+    ): Response<OsrmRespuesta>
 }
 
 @kotlinx.serialization.Serializable
@@ -116,4 +130,36 @@ data class PhotonFeature(val geometry: PuntoGeoJson? = null, val properties: Map
 data class OsrmRespuesta(val code: String? = null, val routes: List<OsrmRuta> = emptyList())
 
 @kotlinx.serialization.Serializable
-data class OsrmRuta(val geometry: String? = null, val distance: Double? = null, val duration: Double? = null)
+data class OsrmRuta(
+    val geometry: String? = null,
+    val distance: Double? = null,
+    val duration: Double? = null,
+    /** Solo con `steps=true`. */
+    val legs: List<OsrmLeg> = emptyList(),
+)
+
+@kotlinx.serialization.Serializable
+data class OsrmLeg(val steps: List<OsrmStep> = emptyList(), val distance: Double? = null, val duration: Double? = null)
+
+/** Un paso de OSRM: [name] es la calle por la que se sigue después de la maniobra. */
+@kotlinx.serialization.Serializable
+data class OsrmStep(
+    val name: String? = null,
+    val ref: String? = null,
+    val distance: Double? = null,
+    val duration: Double? = null,
+    val maneuver: OsrmManeuver,
+    @kotlinx.serialization.SerialName("rotary_name") val rotaryName: String? = null,
+)
+
+@kotlinx.serialization.Serializable
+data class OsrmManeuver(
+    val type: String,
+    val modifier: String? = null,
+    /** `[lon, lat]`. */
+    val location: List<Double> = emptyList(),
+    /** Número de salida en rotondas. */
+    val exit: Int? = null,
+    @kotlinx.serialization.SerialName("bearing_before") val bearingBefore: Double? = null,
+    @kotlinx.serialization.SerialName("bearing_after") val bearingAfter: Double? = null,
+)

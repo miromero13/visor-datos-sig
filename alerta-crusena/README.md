@@ -27,6 +27,36 @@ solo con datos reales:
 - **Ruta**: tiempo y distancia de `POST /api/rutas` (o la ruta de OSRM verificada) y «Sin ruta» sin líneas rectas. La API
   no devuelve los tramos evitados ni una «ruta habitual» para comparar, así que la app no los muestra.
 - El botón de tema está en la barra de cada pantalla, en el ingreso y en la carga.
+- **Lugares guardados en el mapa** (S26): los de `GET /api/lugares` se dibujan con una estrella y su nombre corto; tocar
+  uno lo pone como destino.
+
+### Navegación en auto (S26)
+
+«Iniciar viaje» en la tarjeta de la ruta abre la pantalla de viaje (paquete `nav`, lógica pura con pruebas en la JVM;
+pantalla en `ui/nav`, estado en `ui/modes/NavegacionViewModel`):
+
+- **Maniobras**: OSRM de maps.devhooh.com con `steps=true` (tipos y modificadores a textos en voseo, por ejemplo «En
+  200 m, girá a la derecha por Av. Cañoto»). Si la API devuelve otra geometría (desvío por un corte validado), las
+  maniobras salen de OSRM con hasta 20 puntos de paso sobre esa geometría (`waypoints=0;N`); si no encajan (a más de
+  35 m) o OSRM no responde, salen de los giros de más de 35° de la línea, sin nombres de calles. Respuestas reales
+  guardadas en `app/src/test/resources/osrm/`.
+- **Cámara**: «Centrado en navegación» (rumbo arriba, inclinada 45°, zoom según la velocidad) o «Fijo al norte»; al
+  mover el mapa con el dedo aparece «Recentrar». Con «Reducir movimiento» la cámara salta sin animación.
+- **Pantalla**: cartel con ícono, distancia y calle de la próxima maniobra, «Después: …», hora de llegada, tiempo y
+  distancia que faltan, calle actual y «Terminar viaje»; botones de 64 dp, sin formularios. Pantalla siempre encendida.
+- **Voz**: TextToSpeech del teléfono en español (es-BO o es) con foco de audio transitorio (baja la música); botón de
+  silencio. Avisa a 300 m (800 m a más de 60 km/h), a 100 m y en la maniobra.
+- **En vivo**: cada 45 s (y al volver a la app o recuperar la red) pide los incidentes validados alrededor de la ruta
+  que falta (`GET /api/public/incidentes?bbox=`) y muestra los que están a 50 m o menos («Incidente confirmado en tu
+  ruta: …»); vuelve a pedir `POST /api/rutas` desde la posición y cambia sola si la ruta nueva evita ese incidente o
+  desvía por el grafo (corte nuevo): «Recalculando: hay un corte confirmado en tu ruta».
+- **Fuera de ruta**: a más de 40 m durante 8 s, o a contramano en movimiento, pide otra ruta desde la posición.
+- **Límites**: un pedido de ruta cada 30 s (cada 10 s fuera de ruta); un 429 espera 30 s, 60 s, … hasta 5 min. Sin
+  conexión sigue con la última ruta y muestra «Sin conexión: sin datos en vivo».
+- **Llegada**: a menos de 30 m, «Llegaste a destino».
+- **Ubicación**: el mismo proveedor de la app (FusedLocationProvider, alta precisión), cada 1 s y solo con la app a la
+  vista (no hay servicio en segundo plano). Usa los permisos de ubicación que ya estaban en el manifiesto; el manifiesto
+  suma solo la consulta `android.intent.action.TTS_SERVICE` (visibilidad del motor de voz, no es un permiso).
 
 ## Requisitos
 
@@ -218,8 +248,10 @@ export ANDROID_SERIAL=<serie-de-adb>
 |---|---|---|
 | `Ciudadano` | Mapa con incidentes validados, «¿A dónde vas?» (03 Ruta segura), botón «Reportar» siempre visible (01 Radar de calle), «Mis reportes» y «Mis lugares» | Listo (PT-23, PT-24) |
 | `Validador` | Bandeja de pendientes y validados, detalle con foto, acciones | Listo (PT-25) |
-| `Cuadrilla` | 01 Modo misión (órdenes propias, mapa y ruta segura con respaldo offline, ejecución con foto/GPS y cola offline idempotente) con botones grandes de 03 Manos libres como opción | Listo (PT-27, PT-62) |
+| `Cuadrilla` | Dos modos con un mismo diseño claro/oscuro: «Turno en una pantalla» (02: mapa de órdenes, hoja «Órdenes de hoy», «Mantener para cerrar») y «Manos libres» (03: una orden por pantalla, botones enormes); órdenes propias, ruta segura con respaldo offline, ejecución con foto/GPS y cola offline idempotente | Listo (PT-27, PT-62, T45c) |
 | `Administrador` | Administración: explica que roles, entidades y auditoría se administran en el panel web y abre `https://alerta.devhooh.com/panel` | Listo (la administración completa es del panel) |
+
+**Modo de inicio (S27):** sin elección a mano la app abre en Cuadrilla, Validador, Administrador o Ciudadano, en ese orden de prioridad según los roles de `GET /api/cuentas/yo` (se vuelve a leer en cada arranque). Si la persona cambia de modo desde la barra inferior o el menú de la cuenta («Cambiar a …»), se recuerda por id de cuenta (`modo_inicio_<id>` en `alerta_preferencias`) y se restaura solo si la cuenta todavía tiene ese rol; si no, se olvida. La primera vez que una cuenta con Cuadrilla y Ciudadano entra a Cuadrilla aparece «Entraste a tu sección de cuadrilla. Podés cambiar a Ciudadano desde el menú.».
 
 Con más de un rol aparece la barra inferior para cambiar de modo. El menú de la cuenta tiene «Avisos en este teléfono»,
 «Copia sin conexión» (solo Validador, Cuadrilla o Administrador), «Aviso de privacidad» (abre
@@ -381,16 +413,18 @@ Con FCM:
 - **Cerrar sesión:** `DELETE /api/push/dispositivos/{id}` con la sesión todavía vigente, y después
   `POST /api/auth/alerta/logout` con `{ refreshToken, idDispositivo }`, así la API también lo da de baja si el DELETE no
   llegó. Sin dispositivo registrado, el logout va sin `idDispositivo`. El `id` local se borra aunque no haya red.
-- **Canal y permiso:** canal «Avisos de Alerta Cruceña» (`alerta-avisos`, importancia alta). En Android 13+ el permiso
-  `POST_NOTIFICATIONS` se pide una vez al entrar con sesión; después se activa desde «Avisos en este teléfono» (o los
-  ajustes del sistema, si se negó).
+- **Canal y permiso:** canal «Avisos de Alerta Cruceña» (`alerta-avisos`, importancia alta). En Android 13+, al entrar
+  con sesión y una sola vez por instalación, la app explica para qué sirven los avisos («¿Te avisamos en este teléfono?»).
+  Recién con «Activar avisos» pide `POST_NOTIFICATIONS`; «Ahora no» no vuelve a preguntar y se activa desde «Avisos en
+  este teléfono» (o los ajustes del sistema). Clave `permiso_avisos_pedido` en `alerta_preferencias`.
 - **Tocar un aviso:** los datos del mensaje son `tipo` e `idIncidente` (sin coordenadas). `IncidenteCerca` abre el mapa
   ciudadano: la app busca el incidente en el mapa público alrededor de cada lugar guardado con avisos y lo selecciona; si
   ya no está publicado, dice «Ese incidente ya no está en el mapa: puede que se haya resuelto o vencido.».
   `ReportePendiente` abre el detalle en el modo Validador. `CambioEstadoReporte` (T29: `tipo`, `idIncidente`, `estado`)
   abre «Mis reportes» del modo Ciudadano, vuelve a leer `GET /api/incidentes/mios` y resalta ese reporte (si no está:
-  «No encontramos ese reporte en tu lista. Deslizá hacia abajo para actualizar.»). Otros tipos (`OrdenAsignada`, alerta
-  de lluvia) solo abren la app. Un `idIncidente` que no es un GUID se ignora. Sin FCM no llega ningún aviso: nada cambia.
+  «No encontramos ese reporte en tu lista. Deslizá hacia abajo para actualizar.»). `OrdenAsignada` (`idOrden`,
+  `idIncidente`) abre la sección de cuadrilla con sus órdenes; `AlertaLluvia` (`idAlerta` numérico) abre el mapa
+  ciudadano. Con la app abierta o cerrada viajan los mismos extras: `tipo`, `idIncidente`, `idOrden`, `idAlerta`. Un `idIncidente` que no es un GUID se ignora. Sin FCM no llega ningún aviso: nada cambia.
 
 ### Sin analítica (D37)
 
@@ -405,7 +439,7 @@ Con FCM:
 
 ## Cuadrilla (PT-27)
 
-Solo visible para cuentas con rol `Cuadrilla`. Dirección **01 Modo misión** (alto contraste oscuro, acento ámbar, objetivos ≥ 60 dp) con la opción **Botones grandes (manos libres)** de **03 Manos libres** (una orden por pantalla, tipografía grande, botones ≥ 88–112 dp).
+Solo visible para cuentas con rol `Cuadrilla`. Un mismo diseño en modo claro (paleta de 02) y oscuro (paleta de 01/03) con dos modos que la persona elige y se recuerdan (`cuadrilla_modo` en `alerta_preferencias`): **Turno en una pantalla** (02) y **Manos libres** (03: una orden por pantalla, tipografía grande, botones ≥ 96–148 dp, vibración en acciones clave).
 
 - **Órdenes propias:** `GET /api/cuadrillas/mis-ordenes` (abiertas: `Asignada` y `Observada`) y detalle `GET /api/cuadrillas/ordenes/{id}`. Un 403 o 404 (orden ajena, reasignada o eliminada) la quita de la lista y muestra el mensaje del servidor.
 - **Mapa y ruta segura:** reutiliza `AlertaMap`, `RouteRepository` y el respaldo sin conexión `TeamOfflineRouteFallback` (PT-62) mostrando la hora de la copia de restricciones («Restricciones al …»).

@@ -46,6 +46,7 @@ import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -58,6 +59,10 @@ data class MapOverlays(
     val route: List<LatLon> = emptyList(),
     /** Incidente elegido en el panel o en el mapa: se resalta con un anillo del color de acento. */
     val selectedId: String? = null,
+    /** Lugares guardados (S26): ícono con estrella y etiqueta corta. */
+    val favorites: List<FavoriteMarker> = emptyList(),
+    /** Vehículo durante el viaje (S26). */
+    val vehicle: VehicleMarker? = null,
 )
 
 /** Pedido de mover la cámara; [id] distinto = otro pedido aunque el destino sea el mismo. */
@@ -65,6 +70,19 @@ sealed interface MapFocus {
     val id: Long
     data class Point(val point: LatLon, val zoom: Double, override val id: Long = System.nanoTime()) : MapFocus
     data class Bounds(val points: List<LatLon>, override val id: Long = System.nanoTime()) : MapFocus
+    /**
+     * Cámara de navegación (S26): centro, rumbo, inclinación y zoom. [bottomPaddingPx] baja el vehículo hacia la parte
+     * inferior (rumbo arriba); [animate] = false con «Reducir movimiento».
+     */
+    data class Follow(
+        val center: LatLon,
+        val bearing: Double,
+        val tilt: Double,
+        val zoom: Double,
+        val animate: Boolean,
+        val bottomPaddingPx: Double = 0.0,
+        override val id: Long = System.nanoTime(),
+    ) : MapFocus
 }
 
 data class MapCamera(val center: LatLon, val zoom: Double)
@@ -75,6 +93,14 @@ private const val LAYER_SELECTED = "alerta-incidente-elegido"
 private const val SOURCE_ROUTE = "alerta-ruta"
 private const val LAYER_ROUTE_CASING = "alerta-ruta-borde"
 private const val LAYER_ROUTE = "alerta-ruta-capa"
+private const val SOURCE_FAVORITES = "alerta-favoritos"
+private const val LAYER_FAVORITES = "alerta-favoritos-capa"
+private const val IMAGE_FAVORITE = "alerta-favorito"
+private const val SOURCE_VEHICLE = "alerta-vehiculo"
+private const val LAYER_VEHICLE = "alerta-vehiculo-capa"
+private const val IMAGE_VEHICLE = "alerta-vehiculo"
+/** La única fuente de letras que tienen los dos estilos de maps.devhooh.com (bright y dark). */
+private const val LABEL_FONT = "Noto Sans Regular"
 
 /**
  * MapLibre Native con el estilo de maps.devhooh.com. La atribución de MapLibre (botón «i») se reemplaza por un texto
@@ -94,6 +120,10 @@ fun AlertaMap(
     onUserCameraIdle: ((MapCamera) -> Unit)? = null,
     /** Un toque en el mapa que no cayó sobre un incidente (por ejemplo, «Tocar el mapa» del reporte). */
     onMapClick: ((LatLon) -> Unit)? = null,
+    /** Un lugar guardado tocado (S26). */
+    onFavoriteClick: ((FavoriteMarker) -> Unit)? = null,
+    /** La persona empezó a mover el mapa con el dedo (la navegación deja de seguir al vehículo). */
+    onUserGesture: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -104,6 +134,8 @@ fun AlertaMap(
     val click by rememberUpdatedState(onIncidentClick)
     val userIdle by rememberUpdatedState(onUserCameraIdle)
     val mapClick by rememberUpdatedState(onMapClick)
+    val favoriteClick by rememberUpdatedState(onFavoriteClick)
+    val gesture by rememberUpdatedState(onUserGesture)
     val currentOverlays by rememberUpdatedState(overlays)
     val mapView = remember {
         MapView(context).apply {
@@ -121,7 +153,10 @@ fun AlertaMap(
                 // Solo un gesto de la persona cuenta como «ajustar el punto» (nunca la cámara inicial ni un pedido de la app).
                 var movedByUser = false
                 m.addOnCameraMoveStartedListener { reason ->
-                    if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) movedByUser = true
+                    if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                        movedByUser = true
+                        gesture?.invoke()
+                    }
                 }
                 m.addOnCameraIdleListener {
                     val bounds = m.projection.visibleRegion.latLngBounds
@@ -132,6 +167,15 @@ fun AlertaMap(
                     movedByUser = false
                 }
                 m.addOnMapClickListener { point ->
+                    favoriteClick?.let { onFavorite ->
+                        val screen: PointF = m.projection.toScreenLocation(point)
+                        val id = m.queryRenderedFeatures(screen, LAYER_FAVORITES).firstOrNull()?.getStringProperty("id")
+                        val favorite = currentOverlays.favorites.firstOrNull { it.id == id }
+                        if (favorite != null) {
+                            onFavorite(favorite)
+                            return@addOnMapClickListener true
+                        }
+                    }
                     val handler = click
                     if (handler != null) {
                         val screen: PointF = m.projection.toScreenLocation(point)
@@ -162,7 +206,7 @@ fun AlertaMap(
         }
         style = null
         m.setStyle(Style.Builder().fromUri(themedStyle)) { loaded ->
-            addOverlayLayers(loaded, oscuro)
+            addOverlayLayers(loaded, oscuro, context.resources.displayMetrics.density)
             style = loaded
         }
     }
@@ -172,6 +216,8 @@ fun AlertaMap(
         s.getSourceAs<GeoJsonSource>(SOURCE_INCIDENTS)?.setGeoJson(incidentsGeoJson(overlays.incidents))
         s.getSourceAs<GeoJsonSource>(SOURCE_ROUTE)?.setGeoJson(routeGeoJson(overlays.route))
         s.getLayerAs<CircleLayer>(LAYER_SELECTED)?.setFilter(Expression.eq(Expression.get("id"), overlays.selectedId ?: ""))
+        s.getSourceAs<GeoJsonSource>(SOURCE_FAVORITES)?.setGeoJson(favoritesGeoJson(overlays.favorites))
+        s.getSourceAs<GeoJsonSource>(SOURCE_VEHICLE)?.setGeoJson(vehicleGeoJson(overlays.vehicle))
     }
 
     LaunchedEffect(map, focus?.id) {
@@ -184,6 +230,17 @@ fun AlertaMap(
                     m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 120))
                 }
                 f.points.size == 1 -> m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(f.points[0].lat, f.points[0].lon), 16.0))
+            }
+            is MapFocus.Follow -> {
+                val position = CameraPosition.Builder()
+                    .target(LatLng(f.center.lat, f.center.lon))
+                    .bearing(f.bearing)
+                    .tilt(f.tilt)
+                    .zoom(f.zoom)
+                    .padding(0.0, 0.0, 0.0, f.bottomPaddingPx)
+                    .build()
+                val update = CameraUpdateFactory.newCameraPosition(position)
+                if (f.animate) m.easeCamera(update, FOLLOW_EASE_MS) else m.moveCamera(update)
             }
             null -> Unit
         }
@@ -243,7 +300,7 @@ fun AlertaMap(
  * «Turno» con borde blanco en claro; menta «Radar» con halo en oscuro) y puntos con el color de su categoría
  * ([CategoriaColores]) y un borde que los separa del fondo.
  */
-private fun addOverlayLayers(style: Style, oscuro: Boolean) {
+private fun addOverlayLayers(style: Style, oscuro: Boolean, density: Float) {
     val acento = if (oscuro) Radar.Acc.toArgb() else Turno.Acc.toArgb()
     style.addSource(GeoJsonSource(SOURCE_ROUTE, routeGeoJson(emptyList())))
     style.addLayer(
@@ -287,7 +344,64 @@ private fun addOverlayLayers(style: Style, oscuro: Boolean) {
             ),
         )
     )
+    addDriverLayers(style, oscuro, density)
 }
+
+/** Lugares guardados y vehículo (S26), encima de la ruta y de los incidentes. */
+private fun addDriverLayers(style: Style, oscuro: Boolean, density: Float) {
+    val acento = if (oscuro) Radar.Acc.toArgb() else Turno.Acc.toArgb()
+    val onAcento = if (oscuro) Radar.OnAcc.toArgb() else Turno.OnAcc.toArgb()
+    val fondo = if (oscuro) Radar.Bg.toArgb() else Turno.Bg.toArgb()
+    val texto = if (oscuro) Radar.Text.toArgb() else Turno.Tx.toArgb()
+    style.addImage(IMAGE_FAVORITE, MapIcons.favorite(density, acento, onAcento, fondo))
+    style.addImage(IMAGE_VEHICLE, MapIcons.vehicle(density, acento, fondo))
+    style.addSource(GeoJsonSource(SOURCE_FAVORITES, favoritesGeoJson(emptyList())))
+    style.addLayer(
+        SymbolLayer(LAYER_FAVORITES, SOURCE_FAVORITES).withProperties(
+            PropertyFactory.iconImage(IMAGE_FAVORITE),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
+            PropertyFactory.textField(Expression.get("label")),
+            PropertyFactory.textFont(arrayOf(LABEL_FONT)),
+            PropertyFactory.textSize(13f),
+            PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
+            PropertyFactory.textOffset(arrayOf(0f, 1.4f)),
+            PropertyFactory.textOptional(true),
+            PropertyFactory.textColor(texto),
+            PropertyFactory.textHaloColor(fondo),
+            PropertyFactory.textHaloWidth(1.6f),
+        )
+    )
+    style.addSource(GeoJsonSource(SOURCE_VEHICLE, vehicleGeoJson(null)))
+    style.addLayer(
+        SymbolLayer(LAYER_VEHICLE, SOURCE_VEHICLE).withProperties(
+            PropertyFactory.iconImage(IMAGE_VEHICLE),
+            PropertyFactory.iconRotate(Expression.get("bearing")),
+            PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+            PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
+        )
+    )
+}
+
+private const val FOLLOW_EASE_MS = 900
+
+private fun favoritesGeoJson(favorites: List<FavoriteMarker>): FeatureCollection =
+    FeatureCollection.fromFeatures(
+        favorites.map { f ->
+            Feature.fromGeometry(Point.fromLngLat(f.point.lon, f.point.lat)).apply {
+                addStringProperty("id", f.id)
+                addStringProperty("label", f.label)
+            }
+        }
+    )
+
+private fun vehicleGeoJson(vehicle: VehicleMarker?): FeatureCollection =
+    if (vehicle == null) FeatureCollection.fromFeatures(emptyList())
+    else FeatureCollection.fromFeatures(
+        listOf(Feature.fromGeometry(Point.fromLngLat(vehicle.point.lon, vehicle.point.lat)).apply { addNumberProperty("bearing", vehicle.bearing) })
+    )
 
 private fun incidentsGeoJson(incidents: List<PublicIncident>): FeatureCollection =
     FeatureCollection.fromFeatures(
