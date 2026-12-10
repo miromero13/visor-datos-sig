@@ -20,4 +20,15 @@ class CiudadanoPaneTest {
             CiudadanoPane.entries.associateWith { it.ownsTopBar },
         )
     }
+
+    /** La búsqueda de destino cubre el mapa con su propia barra (volver, título y tema): un solo botón de tema. */
+    @Test
+    fun theDestinationSearchHidesTheShellBar() {
+        assertEquals(true, shellTopBarHidden(CiudadanoPane.Map, searchOpen = true))
+        assertEquals(false, shellTopBarHidden(CiudadanoPane.Map, searchOpen = false))
+        CiudadanoPane.entries.filter { it != CiudadanoPane.Map }.forEach { pane ->
+            assertEquals(true, shellTopBarHidden(pane, searchOpen = false))
+            assertEquals(true, shellTopBarHidden(pane, searchOpen = true))
+        }
+    }
 }

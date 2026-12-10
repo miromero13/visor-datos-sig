@@ -216,6 +216,30 @@ class RouteRepositoryTest {
         )
     }
 
+    /** Respuesta real de maps.devhooh.com para `manz` (guardada en src/test/resources/photon/manz.json). */
+    @Test
+    fun theRealPhotonResponseForManzBecomesSixPlaces() = runTest {
+        maps.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(photonFixture("manz")))
+
+        val result = repository.search("manz")
+
+        assertEquals("/photon/api?q=manz&lat=-17.7834&lon=-63.1821&limit=6", maps.takeRequest().path)
+        result as SearchResult.Ok
+        assertEquals(
+            listOf(
+                "Manzana Uno, Centro, Santa Cruz de la Sierra",
+                "Manzana Uno, Centro, Santa Cruz de la Sierra",
+                "Manzanani, Ayopaya",
+                "Manzanal, Municipio Cotagaita",
+                "Manzano 4, Chimoré",
+            ),
+            result.places.take(5).map { it.label },
+        )
+        assertEquals(6, result.places.size)
+        assertEquals(6, result.places.map { it.id }.toSet().size)
+        assertEquals(Place("W165847217", "Manzana Uno, Centro, Santa Cruz de la Sierra", -17.7843246, -63.1823053), result.places.first())
+    }
+
     @Test
     fun photonRateLimitAndEmptyQuery() = runTest {
         assertEquals(SearchResult.Ok(emptyList()), repository.search("  "))
@@ -227,6 +251,10 @@ class RouteRepositoryTest {
     }
 
     companion object {
+        /** Respuesta real de Photon guardada como recurso de prueba. */
+        fun photonFixture(name: String): String =
+            requireNotNull(RouteRepositoryTest::class.java.getResource("/photon/$name.json")) { "falta photon/$name.json" }.readText()
+
         /** Codificador de referencia (solo pruebas) para armar respuestas de OSRM con `polyline6`. */
         fun encode(points: List<LatLon>, factor: Double = 1e6): String {
             val out = StringBuilder()

@@ -67,6 +67,31 @@ data class MapUi(
     val incidentsOffline: Boolean = false,
 )
 
+/** Lo que dice la búsqueda de destino debajo del campo (S22, S24). */
+sealed interface SearchHint {
+    /** Esperando la pausa al escribir o la respuesta de Photon: «Buscando…». */
+    data object Searching : SearchHint
+    /** No se pudo buscar (sin red, respuesta ilegible, 429, 5xx): banner de error. */
+    data class Error(val message: String) : SearchHint
+    /** Photon respondió sin resultados y ningún lugar guardado coincide: «No encontramos ese lugar…». */
+    data object NotFound : SearchHint
+    /** Campo vacío y sin lugares guardados: «Escribí una calle…». */
+    data object Prompt : SearchHint
+    data object None : SearchHint
+}
+
+/** [savedMatches]: lugares guardados que coinciden con lo escrito (se muestran aparte). */
+fun searchHint(route: RouteUi, savedMatches: Int): SearchHint {
+    val typed = route.query.trim().length
+    return when {
+        route.searching -> SearchHint.Searching
+        route.searchError != null -> SearchHint.Error(route.searchError)
+        typed >= CiudadanoCopy.SEARCH_MIN && route.results.isEmpty() && savedMatches == 0 -> SearchHint.NotFound
+        typed == 0 && savedMatches == 0 -> SearchHint.Prompt
+        else -> SearchHint.None
+    }
+}
+
 object CiudadanoCopy {
     const val NEEDS_LOCATION = "Activá la ubicación para calcular la ruta desde donde estás."
     const val SEARCH_MIN = 3
@@ -212,15 +237,15 @@ class CiudadanoViewModel @Inject constructor(
     fun closeSearch() = _route.update { it.copy(searchOpen = false) }
 
     fun onQueryChange(query: String) {
-        _route.update { it.copy(query = query, searchError = null) }
         searchJob?.cancel()
         if (query.trim().length < CiudadanoCopy.SEARCH_MIN) {
-            _route.update { it.copy(results = emptyList(), searching = false) }
+            _route.update { it.copy(query = query, searchError = null, results = emptyList(), searching = false) }
             return
         }
+        // «Buscando…» desde la tecla, no desde que vence la pausa: mientras tanto no hay respuesta que diga «No encontramos».
+        _route.update { it.copy(query = query, searchError = null, searching = true) }
         searchJob = viewModelScope.launch {
             delay(CiudadanoCopy.DEBOUNCE_MS)
-            _route.update { it.copy(searching = true) }
             when (val r = routes.search(query)) {
                 is SearchResult.Ok -> _route.update { it.copy(searching = false, results = r.places) }
                 is SearchResult.Error -> _route.update { it.copy(searching = false, searchError = r.message) }

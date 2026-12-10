@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -86,9 +87,12 @@ fun CiudadanoScreen(mapStyleUrl: String, onOwnsTopBar: (Boolean) -> Unit = {}, v
     /** Tipo elegido en el selector de «Reportar» (mantener presionado); el reporte lo consume una vez. */
     var pickedTipo by rememberSaveable { mutableStateOf<Int?>(null) }
     val map by viewModel.map.collectAsStateWithLifecycle()
-    // L31: las pantallas completas traen su barra; la carcasa oculta la suya mientras se muestran.
+    val searchOpen = viewModel.route.collectAsStateWithLifecycle().value.searchOpen
+    // L31: las pantallas completas (y la búsqueda de destino) traen su barra; la carcasa oculta la suya mientras se
+    // muestran, así hay un solo botón de tema.
     val ownsTopBar by rememberUpdatedState(onOwnsTopBar)
-    LaunchedEffect(pane) { ownsTopBar(pane.ownsTopBar) }
+    val hideShellBar = shellTopBarHidden(pane, searchOpen)
+    LaunchedEffect(hideShellBar) { ownsTopBar(hideShellBar) }
     DisposableEffect(Unit) { onDispose { ownsTopBar(false) } }
     // Un aviso tocado vuelve al mapa con su incidente.
     LaunchedEffect(map.focusOn, map.notice) { if (map.focusOn != null || map.notice != null) pane = CiudadanoPane.Map }
@@ -349,7 +353,8 @@ private fun DestinationSearch(route: RouteUi, onQuery: (String) -> Unit, onChoos
     Surface(Modifier.fillMaxSize(), color = scheme.background) {
         Column(Modifier.fillMaxSize()) {
             AlertaTopBar("Buscar calle o destino", onBack = onClose, backLabel = "Volver al mapa")
-            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // De borde a borde el teclado no achica la ventana: los resultados quedan por encima de él.
+            Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val typed = route.query.trim().length
                 OutlinedTextField(
                     value = route.query,
@@ -370,18 +375,18 @@ private fun DestinationSearch(route: RouteUi, onQuery: (String) -> Unit, onChoos
                     modifier = Modifier.fillMaxWidth(),
                 )
                 val saved = savedDestinations(route.saved, route.query)
-                when {
-                    route.searching -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                when (val hint = searchHint(route, saved.size)) {
+                    SearchHint.Searching -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         Text("Buscando…", color = scheme.onSurfaceVariant)
                     }
-                    route.searchError != null -> com.visordatossig.alerta.ui.components.AlertaBanner(
+                    is SearchHint.Error -> com.visordatossig.alerta.ui.components.AlertaBanner(
                         com.visordatossig.alerta.ui.components.BannerKind.Error,
-                        body = route.searchError,
+                        body = hint.message,
                     )
-                    typed >= CiudadanoCopy.SEARCH_MIN && route.results.isEmpty() && saved.isEmpty() ->
-                        Text("No encontramos ese lugar. Probá con otra dirección.", color = scheme.onSurfaceVariant)
-                    typed == 0 && saved.isEmpty() -> Text("Escribí una calle, un barrio o un lugar conocido.", color = scheme.onSurfaceVariant)
+                    SearchHint.NotFound -> Text("No encontramos ese lugar. Probá con otra dirección.", color = scheme.onSurfaceVariant)
+                    SearchHint.Prompt -> Text("Escribí una calle, un barrio o un lugar conocido.", color = scheme.onSurfaceVariant)
+                    SearchHint.None -> Unit
                 }
                 LazyColumn(Modifier.weight(1f)) {
                     if (saved.isNotEmpty()) {

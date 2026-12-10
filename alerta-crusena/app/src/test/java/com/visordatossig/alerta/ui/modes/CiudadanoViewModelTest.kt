@@ -334,6 +334,107 @@ class CiudadanoViewModelTest {
         assertTrue(picker.sections.isEmpty())
     }
 
+    // ---- Búsqueda de destino (S22, S24): «manz» con la respuesta real de Photon ----
+
+    private fun photon(name: String) =
+        MockResponse().setHeader("Content-Type", "application/json").setBody(com.visordatossig.alerta.route.RouteRepositoryTest.photonFixture(name))
+
+    @Test
+    fun typingManzShowsThePhotonPlaces() {
+        routes.on("GET", "/photon/api", photon("manz"))
+        val vm = viewModel()
+
+        vm.onQueryChange("manz")
+
+        val route = vm.route.awaitValue { !it.searching && (it.results.isNotEmpty() || it.searchError != null) }
+        assertNull(route.searchError)
+        assertEquals(6, route.results.size)
+        assertEquals("Manzana Uno, Centro, Santa Cruz de la Sierra", route.results.first().label)
+        assertEquals(listOf("/photon/api?q=manz&lat=-17.7834&lon=-63.1821&limit=6"), routes.paths("GET"))
+        assertEquals(SearchHint.None, searchHint(route, savedMatches = 0))
+    }
+
+    @Test
+    fun whileTheDebounceIsPendingItSaysSearchingNotNotFound() {
+        routes.on("GET", "/photon/api", photon("manz"))
+        val vm = viewModel()
+
+        vm.onQueryChange("manz")
+
+        // Antes de que venza la espera de 400 ms: todavía no hay pedido ni respuesta.
+        val pending = vm.route.value
+        assertEquals(0, routes.requests.size)
+        assertTrue(pending.searching)
+        assertEquals(SearchHint.Searching, searchHint(pending, savedMatches = 0))
+        vm.route.awaitValue { it.results.isNotEmpty() }
+    }
+
+    @Test
+    fun aNewLetterWhileARequestIsInFlightKeepsSearching() {
+        routes.on("GET", "/photon/api", photon("manz").setBodyDelay(300, java.util.concurrent.TimeUnit.MILLISECONDS))
+        val vm = viewModel()
+
+        vm.onQueryChange("man")
+        assertEquals(1, waitForRequests(1))
+        vm.onQueryChange("manz")
+
+        assertEquals(SearchHint.Searching, searchHint(vm.route.value, savedMatches = 0))
+        val route = vm.route.awaitValue { !it.searching }
+        assertEquals(6, route.results.size)
+        assertEquals("manz", route.query)
+    }
+
+    @Test
+    fun aNetworkErrorShowsTheErrorBannerNotNotFound() {
+        routes.on("GET", "/photon/api", MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        val vm = viewModel()
+
+        vm.onQueryChange("manz")
+
+        val route = vm.route.awaitValue { !it.searching && it.searchError != null }
+        assertEquals(com.visordatossig.alerta.route.RouteMessages.SEARCH_FAILED, route.searchError)
+        assertEquals(SearchHint.Error(com.visordatossig.alerta.route.RouteMessages.SEARCH_FAILED), searchHint(route, savedMatches = 0))
+    }
+
+    @Test
+    fun anUnreadableAnswerShowsTheErrorBannerNotNotFound() {
+        routes.on("GET", "/photon/api", MockResponse().setHeader("Content-Type", "application/json").setBody("""{"features":[{"geometry":"""))
+        val vm = viewModel()
+
+        vm.onQueryChange("manz")
+
+        val route = vm.route.awaitValue { !it.searching && it.searchError != null }
+        assertEquals(SearchHint.Error(com.visordatossig.alerta.route.RouteMessages.SEARCH_FAILED), searchHint(route, savedMatches = 0))
+    }
+
+    @Test
+    fun onlyAnAnsweredEmptySearchSaysNotFound() {
+        routes.on("GET", "/photon/api", MockResponse().setHeader("Content-Type", "application/json").setBody("""{"type":"FeatureCollection","features":[]}"""))
+        val vm = viewModel()
+
+        vm.onQueryChange("hub40")
+
+        val route = vm.route.awaitValue { !it.searching }
+        assertEquals(1, routes.requests.size)
+        assertEquals(SearchHint.NotFound, searchHint(route, savedMatches = 0))
+        // Con un lugar guardado que coincide no se dice «No encontramos».
+        assertEquals(SearchHint.None, searchHint(route, savedMatches = 1))
+    }
+
+    @Test
+    fun shortQueriesAndAnEmptyBoxDoNotSearch() {
+        val vm = viewModel()
+
+        vm.onQueryChange("ma")
+        assertEquals(SearchHint.None, searchHint(vm.route.value, savedMatches = 0))
+        vm.onQueryChange("")
+        assertEquals(SearchHint.Prompt, searchHint(vm.route.value, savedMatches = 0))
+        assertEquals(SearchHint.None, searchHint(vm.route.value, savedMatches = 2))
+        assertFalse(vm.route.value.searching)
+        Thread.sleep(CiudadanoCopy.DEBOUNCE_MS + 100)
+        assertEquals(0, routes.requests.size)
+    }
+
     private fun waitForRequests(n: Int): Int {
         val end = System.currentTimeMillis() + 5_000
         while (routes.requests.size < n && System.currentTimeMillis() < end) Thread.sleep(20)
