@@ -157,6 +157,10 @@ En `/`, debajo de los incidentes:
     barrio), nota ciudadana entre comillas, foto (o «Sin foto adjunta»), origen («Reporte
     ciudadano», «Reporte de cuadrilla», «Cargado por el equipo»), aviso «Posible duplicado de X:
     a N m, N min de diferencia» con «Fusionar F» (la sugerencia del detalle) y «Corregir tipo».
+    Si carga la foto del endpoint privado del incidente, la tarjeta indica «EXIF eliminado»
+    para PNG y WebP, o «EXIF eliminado salvo la orientación» para JPEG. No lo afirma de otras
+    fuentes. El detalle de equipo no informa si el reporte es anónimo: ni el origen ciudadano
+    ni el código de seguimiento lo acreditan.
     Debajo, «En cola · N pendientes» con el actual resaltado y «Cargar más». Vacía: «Bandeja al
     día» con «Ver N restricciones vigentes».
   - Validados: código, tipo, la restricción realmente creada (Bloqueo o Penalización ×N, leída
@@ -183,8 +187,10 @@ En `/`, debajo de los incidentes:
   distancia al punto calculados de la geometría), los elegidos en el mapa («Elegir en el mapa»,
   alerta-core en WebAssembly ajusta el toque al tramo) y los buscados por nombre con
   `GET /api/tramos/buscar?q=&lat=&lon=&limite=8` (combobox: 2 letras mínimo, ↑ ↓ Enter Esc;
-  muestra largo, índice y nivel de susceptibilidad). Los marcados se dibujan en el mapa (línea
-  punteada cian). Sin ninguno marcado: «Asociá al menos un tramo antes de validar.»
+  muestra largo, índice y nivel de susceptibilidad). Al abrir la tarjeta solo se marca el sugerido
+  más cercano con distancia calculable (en empate, el menor ID); si no se conoce ninguna distancia,
+  no se marca ninguno. Las actualizaciones del reporte no pisan lo que marcaste. Los marcados se
+  dibujan en el mapa (línea punteada cian). Sin ninguno marcado: «Asociá al menos un tramo antes de validar.»
 - Tiempo real: `@microsoft/signalr` contra `/hubs/operacion` con `withCredentials`. La web
   usa la cookie `alerta-crucena.access`, que el hub acepta en el negotiate y en el WebSocket;
   el token nunca queda en JavaScript. Si el primer intento falla se renueva la sesión una vez
@@ -249,9 +255,13 @@ En `/`, debajo de los incidentes:
   `visibilitychange` oculto). «Deshacer» no manda nada, vuelve a mostrar el reporte en su
   tarjeta y anuncia «Validación de AC-… deshecha.». Los envíos pendientes siguen al pasar a otro
   reporte. Confirmado por la API: el aviso flotante de siempre («Incidente AC-… validado y
-  publicado.») y la recarga. Si falla después de la demora: el reporte vuelve a su tarjeta con
-  el error en línea («No se pudo validar AC-…» y el mensaje de la API) y «Reintentar», que lo
-  vuelve a programar con otros 8 s.
+  publicado.») y la recarga. Desde la tarjeta, al preparar una decisión la Sala pasa al siguiente
+  pendiente en el orden actual, salta los que ya tienen un envío en curso y acerca el mapa a nivel
+  de calle (sin animación con movimiento reducido). Si no queda ninguno, la cámara no se mueve.
+  Si falla, el error en línea queda en la tarjeta («No se pudo validar AC-…» y el mensaje de la API)
+  y la Sala vuelve ahí si no cambiaste de selección. «Reintentar» programa otros 8 s; al confirmarse,
+  la cámara va al siguiente reporte si seguís en el mismo contexto. No podés reintentar una
+  validación sin conexión en tiempo real.
 - **Eventos de las últimas 6 h (C5).** `GET /api/sala/eventos` llena «Eventos en vivo» con la
   hora real de cada evento; después siguen los del hub. Como el hub no manda un id, una
   publicación se reconoce por nombre y contenido: la misma no se lista dos veces (la copia
@@ -264,8 +274,8 @@ En `/`, debajo de los incidentes:
   400 ms con movimiento reducido; «Pausar») y «En vivo G». Fuera de en vivo dice «Reproduciendo
   HH:MM · acciones en pausa»: el mapa muestra en gris los reportes de ese momento y las
   restricciones vigentes entonces, sin cuadrillas, y **todas** las acciones quedan en pausa
-  (la bandeja va en un `fieldset` deshabilitado, los atajos V R F B P 1–4 J K no hacen nada y
-  el mapa no elige tramos ni abre reportes). En vivo se vuelve a pedir con cada recarga.
+  (los controles de la bandeja, incluido «Validar», se ven deshabilitados; los atajos V R F B P
+  1–4 J K no hacen nada y el mapa no elige tramos ni abre reportes). En vivo se vuelve a pedir con cada recarga.
 - **Cuadrillas en turno (C7, `useCuadrillasEnTurno`).** Debajo de los eventos:
   `GET /api/cuadrillas/en-turno` y los eventos del hub `PosicionCuadrillaActualizada` (mueve o
   suma) y `TurnoCuadrillaTerminado` (quita). Cada fila: iniciales y nombre real, «En ruta»,

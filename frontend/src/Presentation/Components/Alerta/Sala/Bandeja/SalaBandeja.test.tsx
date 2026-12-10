@@ -36,11 +36,14 @@ const v1 = incidente("v1", "AC-VALI1-00001", "Validado", { vigenteHasta: "2026-1
 
 const linea = (id: number): GeoJSON.Feature => ({ type: "Feature", id, geometry: { type: "LineString", coordinates: [[-63.18, -17.78], [-63.17, -17.79]] }, properties: { idTramo: id } });
 const sinTramos = { type: "FeatureCollection", features: [] };
-const detalles: Record<string, unknown> = {
+const detallesBase = {
   p1: { incidente: p1, tramosSugeridos: [120001], tramosSugeridosGeometria: { type: "FeatureCollection", features: [linea(120001)] }, sugerenciaFusion: { id: "p0", codigoSeguimiento: "AC-PREV0-00001", distanciaM: 35.2, fechaReporte: "2026-12-09T13:50:00Z" }, restricciones: [], tipoRestriccionSugerido: "Bloqueo", factorPenalizacion: 3000 },
   p2: { incidente: p2, tramosSugeridos: [], tramosSugeridosGeometria: sinTramos, sugerenciaFusion: null, restricciones: [], tipoRestriccionSugerido: "Bloqueo", factorPenalizacion: null },
   v1: { incidente: v1, tramosSugeridos: [], tramosSugeridosGeometria: sinTramos, sugerenciaFusion: null, restricciones: [{ idRestriccion: 4, idTramo: 1, idInstantanea: 2, tipo: "Bloqueo", factor: null, desde: "", hasta: "2026-12-10T02:00:00Z", activa: true }] },
 };
+let detalles: Record<string, unknown>;
+let respuestaFoto: () => Response;
+const imagen = (tipo: string) => new Response("imagen de prueba", { status: 200, headers: { "Content-Type": tipo } });
 const cristo = { idTramo: 501, nombre: "Avenida Cristo Redentor", clase: "primary", longitudM: 180.4, distanciaM: 90, geometria: linea(501).geometry, nivelSusceptibilidad: "alta", indiceSusceptibilidad: 0.81 };
 const cristoRey = { idTramo: 502, nombre: "Calle Cristo Rey", clase: "residential", longitudM: 75, distanciaM: 300, geometria: linea(502).geometry, nivelSusceptibilidad: "media", indiceSusceptibilidad: 0.5 };
 
@@ -70,7 +73,7 @@ const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
   }
   if (url.startsWith("/api/restricciones/vigentes")) return json(200, { data: { restricciones: [] } });
   if (url === "/api/restricciones/sin-remapear") return json(200, { data: { restricciones: [] } });
-  if (url === "/api/incidentes/p1/foto") return new Response(new Blob(["jpeg"], { type: "image/jpeg" }), { status: 200 });
+  if (url === "/api/incidentes/p1/foto" || url === "/otro-archivo") return respuestaFoto();
   if (method === "GET" && url.startsWith("/api/incidentes/") && detalles[url.slice("/api/incidentes/".length)]) return json(200, { data: detalles[url.slice("/api/incidentes/".length)] });
   if (method === "POST" && url.startsWith("/api/incidentes/")) return json(200, { data: { incidente: p1, restricciones: [] } });
   return json(404, {});
@@ -98,6 +101,8 @@ beforeEach(() => {
   resetCore();
   fetchMock.mockClear();
   bandeja = [p1, p2];
+  detalles = { ...detallesBase };
+  respuestaFoto = () => imagen("image/jpeg");
   bandejaStatus = 200;
   bandejaEspera = null;
   mapa = [p1, p2, v1];
@@ -286,7 +291,11 @@ describe("Sala: bandeja de reportes con pestañas (T53)", () => {
     tecla("f");
     expect(await screen.findByText("Este reporte no tiene un duplicado sugerido.")).toBeInTheDocument();
     expect(posts()).toEqual([]);
+    fireEvent.click(within(await tarjeta("AC-PEND2-00002")).getByRole("button", { name: "Siguiente reporte" }));
+    await tarjeta();
     tecla("k");
+    await tarjeta("AC-PEND2-00002");
+    tecla("j");
     const card = await tarjeta();
     await within(card).findByText(/Posible duplicado de/);
     tecla("f");
@@ -294,8 +303,6 @@ describe("Sala: bandeja de reportes con pestañas (T53)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     await waitFor(() => expect(posts()).toEqual([["/api/incidentes/p1/fusionar", { idIncidenteDestino: "p0" }]]));
     expect(await screen.findByText("Incidente AC-PEND1-00001 fusionado con AC-PREV0-00001.")).toBeInTheDocument();
-    // The test inbox lists the report again after the reload: it is back on a new card.
-    fireEvent.click(within(await tarjeta()).getByRole("button", { name: "Siguiente reporte" }));
     expect(await tarjeta("AC-PEND2-00002")).toBeInTheDocument();
   });
 
@@ -360,6 +367,61 @@ describe("Sala: bandeja de reportes con pestañas (T53)", () => {
     fireEvent.click(within(error).getByRole("button", { name: "Reintentar" }));
     expect(await tarjeta()).toBeInTheDocument();
     expect(screen.queryByText("No pudimos leer la bandeja ahora.")).not.toBeInTheDocument();
+  });
+
+  it("marks only the nearest measurable suggestion, breaks ties by ID, and preserves the operator's choice on refresh", async () => {
+    const cerca = linea(120001);
+    const lejos = { ...linea(120002), geometry: { type: "LineString", coordinates: [[-63.13, -17.78], [-63.12, -17.79]] } };
+    detalles.p1 = {
+      ...detallesBase.p1, tramosSugeridos: [120000, 120002, 120003, 120001],
+      tramosSugeridosGeometria: { type: "FeatureCollection", features: [lejos, linea(120003), cerca] },
+    };
+    const { map, hub } = await abrirSala();
+    const card = await tarjeta();
+    const tramo = async (id: number) => within(card).findByRole("checkbox", { name: `Tramo ${id}` });
+    expect(await tramo(120001)).toBeChecked();
+    expect(await tramo(120000)).not.toBeChecked();
+    expect(await tramo(120002)).not.toBeChecked();
+    expect(await tramo(120003)).not.toBeChecked();
+    await waitFor(() => expect(map.getSource("sala-sugeridos").data.features.map((f: GeoJSON.Feature) => f.id)).toEqual([120001]));
+    fireEvent.click(await tramo(120001));
+    fireEvent.click(await tramo(120002));
+    detalles.p1 = { ...detallesBase.p1, factorPenalizacion: 4000 };
+    act(() => hub.emit("IncidenteValidado", { id: p1.id }));
+    expect(await within(card).findByRole("button", { name: "Penalización ×4 P" })).toBeInTheDocument();
+    expect(await tramo(120001)).not.toBeChecked();
+    expect(await tramo(120002)).toBeChecked();
+    tecla("v");
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+    await waitFor(() => expect(posts()).toEqual([["/api/incidentes/p1/validar", { tramos: [120002] }]]));
+  });
+
+  it("does not silently default to a suggestion with unknown distance", async () => {
+    detalles.p1 = { ...detallesBase.p1, tramosSugeridosGeometria: sinTramos };
+    await abrirSala();
+    const card = await tarjeta();
+    expect(await within(card).findByRole("checkbox", { name: "Tramo 120001" })).not.toBeChecked();
+    tecla("v");
+    expect(within(card).getByRole("alert")).toHaveTextContent("Asociá al menos un tramo antes de validar.");
+    expect(screen.queryByRole("button", { name: "Deshacer" })).not.toBeInTheDocument();
+    expect(posts()).toEqual([]);
+  });
+
+  it.each([
+    ["/api/incidentes/p1/foto", "image/png", "Foto adjunta · EXIF eliminado"],
+    ["/api/incidentes/p1/foto", "image/webp", "Foto adjunta · EXIF eliminado"],
+    ["/api/incidentes/p1/foto", "image/jpeg", "Foto adjunta · EXIF eliminado salvo la orientación"],
+    ["/otro-archivo", "image/png", "Foto adjunta"],
+    ["/api/incidentes/p1/foto", "image/gif", "Foto adjunta"],
+  ])("labels loaded evidence according to the contract: %s %s", async (fotoUrl, tipo, texto) => {
+    detalles.p1 = { ...detallesBase.p1, incidente: { ...p1, fotoUrl } };
+    respuestaFoto = () => imagen(tipo);
+    await abrirSala();
+    const card = await tarjeta();
+    expect(await within(card).findByText(texto)).toBeInTheDocument();
+    expect(within(card).getByRole("img", { name: `Foto del reporte ${p1.codigoSeguimiento}` })).toBeInTheDocument();
+    expect(within(card).getByText("Reporte ciudadano")).toBeInTheDocument();
+    expect(within(card).queryByText(/Anónimo/i)).not.toBeInTheDocument();
   });
 
   it("blocks validation while the realtime connection is down", async () => {

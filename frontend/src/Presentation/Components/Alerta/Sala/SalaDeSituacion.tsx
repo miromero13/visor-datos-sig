@@ -48,7 +48,7 @@ import { BandejaError } from "./BandejaError";
 import { BandejaEsqueleto } from "./BandejaEsqueleto";
 import { BandejaLista } from "./BandejaLista";
 import { BandejaPestanas, type PestanaBandeja, type PestanaConContador } from "./BandejaPestanas";
-import { BandejaTarjeta, type ErrorEnvioTarjeta } from "./BandejaTarjeta";
+import { BandejaTarjeta } from "./BandejaTarjeta";
 import { BandejaVacio } from "./BandejaVacio";
 import { BandejaValidados } from "./BandejaValidados";
 import { lineasDe, type ToqueMapa } from "./Bandeja/bandejaFormato";
@@ -164,7 +164,11 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const [serviciosPaleta, setServiciosPaleta] = useState<ServicioPaleta[]>([]);
   const [otrosReportes, setOtrosReportes] = useState<IncidenteEquipo[]>([]);
   const [hospitales, setHospitales] = useState<Array<{ lat: number; lon: number }> | null>(null);
-  const [erroresEnvio, setErroresEnvio] = useState<Record<string, ErrorEnvioTarjeta>>({});
+  const [erroresEnvio, setErroresEnvio] = useState<Record<string, { envio: EnvioDemorado; mensaje: string }>>({});
+  // A response may direct the camera only while the operator is still in the same review context.
+  const contextoTriaje = useRef(0);
+  const intentos = useRef(new Map<string, { contexto: number; reintento: boolean; siguiente?: string }>());
+  const [vueloTriaje, setVueloTriaje] = useState<{ incidente: IncidenteEquipo; contexto: number } | null>(null);
   const serviciosMapaRef = useRef<ServicioPublicoApi[]>([]);
   serviciosMapaRef.current = serviciosMapa;
   const navigate = useNavigate();
@@ -217,12 +221,14 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
       if (hit.layer?.id === CAPA_SERVICIOS) {
         const encontrado = serviciosMapaRef.current.find((sv) => sv.id === String(hit.properties?.id));
         if (encontrado) {
+          contextoTriaje.current++;
           setSeleccionado(null);
           setOrdenSeleccionada(null);
           setServicioSeleccionado(encontrado);
         }
         return;
       }
+      contextoTriaje.current++;
       setServicioSeleccionado(null);
       if (hit.layer?.id === CAPA_ORDENES) { setOrdenSeleccionada(String(hit.properties.id)); return; }
       setOrdenSeleccionada(null);
@@ -284,6 +290,11 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     avisar: avisos.avisar,
     cerrar: avisos.cerrar,
     alHecho: (envio) => {
+      const intento = intentos.current.get(envio.idIncidente);
+      intentos.current.delete(envio.idIncidente);
+      if (enVivo && intento?.reintento && intento.contexto === contextoTriaje.current) {
+        avanzarTriaje(envio.idIncidente, true, intento.siguiente);
+      }
       s.quitarDeBandeja(envio.idIncidente);
       setErroresEnvio(({ [envio.idIncidente]: _quitado, ...resto }) => resto);
       s.setAnuncio(envio.hecho);
@@ -291,13 +302,16 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
       s.recargar();
     },
     alFallar: (envio, mensaje) => {
-      setErroresEnvio((previos) => ({ ...previos, [envio.idIncidente]: { accion: envio.accion, mensaje, reintentar: () => programar(envio) } }));
+      const intento = intentos.current.get(envio.idIncidente);
+      intentos.current.delete(envio.idIncidente);
+      setErroresEnvio((previos) => ({ ...previos, [envio.idIncidente]: { envio, mensaje } }));
       s.setAnuncio(`No se pudo ${VERBO_FALLO[envio.accion]} ${envio.codigo}.`);
-      volverAlReporte(envio.idIncidente);
+      if (enVivo && intento?.contexto === contextoTriaje.current) volverAlReporte(envio.idIncidente);
     },
     alDeshacer: (envio) => {
+      intentos.current.delete(envio.idIncidente);
       s.setAnuncio(`${DESHECHO[envio.accion]} de ${envio.codigo} deshech${envio.accion === "rechazar" ? "o" : "a"}.`);
-      volverAlReporte(envio.idIncidente);
+      if (enVivo) volverAlReporte(envio.idIncidente);
     },
   });
   const ocultos = envios.ocultos;
@@ -378,19 +392,49 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.vigentes, motor.estado, hospitales]);
 
-  function volverAlReporte(id: string) {
+  function volverAlReporte(id: string | null) {
+    contextoTriaje.current++;
     setVista("bandeja");
     setPestana("pendientes");
     setOrdenSeleccionada(null);
+    setServicioSeleccionado(null);
     setSeleccionado(id);
   }
-  function programar(envio: EnvioDemorado) {
-    setErroresEnvio(({ [envio.idIncidente]: _quitado, ...resto }) => resto);
-    const item = s.mapa.find((i) => i.id === envio.idIncidente) ?? s.bandeja?.items.find((i) => i.id === envio.idIncidente);
+
+  function avanzarTriaje(id: string, volar: boolean, respaldo?: string) {
+    // Use the inbox order before removing the source; wrap just like J/K, skipping staged reports.
+    const cola = s.bandeja?.items ?? [];
+    const actual = cola.findIndex((i) => i.id === id);
+    const disponibles = (actual === -1 ? cola : [...cola.slice(actual + 1), ...cola.slice(0, actual)])
+      .filter((i) => i.estado === "Pendiente" && !ocultos.includes(i.id));
+    // A hub refresh may already have removed the retried report before its response arrives.
+    const siguiente = (actual === -1 ? disponibles.find((i) => i.id === respaldo) : undefined) ?? disponibles[0];
+    volverAlReporte(siguiente?.id ?? null);
+    if (volar && siguiente) setVueloTriaje({ incidente: siguiente, contexto: contextoTriaje.current });
+    return siguiente?.id;
+  }
+
+  function programar(envio: EnvioDemorado, reintento = false) {
+    const id = envio.idIncidente;
+    if (!enVivo || intentos.current.has(id) || (envio.accion === "validar" && !puedeValidar)) return;
+    setErroresEnvio(({ [id]: _quitado, ...resto }) => resto);
+    const item = s.mapa.find((i) => i.id === id) ?? s.bandeja?.items.find((i) => i.id === id);
     if (item) animaciones.current?.destello(item.lat, item.lon, envio.accion === "validar" ? COLOR_SALA_BLOQUEO : COLOR_SALA_ACENTO);
-    if (seleccionado === envio.idIncidente) setSeleccionado(null);
+    const siguiente = idActivo === id ? avanzarTriaje(id, !reintento) : undefined;
+    intentos.current.set(id, { contexto: contextoTriaje.current, reintento, siguiente });
     envios.programar(envio);
   }
+
+  useEffect(() => {
+    if (!vueloTriaje) return;
+    if (!enVivo || vueloTriaje.contexto !== contextoTriaje.current) { setVueloTriaje(null); return; }
+    if (!map) return;
+    const { lon, lat } = vueloTriaje.incidente;
+    const destino = { center: [lon, lat] as [number, number], zoom: 17 };
+    if (prefiereMovimientoReducido()) map.jumpTo(destino);
+    else map.flyTo(destino);
+    setVueloTriaje(null);
+  }, [map, enVivo, vueloTriaje]);
 
   function cerrarRemapeo() {
     setRemapeo(null);
@@ -416,6 +460,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const candidatos = [...s.mapa, ...items.filter((item) => !s.mapa.some((m) => m.id === item.id)), ...otrosReportes.filter((o) => !s.mapa.some((m) => m.id === o.id) && !items.some((i) => i.id === o.id))];
 
   const abrir = (id: string) => {
+    contextoTriaje.current++;
     setOrdenSeleccionada(null);
     setSeleccionado(id);
     const item = candidatos.find((candidate) => candidate.id === id);
@@ -428,11 +473,13 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   };
 
   const abrirOrden = (id: string) => {
+    contextoTriaje.current++;
     setOrdenSeleccionada(id);
     const orden = s.ordenesAbiertas?.find((candidate) => candidate.id === id);
     if (map && orden?.incidente) map.easeTo({ center: [orden.incidente.lon, orden.incidente.lat] });
   };
   const cerrarDetalle = () => {
+    contextoTriaje.current++;
     setSeleccionado(null);
     setOrdenSeleccionada(null);
     setServicioSeleccionado(null);
@@ -441,10 +488,12 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const centrar = () => map?.easeTo({ center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 12 });
   const verCuadrilla = (c: { lat?: number | null; lon?: number | null; estadoAhora?: string; estado?: string | null }) => {
     if (!map || typeof c.lat !== "number" || typeof c.lon !== "number") return;
+    contextoTriaje.current++;
     map.easeTo({ center: [c.lon, c.lat], zoom: 16 });
     animaciones.current?.destello(c.lat, c.lon, (c.estadoAhora ?? c.estado) === "SinConexion" ? "#f5b04a" : "#e7edf3");
   };
   const verLineas = (lineas: GeoJSON.Position[][]) => {
+    contextoTriaje.current++;
     const caja = limites(lineas);
     if (map && caja) map.fitBounds(caja, { padding: 80, maxZoom: 17 });
   };
@@ -464,8 +513,15 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
 
   // Picking on the map belongs to one card: a new active report starts without it.
   const idActivo = conTarjeta ? activo?.id : undefined;
+  const errorActivo = idActivo ? erroresEnvio[idActivo] : undefined;
   useEffect(() => { setEligiendoTarjeta(false); setAvisoMapa(""); }, [idActivo]);
-  useEffect(() => { if (!enVivo) { setEligiendoTarjeta(false); setEligiendo(false); } }, [enVivo]);
+  useEffect(() => {
+    if (!enVivo) {
+      contextoTriaje.current++;
+      setEligiendoTarjeta(false);
+      setEligiendo(false);
+    }
+  }, [enVivo]);
   const elegirTarjeta = (valor: boolean) => {
     setEligiendoTarjeta(valor);
     setAvisoMapa("");
@@ -485,6 +541,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   };
   const hechoResolver = (mensaje: string) => { s.setAnuncio(mensaje); pedirAccesibilidad(); s.recargar(); };
   const irAVista = (v: Vista) => { setVista(v); cerrarDetalle(); };
+  const cambiarPestana = (p: PestanaBandeja) => { contextoTriaje.current++; setPestana(p); };
   useAtajosSala({
     siguiente: () => { if (enVivo) moverSeleccion(1); },
     anterior: () => { if (enVivo) moverSeleccion(-1); },
@@ -677,8 +734,8 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
       </header>
 
       <div role="group" aria-label="Vista del panel" className={`${sala.glass} absolute bottom-[calc(55dvh+0.75rem)] left-2 z-20 flex gap-1 p-1 lg:hidden`}>
-        <button type="button" aria-pressed={movil === "bandeja"} className={segmento} onClick={() => setMovil("bandeja")}>Bandeja</button>
-        <button type="button" aria-pressed={movil === "eventos"} className={segmento} onClick={() => setMovil("eventos")}>Eventos</button>
+        <button type="button" aria-pressed={movil === "bandeja"} className={segmento} onClick={() => { contextoTriaje.current++; setMovil("bandeja"); }}>Bandeja</button>
+        <button type="button" aria-pressed={movil === "eventos"} className={segmento} onClick={() => { contextoTriaje.current++; setMovil("eventos"); }}>Eventos</button>
       </div>
 
       <section
@@ -697,14 +754,14 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
             Acciones en pausa mientras se repiten las últimas 6 horas. Volvé a en vivo con G.
           </p>
         )}
-        {enBandeja && <BandejaPestanas pestanas={pestanas} activa={pestana} onCambiar={setPestana} panel="bandeja-cuerpo" />}
+        {enBandeja && <BandejaPestanas pestanas={pestanas} activa={pestana} onCambiar={cambiarPestana} panel="bandeja-cuerpo" />}
 
         <fieldset
           id="bandeja-cuerpo"
           disabled={!enVivo}
           role={enBandeja ? "tabpanel" : undefined}
           aria-labelledby={enBandeja ? `bandeja-pestana-${pestana}` : undefined}
-          className="m-0 min-h-0 min-w-0 flex-1 overflow-y-auto border-0 p-0 [scrollbar-width:thin]"
+          className="m-0 min-h-0 min-w-0 flex-1 overflow-y-auto border-0 p-0 [scrollbar-width:thin] disabled:[&_:is(button,input,select,textarea):disabled]:cursor-not-allowed disabled:[&_:is(button,input,select,textarea):disabled]:opacity-50"
         >
           {conDetalle && (
             <section aria-label="Detalle del incidente" className={`${sala.panel} relative m-3 p-3 pt-10`}>
@@ -786,6 +843,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
                 catalogo={catalogo}
                 cambio={s.cambio?.id === activo.id ? s.cambio.n : 0}
                 conectado={puedeValidar}
+                enVivo={enVivo}
                 ahora={hora.fecha}
                 atajos={!paletaAbierta && !ayudaAbierta && !preventivasAbierto && enVivo}
                 onHecho={hechoEnTarjeta}
@@ -798,14 +856,18 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
                 avisoMapa={avisoMapa}
                 toqueMapa={toque}
                 onProgramar={programar}
-                errorEnvio={erroresEnvio[activo.id] ?? null}
+                errorEnvio={errorActivo ? {
+                  accion: errorActivo.envio.accion,
+                  mensaje: errorActivo.mensaje,
+                  reintentar: () => programar(errorActivo.envio, true),
+                } : null}
               />
             )}
             {s.bandeja && items.length === 0 && (
               <BandejaVacio
                 titulo="Bandeja al día"
                 texto="No hay reportes pendientes. Los nuevos reportes llegan acá en tiempo real."
-                accion={{ etiqueta: validados.length === 1 ? "Ver 1 restricción vigente" : `Ver ${validados.length} restricciones vigentes`, onClick: () => setPestana("validados") }}
+                accion={{ etiqueta: validados.length === 1 ? "Ver 1 restricción vigente" : `Ver ${validados.length} restricciones vigentes`, onClick: () => cambiarPestana("validados") }}
               />
             )}
             {items.length > 0 && (
@@ -900,9 +962,9 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
         acciones={acciones}
         onAbrirIncidente={abrir}
         onAbrirOrden={(id) => { setVista("bandeja"); abrirOrden(id); }}
-        onIrA={(lugar) => map?.easeTo({ center: [lugar.lon, lugar.lat], zoom: 16 })}
+        onIrA={(lugar) => { contextoTriaje.current++; map?.easeTo({ center: [lugar.lon, lugar.lat], zoom: 16 }); }}
         restricciones={restriccionesPaleta}
-        onVerRestriccion={(r) => { setVista("bandeja"); setPestana("validados"); if (r.geometria) verLineas(lineasDe(r.geometria)); }}
+        onVerRestriccion={(r) => { setVista("bandeja"); cambiarPestana("validados"); if (r.geometria) verLineas(lineasDe(r.geometria)); }}
         buscarCalles={buscarCalles}
         onVerCalle={(c) => { if (c.geometria) verLineas(lineasDe(c.geometria)); }}
         servicios={serviciosPaleta}
