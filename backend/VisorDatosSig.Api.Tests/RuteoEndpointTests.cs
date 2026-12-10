@@ -341,19 +341,7 @@ public sealed class RuteoEndpointTests
     }
 
     // ---- Grafo vigente (PT-63) ----
-
-    [Theory]
-    [InlineData("/api/grafo/vigente")]
-    [InlineData("/api/grafo/vigente/archivo")]
-    [InlineData("/api/restricciones/vigentes")]
-    public async Task Graph_and_restriction_endpoints_are_for_validators_and_crews(string path)
-    {
-        await using var host = await RuteoHost.StartAsync();
-        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Host.Send(HttpMethod.Get, path)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await host.Host.Send(HttpMethod.Get, path, await host.Ciudadano())).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await host.Host.Send(HttpMethod.Get, path, await host.ConRoles(RolesAlerta.Ciudadano, RolesAlerta.Validador))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await host.Host.Send(HttpMethod.Get, path, await host.ConRoles(RolesAlerta.Cuadrilla))).StatusCode);
-    }
+    // Access (any signed-in Alerta account since S32, C8): RuteoRutaSeguraTests.
 
     [Fact]
     public async Task The_current_graph_metadata_comes_from_the_registry_and_the_file()

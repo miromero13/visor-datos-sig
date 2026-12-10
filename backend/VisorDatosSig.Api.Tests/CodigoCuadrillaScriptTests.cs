@@ -11,11 +11,11 @@ public sealed class CodigoCuadrillaScriptTests
     private static string Script => File.ReadAllText(Path.Combine(ScriptsDirectory, Nombre));
 
     [Fact]
-    public void The_crew_code_script_runs_last_after_26_and_is_applied_to_existing_databases()
+    public void The_crew_code_script_runs_after_26_and_is_applied_to_existing_databases()
     {
         var scripts = DatabaseScriptRunner.Scripts.ToList();
         Assert.Equal(scripts.IndexOf("26_Barrios_Osm.sql") + 1, scripts.IndexOf(Nombre));
-        Assert.Equal(Nombre, scripts[^1]);
+        Assert.Equal(Nombre, scripts[^2]);
         Assert.Equal(scripts.OrderBy(s => s, StringComparer.Ordinal), scripts);
         Assert.Contains(Nombre, DatabaseScriptRunner.ScriptsIdempotentes);
         Assert.True(File.Exists(Path.Combine(ScriptsDirectory, Nombre)));

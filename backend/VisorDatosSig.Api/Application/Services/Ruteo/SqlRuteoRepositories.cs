@@ -168,7 +168,7 @@ public sealed class SqlRutasSolicitadasRepository(IConfiguration configuration) 
         command.Parameters.Add("@fecha", SqlDbType.DateTime2).Value = ruta.Fecha.UtcDateTime;
         command.Parameters.Add("@canal", SqlDbType.VarChar, 3).Value = ruta.Canal;
         command.Parameters.Add("@motor", SqlDbType.VarChar, 5).Value = ruta.Motor;
-        command.Parameters.Add("@resultado", SqlDbType.VarChar, 10).Value = ruta.Resultado;
+        command.Parameters.Add("@resultado", SqlDbType.VarChar, 16).Value = ruta.Resultado;
         command.Parameters.Add("@celda", SqlDbType.BigInt).Value = (object?)ruta.CeldaH3Origen ?? DBNull.Value;
         await command.ExecuteNonQueryAsync(cancellationToken);
     }

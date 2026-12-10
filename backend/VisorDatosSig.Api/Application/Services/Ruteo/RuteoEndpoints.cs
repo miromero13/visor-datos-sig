@@ -93,6 +93,10 @@ public static class RuteoEndpoints
     private const string DesdeInvalido = "desde debe ser una fecha ISO 8601, por ejemplo 2026-12-09T12:00:00Z.";
     private const string RestriccionesNoDisponibles = "No se pudieron consultar las restricciones vigentes. Volvé a intentar en unos minutos.";
     private const string MotorFallo = "No se pudo calcular la ruta. Volvé a intentar en unos minutos.";
+    /// <summary>S32, C8: detail of the 409 answered when a route that avoids every active block cannot be guaranteed.</summary>
+    internal const string SinRutaSegura = "No pudimos calcular una ruta que evite las calles bloqueadas. Probá de nuevo en un momento.";
+    /// <summary>S32, C8: <c>codigo</c> extension of that 409 problem.</summary>
+    internal const string CodigoSinRutaSegura = "SinRutaSegura";
     private const string IdsInvalidos = "Indicá los tramos con ids=<IdTramo>,<IdTramo>,… (números enteros).";
     private const string BboxInvalido = "Indicá un bbox en grados WGS 84 (minLon,minLat,maxLon,maxLat), de hasta 0.05° por lado.";
     private const string AreaExcedida = "El área supera el límite de consulta. Reducí el bbox y volvé a intentar.";
@@ -123,10 +127,17 @@ public static class RuteoEndpoints
     private static IResult Problem(int status, string detail) => Results.Problem(statusCode: status, title: status switch
     {
         400 => "Bad Request",
+        409 => "Conflict",
         422 => "Unprocessable Entity",
         503 => "Service Unavailable",
         _ => "Error"
     }, detail: detail);
+
+    private static IResult ProblemSinRutaSegura() => Results.Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "Conflict",
+        detail: SinRutaSegura,
+        extensions: new Dictionary<string, object?> { ["codigo"] = CodigoSinRutaSegura });
 
     private static DateTimeOffset FechaOsm(GrafoCargado grafo) => DateTimeOffset.FromUnixTimeSeconds(grafo.Grafo.Info.OsmSnapshotUnix);
 
@@ -171,7 +182,10 @@ public static class RuteoEndpoints
             var fechaOsm = FechaOsm(grafo);
 
             string motor, resultado;
-            object data;
+            object? data;
+            // S32, C8: an OSRM line is answered only when it crosses no active restriction of the loaded snapshot.
+            bool OsrmSinCruces(IReadOnlyList<(double Lat, double Lon)> linea) =>
+                !CruceRestricciones.Cruza(linea, estado.Restricciones.Where(r => r.VigenteEn(ahora)).Select(r => r.IdTramo), grafo.Geometria, options.ToleranciaMetros);
             var origenCoord = ACoord(request.Origen!);
             var destinoCoord = ACoord(request.Destino!);
             SnapResult snapOrigen, snapDestino;
@@ -253,7 +267,8 @@ public static class RuteoEndpoints
                                 nearest_cm = fueraNearestCm
                             };
                             break;
-                        default:
+                        case EstadoRuteoParcial.SoloOsrm when OsrmSinCruces(osrm):
+                            // No in-network part could be routed, but the OSRM line itself crosses no active restriction.
                             (motor, resultado) = (MotoresRuta.Osrm, ResultadosRuta.Ruta);
                             data = new
                             {
@@ -266,6 +281,10 @@ public static class RuteoEndpoints
                                 punto = fueraPunto,
                                 nearest_cm = fueraNearestCm
                             };
+                            break;
+                        default:
+                            // SoloOsrm over a block, or an OSRM leg of the stitch runs over a block (Insegura).
+                            (motor, resultado, data) = (MotoresRuta.Grafo, ResultadosRuta.SinRutaSegura, null);
                             break;
                     }
                 }
@@ -284,7 +303,7 @@ public static class RuteoEndpoints
                     };
                 }
             }
-            else if (osrm is not null && request.PreferirGrafo != true && !CruceRestricciones.Cruza(osrm, estado.Restricciones.Where(r => r.VigenteEn(ahora)).Select(r => r.IdTramo), grafo.Geometria, options.ToleranciaMetros))
+            else if (osrm is not null && request.PreferirGrafo != true && OsrmSinCruces(osrm))
             {
                 (motor, resultado) = (MotoresRuta.Osrm, ResultadosRuta.Ruta);
                 data = new { motor, resultado, fechaInstantaneaOsm = fechaOsm, ruta = (object?)null, sinCoberturaIncidentes = false };
@@ -315,7 +334,11 @@ public static class RuteoEndpoints
                         break;
                     default:
                         var punto = r.Status == RouteStatus.OrigenFueraDeRed ? "origen" : "destino";
-                        if (osrm is not null)
+                        if (osrm is not null && !OsrmSinCruces(osrm))
+                        {
+                            (motor, resultado, data) = (MotoresRuta.Grafo, ResultadosRuta.SinRutaSegura, null);
+                        }
+                        else if (osrm is not null)
                         {
                             (motor, resultado) = (MotoresRuta.Osrm, ResultadosRuta.Ruta);
                             data = new
@@ -358,7 +381,7 @@ public static class RuteoEndpoints
                 logger.LogWarning(exception, "AlertaRuta: no se pudo registrar la ruta solicitada (métrica). Motor={Motor} Resultado={Resultado}", motor, resultado);
             }
 
-            return Results.Ok(new { data, meta = new { } });
+            return data is null ? ProblemSinRutaSegura() : Results.Ok(new { data, meta = new { } });
         }).RequireAuthorization(ApiAuthentication.AlertaCuentaPolicy).RequireRateLimiting(AccountRateLimits.PorCuenta);
 
         app.MapGet("/api/grafo/vigente", (GrafoVigenteService grafos) =>
@@ -380,7 +403,7 @@ public static class RuteoEndpoints
                 },
                 meta = new { }
             });
-        }).RequireAuthorization(ApiAuthentication.AlertaEquipoPolicy);
+        }).RequireAuthorization(ApiAuthentication.AlertaCuentaPolicy); // S32, C8: offline copy for every account
 
         app.MapGet("/api/grafo/vigente/archivo", (GrafoVigenteService grafos, HttpContext context) =>
         {
@@ -393,7 +416,7 @@ public static class RuteoEndpoints
                 "application/octet-stream",
                 fileDownloadName: Path.GetFileName(g.Archivo.Ruta.Replace('\\', '/')),
                 entityTag: new EntityTagHeaderValue("\"" + g.Archivo.Suma.ToLowerInvariant() + "\""));
-        }).RequireAuthorization(ApiAuthentication.AlertaEquipoPolicy);
+        }).RequireAuthorization(ApiAuthentication.AlertaCuentaPolicy).RequireRateLimiting(AccountRateLimits.PorCuenta);
 
         app.MapGet("/api/tramos", async (string? ids, GrafoVigenteService grafos, RuteoOptions options, ITramoMetadatosRepository repositorio, ILogger<GrafoVigenteService> logger, CancellationToken cancellationToken) =>
         {
@@ -556,7 +579,9 @@ public static class RuteoEndpoints
                 },
                 meta = new { }
             });
-        }).RequireAuthorization(ApiAuthentication.AlertaEquipoPolicy);
+            // S32, C8: any signed-in account; each item is only segment, type, factor and validity (no incident, no
+            // reporter, no validator), so nothing personal reaches citizens.
+        }).RequireAuthorization(ApiAuthentication.AlertaCuentaPolicy); // S32: no rate limit; the Sala reloads it on every operations event
 
         return app;
     }

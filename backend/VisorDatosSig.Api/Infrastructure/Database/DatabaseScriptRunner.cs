@@ -37,7 +37,8 @@ public sealed class DatabaseScriptRunner(IConfiguration configuration)
         "24_Cuadrillas_Posiciones.sql",
         "25_Prioridad_Tipos_Incidente.sql",
         "26_Barrios_Osm.sql",
-        "27_Codigo_Cuadrilla.sql"
+        "27_Codigo_Cuadrilla.sql",
+        "28_Rutas_Sin_Ruta_Segura.sql"
     ];
 
     internal static IReadOnlyList<string> Scripts => ScriptFiles;

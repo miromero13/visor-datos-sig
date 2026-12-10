@@ -10,13 +10,14 @@ La API sirve el grafo vial de `alerta-core` (Rust, D43) por P/Invoke
 
 `--migrate-database` ejecuta, en orden, `10_Asignaciones_Tracking.sql`,
 `11_Red_Vial.sql`, `12_Ruteo.sql`, `13_cuentas.sql`, `14_Incidentes.sql`, `15_Notificaciones.sql`
-y `16_Idempotencia_Incidentes.sql` (todos idempotentes).
+y `16_Idempotencia_Incidentes.sql` (todos idempotentes), y los demás hasta
+`28_Rutas_Sin_Ruta_Segura.sql` (T70, S32: admite el resultado `SinRutaSegura`).
 
 | Tabla | Notas |
 |---|---|
 | `RedVialTramos` (script 11) | **Versionada por instantánea**: PK `(IdInstantanea, IdTramo)`. `alerta-build --load-db` ya no borra las instantáneas anteriores. La vigente es la del único `ArchivosGrafo` con `Vigente = 1` (vista `dbo.RedVialTramosVigentes`). Una base creada con la primera versión del script (PK solo en `IdTramo`) se migra sola al volver a ejecutarlo. |
 | `RestriccionesTramo` (script 12) | `Bloqueo` o `Penalizacion` de un tramo de una instantánea (FK `(IdInstantanea, IdTramo)`), vigente si `Activa = 1` y `Desde ≤ t < Hasta` (UTC, segundos enteros; `Hasta` NULL = hasta darla de baja). `Factor` en milésimas (≥ 1000, solo `Penalizacion`). `IdIncidente` es el incidente que la creó; `14_Incidentes.sql` agrega `FK_RestriccionesTramo_Incidente`. |
-| `RutasSolicitadas` (script 12) | Una fila por `POST /api/rutas`: `Fecha`, `Canal` (App, Web), `Motor` (osrm, grafo), `Resultado` (Ruta, SinRuta, FueraDeRed) y `CeldaH3Origen` (H3 resolución 7). **Sin cuenta ni coordenadas exactas** (D37). |
+| `RutasSolicitadas` (script 12) | Una fila por `POST /api/rutas`: `Fecha`, `Canal` (App, Web), `Motor` (osrm, grafo), `Resultado` (Ruta, SinRuta, FueraDeRed, SinRutaSegura; `VARCHAR(16)` desde el script 28) y `CeldaH3Origen` (H3 resolución 7). **Sin cuenta ni coordenadas exactas** (D37). |
 
 ### Recarga de la red y restricciones
 
@@ -72,11 +73,11 @@ restricción se guarda contra la instantánea del grafo cargado. `ExpirarAsync` 
 
 | Método y ruta | Acceso | Respuestas |
 |---|---|---|
-| `POST /api/rutas` | Cuenta (`AlertaCuenta`; app o web con Google, D40), límite `por-cuenta` | 200 con el resultado; 400 cuerpo inválido; 401 sin sesión de Alerta (también con una sesión del módulo de agua); 429 límite; 503 sin grafo. |
-| `GET /api/grafo/vigente` | Validador, Cuadrilla (o Administrador; `AlertaEquipo`) | `{ idArchivoGrafo, idInstantanea, versionFormato, versionMotor, sha256, tamanoBytes, fechaInstantaneaOsm, fechaGeneracion }`; 503 sin grafo. |
-| `GET /api/grafo/vigente/archivo` | Validador, Cuadrilla (o Administrador) | Los bytes del archivo cargado (`application/octet-stream`), `ETag: "<sha256>"`, `Cache-Control: private, no-cache`; `If-None-Match` con la misma suma → 304. |
+| `POST /api/rutas` | Cuenta (`AlertaCuenta`; app o web con Google, D40), límite `por-cuenta` | 200 con el resultado; 400 cuerpo inválido; 401 sin sesión de Alerta (también con una sesión del módulo de agua); 409 `SinRutaSegura` (S32, C8: no se puede garantizar una ruta que evite los bloqueos vigentes; ver abajo); 429 límite; 503 sin grafo o si el motor falla. |
+| `GET /api/grafo/vigente` | Cualquier cuenta de Alerta (`AlertaCuenta`, S32 C8: también ciudadanos, para calcular sin conexión), sin límite de tasa; 401 sin sesión (también con una del módulo de agua) | `{ idArchivoGrafo, idInstantanea, versionFormato, versionMotor, sha256, tamanoBytes, fechaInstantaneaOsm, fechaGeneracion }`; 503 sin grafo. |
+| `GET /api/grafo/vigente/archivo` | Cualquier cuenta de Alerta (`AlertaCuenta`), límite `por-cuenta` (el único de las tres descargas, porque es el archivo pesado) | Los bytes del archivo cargado (`application/octet-stream`), `ETag: "<sha256>"`, `Cache-Control: private, no-cache`; `If-None-Match` con la misma suma → 304. |
 | `GET /api/tramos/buscar?q=&lat=&lon=&limite=8` | Validador o Administrador (`AlertaValidador`) | S30 C2: `{ items: [{ idTramo, nombre, clase, longitudM, distanciaM, geometria, nivelSusceptibilidad, indiceSusceptibilidad, barrio }] }`. Tramos con nombre de la instantánea del grafo cargado cuyo `Nombre` contiene **todas** las palabras de `q` (sin distinguir mayúsculas ni acentos: `Latin1_General_CI_AI`; se usan hasta 10 palabras). Con `lat` y `lon` (juntos, WGS 84) van primero los más cercanos y `distanciaM` es la distancia en metros (geografía, 0,1 m); sin punto `distanciaM` es `null` y van por nombre. `limite` por defecto 8, entre 1 y 20 (un valor mayor se toma como 20). `geometria` = LineString GeoJSON del tramo en el grafo cargado (solo se devuelven tramos de ese grafo). `nivelSusceptibilidad` (`"alta"` = Alta o Muy alta, `"media"`, `"baja"` = Baja o Muy baja) e `indiceSusceptibilidad` (0 a 1) salen de la última versión de `SusceptibilidadTramo`; `null` sin dato. `barrio`: ver «Barrio de un tramo» (T64). 400 «Escribí al menos 2 letras del nombre de la calle.», «Indicá lat y lon juntos, en grados (WGS 84).»; 503 sin grafo o si la búsqueda falla. |
-| `GET /api/restricciones/vigentes?desde=&geometria=` | Validador, Cuadrilla (o Administrador) | `{ idArchivoGrafo, idInstantanea, sha256, desde, generadoEn, restricciones: [{ idTramo, tipo, factor, desde, hasta }] }`: las activas de la instantánea cargada que no terminaron en `desde` (ISO 8601; por defecto ahora), incluidas las que empiezan después. `factor` en milésimas (null en un bloqueo); `hasta` null = sin fin. Con `geometria=1` (o `true`) cada restricción trae además `geometria`: el LineString GeoJSON de su tramo (como en `GET /api/tramos`). 400 si `desde` no es una fecha o «geometria debe ser 1 (con la geometría de cada tramo) o 0.». |
+| `GET /api/restricciones/vigentes?desde=&geometria=` | Cualquier cuenta de Alerta (`AlertaCuenta`), sin límite de tasa: la Sala la recarga con cada evento de operación | `{ idArchivoGrafo, idInstantanea, sha256, desde, generadoEn, restricciones: [{ idTramo, tipo, factor, desde, hasta }] }` — sin datos personales: ni incidente, ni quién reportó o validó: las activas de la instantánea cargada que no terminaron en `desde` (ISO 8601; por defecto ahora), incluidas las que empiezan después. `factor` en milésimas (null en un bloqueo); `hasta` null = sin fin. Con `geometria=1` (o `true`) cada restricción trae además `geometria`: el LineString GeoJSON de su tramo (como en `GET /api/tramos`). 400 si `desde` no es una fecha o «geometria debe ser 1 (con la geometría de cada tramo) o 0.». |
 | `GET /api/tramos?ids=<IdTramo>,<IdTramo>,…` | Validador, Cuadrilla (o Administrador) | `{ type: "FeatureCollection", idInstantanea, features: [{ type: "Feature", id: IdTramo, geometry: { type: "LineString", coordinates: [[lon, lat], …] }, properties: { idTramo, nombre, clase, longitudM, indiceSusceptibilidad, nivelSusceptibilidad, barrio } }], desconocidos: [IdTramo, …] }`: los tramos pedidos del grafo cargado (sin repetir, en el orden pedido); `desconocidos` = los que no están en esa instantánea. Hasta `Ruteo__MaxTramosPorConsulta` (200) ids. 400 «Indicá los tramos con ids=<IdTramo>,<IdTramo>,… (números enteros).», «Pedí hasta N tramos por consulta.»; 503 sin grafo. |
 | `GET /api/tramos/area?bbox=minLon,minLat,maxLon,maxLat` | Validador o Administrador (`AlertaValidador`); 401 sin sesión, 403 sin el rol | GeoJSON con todos los tramos del grafo cargado que intersectan el rectángulo; ver contrato debajo. 400 si el `bbox` no es válido, 422 si se supera un límite de consulta, 503 sin grafo o si falla la lectura de los datos. |
 
@@ -105,10 +106,19 @@ restricción se guarda contra la instantánea del grafo cargado. `ExpirarAsync` 
   - Si entra, calcula con Rust `alerta-core` todo el tramo dentro de cobertura (evitando todos
     los cortes y bloqueos vigentes) y cose el prefijo/sufijo de OSRM afuera, respondiendo
     `motor: "grafo"`, `resultado: "Ruta"`, `sinCoberturaIncidentes: true` y `coberturaParcial: true`
-    (o `SinRuta` si el corredor dentro de Santa Cruz está completamente bloqueado).
-  - Si nunca entra al grafo, responde `motor: "osrm"`, `resultado: "Ruta"`,
-    `sinCoberturaIncidentes: true`, `coberturaParcial: false`, `punto` y `nearest_cm`.
-  - Sin `osrm` responde `FueraDeRed`.
+    (o `SinRuta` si el corredor dentro de Santa Cruz está completamente bloqueado). El tramo de
+    grafo empieza en el primer punto de OSRM (muestreado cada 150 m) que se ajusta a un tramo libre;
+    si ese punto cae sobre un tramo bloqueado, se pasa al tramo libre más cercano a
+    `Ruteo__MaxAjusteMetros` o menos. Si un punto del prefijo o del sufijo de OSRM que queda afuera
+    se ajusta a la red (está sobre un tramo bloqueado sin tramo libre cerca), la ruta cosida pasaría
+    por el bloqueo: **409 `SinRutaSegura`**.
+  - Si no se puede armar ningún tramo dentro de la red (nunca entra al grafo, o todos sus puntos en
+    la red caen sobre tramos bloqueados), la línea de OSRM solo se responde si **no cruza ni
+    recorre** ningún tramo con restricción vigente (la misma prueba de abajo): `motor: "osrm"`,
+    `resultado: "Ruta"`, `sinCoberturaIncidentes: true`, `coberturaParcial: false`, `punto` y
+    `nearest_cm`. Si la cruza: **409 `SinRutaSegura`**.
+  - Sin `osrm` responde `FueraDeRed` (el cliente pide OSRM y vuelve a llamar con `osrm` y
+    `preferirGrafo: true`).
 - Dentro de cobertura y con `osrm`: si `preferirGrafo` no es `true` y la geometría
   **no cruza ni recorre** ningún tramo con restricción vigente responde `motor: "osrm"`
   con `sinCoberturaIncidentes: false`. Se mide en UTM 20S: un tramo cuenta como afectado
@@ -117,7 +127,29 @@ restricción se guarda contra la instantánea del grafo cargado. `ExpirarAsync` 
   cada extremo) queda a `Ruteo__ToleranciaMetros` (15) o menos en la misma dirección
   (±30°).
 - Si lo cruza o recorre, calcula con `alerta-core` (A*, mismo costo que Dijkstra) con
-  todas las restricciones vigentes.
+  todas las restricciones vigentes. Si el motor no pudo ajustar un extremo, la línea de OSRM
+  enviada se responde solo si no cruza ninguna restricción vigente; si la cruza, **409
+  `SinRutaSegura`**.
+
+#### 409 `SinRutaSegura` (S32, contrato C8)
+
+Ninguna respuesta 200 lleva una ruta sin comprobar: `motor: "grafo"` es una ruta de
+`alerta-core` con todas las restricciones vigentes (o cosida con OSRM afuera de la red sin
+pasar por ningún bloqueo) y `motor: "osrm"` es una línea de OSRM que `CruceRestricciones`
+comprobó que no cruza ni recorre ninguna restricción vigente. Cuando no se puede garantizar
+una ruta que evite los bloqueos, la API responde 409 `application/problem+json`:
+
+```json
+{ "title": "Conflict", "status": 409,
+  "detail": "No pudimos calcular una ruta que evite las calles bloqueadas. Probá de nuevo en un momento.",
+  "codigo": "SinRutaSegura" }
+```
+
+(más los campos estándar de problem+json que agrega ASP.NET Core).
+
+El cliente no dibuja ninguna ruta y muestra `detail`. Se registra en `RutasSolicitadas` con
+`Motor = grafo`, `Resultado = SinRutaSegura`. `SinRuta` (el grafo comprobó que no hay camino) y
+`FueraDeRed` siguen como 200; los 503 (sin grafo, motor que falla) no cambian.
 
 Respuesta (`data`; siempre con la fecha de la instantánea OSM del grafo cargado):
 
@@ -227,7 +259,9 @@ columna queda NULL, sin hacer fallar la ruta.
 
 - Sin SQL Server, con la biblioteca nativa real y los grafos sintéticos de
   `engine/fixtures/equivalence`: `RuteoEndpointTests` (V3, V11, V18, V33, ETag,
-  503, permisos, RutasSolicitadas), `GrafoVigenteServiceTests` (SHA-256, recarga
+  503, permisos, RutasSolicitadas), `RuteoRutaSeguraTests` (S32, C8: 409 `SinRutaSegura`,
+  desvío cosido cuando OSRM entra a la red y recorre un bloqueo, descargas para cualquier
+  cuenta), `RutasSinRutaSeguraScriptTests` (script 28), `GrafoVigenteServiceTests` (SHA-256, recarga
   en caliente, gestión de restricciones, geometría, UTM 20S, polilíneas),
   `TramosGeometriaTests` (metadatos, intersección, límites, autorización, cancelación y recarga) y `RuteoScriptTests`.
 - Con SQL Server en contenedor (solo CI): `SqlRuteoRepositoryTests`, `SqlSalaRepositoryTests`

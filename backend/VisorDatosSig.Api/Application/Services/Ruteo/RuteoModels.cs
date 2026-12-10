@@ -167,4 +167,6 @@ public static class ResultadosRuta
     public const string Ruta = "Ruta";
     public const string SinRuta = "SinRuta";
     public const string FueraDeRed = "FueraDeRed";
+    /// <summary>S32, C8: answered as 409 problem+json; recorded in <c>dbo.RutasSolicitadas</c> (script 28).</summary>
+    public const string SinRutaSegura = "SinRutaSegura";
 }

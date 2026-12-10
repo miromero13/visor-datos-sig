@@ -4,9 +4,12 @@ namespace VisorDatosSig.Api;
 
 internal enum EstadoRuteoParcial
 {
+    /// <summary>No in-network part could be routed: the OSRM line may be answered only if it crosses no active restriction.</summary>
     SoloOsrm,
     Cosida,
-    SinRuta
+    SinRuta,
+    /// <summary>S32: an OSRM leg kept outside the graph part runs over blocked network segments; no route can be answered.</summary>
+    Insegura
 }
 
 internal sealed record ResultadoRuteoParcial(
@@ -18,12 +21,15 @@ internal sealed record ResultadoRuteoParcial(
 {
     public static readonly ResultadoRuteoParcial SoloOsrm = new(EstadoRuteoParcial.SoloOsrm, [], 0, 0, []);
     public static readonly ResultadoRuteoParcial SinRuta = new(EstadoRuteoParcial.SinRuta, [], 0, 0, []);
+    public static readonly ResultadoRuteoParcial Insegura = new(EstadoRuteoParcial.Insegura, [], 0, 0, []);
 }
 
 /// <summary>
 /// Stitched hybrid routing for trips where origin and/or destination lie outside the road graph coverage while the OSRM
 /// route passes through the monitored Santa Cruz network: routes the in-coverage segment with Rust <c>alerta-core</c>
 /// (respecting every active restriction) and stitches the out-of-coverage OSRM prefix/suffix around it.
+/// S32: <see cref="EstadoRuteoParcial.SoloOsrm"/> is never answered as a route by itself — the endpoint answers the OSRM
+/// line only if <see cref="CruceRestricciones"/> proves it crosses no active restriction, and 409 SinRutaSegura otherwise.
 /// </summary>
 internal static class RuteoHibrido
 {
@@ -49,28 +55,35 @@ internal static class RuteoHibrido
             .ToHashSet();
         var maxAjusteM = maxAjusteCm / 100.0;
 
-        (double Lat, double Lon)? PuntoEnRedLibre((double Lat, double Lon) p)
+        // EnRed: the point snaps onto the network. Libre: where the graph part can start or end (null when the point is
+        // off the network, or snapped onto a blocked segment with no unblocked one within maxAjusteM).
+        (bool EnRed, (double Lat, double Lon)? Libre) PuntoEnRedLibre((double Lat, double Lon) p)
         {
             var s = grafo.Grafo.Snap(ACoord(p), maxAjusteCm);
-            if (s is not { Status: SnapStatus.Ok, Snap: { } snap }) return null;
-            if (!bloqueados.Contains(snap.SegmentId)) return p;
+            if (s is not { Status: SnapStatus.Ok, Snap: { } snap }) return (false, null);
+            if (!bloqueados.Contains(snap.SegmentId)) return (true, p);
             // Point snapped onto a blocked segment (or tied on a shared junction node): project onto the closest
             // unblocked segment within maxAjusteM (nudged slightly into its interior so RoutePoints snaps to it).
-            return PuntoEnTramoLibreMasCercano(grafo.Geometria, bloqueados, p, maxAjusteM);
+            return (true, PuntoEnTramoLibreMasCercano(grafo.Geometria, bloqueados, p, maxAjusteM));
         }
 
+        // S32: the OSRM legs kept outside the graph part are drawn as they are, so none of their points may lie on the
+        // network: such a point is on a blocked segment with no free one near it (the leg runs over the block).
+        var legSobreBloqueo = false;
         int primeroEnRed = origenEnRed ? 0 : -1;
         (double Lat, double Lon) entrada = origen;
         if (!origenEnRed)
         {
             for (var i = 0; i < muestreada.Count; i++)
             {
-                if (PuntoEnRedLibre(muestreada[i]) is { } libre)
+                var (enRed, libre) = PuntoEnRedLibre(muestreada[i]);
+                if (libre is { } punto)
                 {
                     primeroEnRed = i;
-                    entrada = libre;
+                    entrada = punto;
                     break;
                 }
+                legSobreBloqueo |= enRed;
             }
         }
         if (primeroEnRed < 0) return ResultadoRuteoParcial.SoloOsrm;
@@ -81,15 +94,18 @@ internal static class RuteoHibrido
         {
             for (var i = muestreada.Count - 1; i >= primeroEnRed; i--)
             {
-                if (PuntoEnRedLibre(muestreada[i]) is { } libre)
+                var (enRed, libre) = PuntoEnRedLibre(muestreada[i]);
+                if (libre is { } punto)
                 {
                     ultimoEnRed = i;
-                    salida = libre;
+                    salida = punto;
                     break;
                 }
+                legSobreBloqueo |= enRed;
             }
         }
         if (ultimoEnRed <= primeroEnRed) return ResultadoRuteoParcial.SoloOsrm;
+        if (legSobreBloqueo) return ResultadoRuteoParcial.Insegura;
 
         RouteResult inner;
         using (var rs = grafo.Grafo.Restrictions(restriccionesActivas.Select(x => x.ParaMotor()).ToList(), ahora.ToUnixTimeSeconds()))
