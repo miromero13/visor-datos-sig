@@ -406,7 +406,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
                 {servicioSeleccionado.verificadoManual ? " · Verificado manual" : ""}
               </p>
               {servicioSeleccionado.notas && <p className={`m-0 ${sala.muted}`}>{servicioSeleccionado.notas}</p>}
-              {revisa && (
+              {administra && (
                 <div className="mt-1 flex gap-2">
                   <Link to="/panel/admin?tab=servicios" className="text-[#5fd4e6] underline">Editar o actualizar dirección</Link>
                 </div>

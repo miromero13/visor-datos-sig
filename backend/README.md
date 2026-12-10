@@ -325,8 +325,8 @@ export CatalogoExterno__NominatimUrl=https://nominatim.openstreetmap.org
 export CatalogoExterno__UserAgent=AlertaCrucena-VisorDatosSIG/1.0
 # Segundos de espera por solicitud HTTP a Overpass o Nominatim (5 a 120). Opcional; por defecto 45. No es secreto.
 export CatalogoExterno__TimeoutSegundos=45
-# Cantidad máxima de hexágonos H3 permitidos por operación de expansión desde el panel (1 a 50000). Opcional; por defecto 5000. No es secreto.
-export CatalogoExterno__MaxHexagonosPorExpansion=5000
+# Cantidad máxima de hexágonos H3 permitidos por operación de expansión desde el panel (1 a 50000). Opcional; por defecto 25000. No es secreto.
+export CatalogoExterno__MaxHexagonosPorExpansion=25000
 
 # --- Retención de fotos ---
 # Segundos entre pasadas de borrado de fotos vencidas (1 a 604800). Opcional; por defecto 3600. No es secreto.

@@ -255,7 +255,8 @@ public sealed class SqlServiciosRepository(IConfiguration configuration) : IServ
                     Horario NVARCHAR(120) NULL,
                     MetadatosJson NVARCHAR(MAX) NULL,
                     Fuente NVARCHAR(300) NOT NULL,
-                    FechaFuente DATETIME2(0) NOT NULL
+                    FechaFuente DATETIME2(0) NOT NULL,
+                    PRIMARY KEY (OsmTipo, OsmId)
                 );
                 """;
             await createTemp.ExecuteNonQueryAsync(cancellationToken);

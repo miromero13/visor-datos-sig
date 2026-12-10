@@ -57,7 +57,7 @@ public sealed record PresetCobertura(string Codigo, string Nombre, string Descri
 /// </summary>
 public static class CatalogoServiciosEndpoints
 {
-    public const int MaxHexagonosPorDefecto = 5000;
+    public const int MaxHexagonosPorDefecto = 25_000;
     private const int MaxFeaturesCobertura = 12_000;
     private static readonly Regex CodigoValido = new(@"^[A-Za-z][A-Za-z0-9_]{1,31}$", RegexOptions.Compiled);
     private static readonly Regex ColorValido = new(@"^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
@@ -723,6 +723,11 @@ public static class CatalogoServiciosEndpoints
             if (string.IsNullOrWhiteSpace(item) || !ulong.TryParse(item.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var cell))
             {
                 error = $"Celda H3 inválida: «{item}».";
+                return false;
+            }
+            if (((cell >> 52) & 0xFu) != 9u)
+            {
+                error = $"La celda H3 «{item}» no es de resolución 9.";
                 return false;
             }
             try

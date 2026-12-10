@@ -124,4 +124,10 @@ Docker se usa solo en CI (SQL Server real) y en producción (S7).
    compilación de las imágenes Docker, que nunca se verificaron.
 3. Terminar la Etapa 11 (T30–T32) y desplegar con `docs/fair/operacion/despliegue.md`: grafo, servicios,
    población y susceptibilidad en SQL Server de producción, primera administradora, respaldo diario y monitoreo.
+   - Para ampliar la accesibilidad vial a **Gran Santa Cruz 2026–2027** (`-17.98,-63.36,-17.50,-63.00`, cubriendo
+     anillos exteriores, Plan 3000, Villa 1.º de Mayo, Pampa de la Isla, Virgen de Luján, Cotoca, Warnes, La Guardia
+     norte, Paurito y Urubó/Porongo), compilar el grafo con `alerta-build --bbox gran-santa-cruz ... --load-db` y
+     regenerar población con `alerta-analysis poblacion --bbox -63.36,-17.98,-63.00,-17.50`. La migración
+     `ScriptDatabase/22_Catalogo_Servicios_Y_Hexagonos.sql` protege automáticamente todos los puntos cargados o
+     verificados manualmente desde `/panel/admin` y las expansiones de hexágonos H3 realizadas desde el panel.
 4. Etapas 12 y 13: prueba de punta a punta, carga con k6, matriz de validación con resultados observados y feria.

@@ -189,4 +189,29 @@ public sealed class CatalogoServiciosYHexagonosTests
         }, admin);
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
     }
+
+    [Fact]
+    public async Task Gran_santa_cruz_preset_succeeds_under_default_limit_and_non_res9_cell_is_rejected()
+    {
+        await using var host = await AnalisisHost.StartAsync();
+        var admin = await host.ConRoles(RolesAlerta.Administrador);
+
+        var presetRes = await host.Post("/api/admin/hexagonos/expandir", new
+        {
+            modo = "preset",
+            preset = "gran-santa-cruz"
+        }, admin);
+        Assert.Equal(HttpStatusCode.OK, presetRes.StatusCode);
+        var data = await AnalisisHost.Data(presetRes);
+        Assert.True(data.GetProperty("agregados").GetInt32() > 15_000);
+
+        // H3 resolution-7 cell must be rejected in modo=celdas.
+        var res7Hex = AlertaH3.Cell(-17.7833, -63.1821, 7).ToString("x");
+        var badRes = await host.Post("/api/admin/hexagonos/expandir", new
+        {
+            modo = "celdas",
+            celdas = new[] { res7Hex }
+        }, admin);
+        Assert.Equal(HttpStatusCode.BadRequest, badRes.StatusCode);
+    }
 }

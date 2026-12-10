@@ -256,9 +256,9 @@ export CatalogoExterno__NominatimUrl=https://nominatim.openstreetmap.org
 export CatalogoExterno__UserAgent=AlertaCrucena-VisorDatosSIG/1.0
 # Segundos de espera por solicitud HTTP a Overpass o Nominatim (5 a 120). Opcional; por defecto 45. No es secreto.
 export CatalogoExterno__TimeoutSegundos=45
-# Cantidad máxima de hexágonos H3 por operación de expansión desde el panel (1 a 50000). Opcional; por defecto 5000.
+# Cantidad máxima de hexágonos H3 por operación de expansión desde el panel (1 a 50000). Opcional; por defecto 25000.
 # No es secreto.
-export CatalogoExterno__MaxHexagonosPorExpansion=5000
+export CatalogoExterno__MaxHexagonosPorExpansion=25000
 
 # --- Variables del host que interpola compose.yaml: argumentos de compilación de la web (frontend/Dockerfile) ---
 # Se incrustan en el bundle al compilar: cambiarlas exige reconstruir la imagen. Nunca llevan un secreto.

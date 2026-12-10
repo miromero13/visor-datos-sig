@@ -211,13 +211,14 @@ public sealed class SincronizacionServiciosTests
         Assert.Equal(1, resumen.GetProperty("actualizables").GetInt32());
         Assert.Equal(2, resumen.GetProperty("protegidosManuales").GetInt32());
 
-        // Even if someone posts all 4 items to apply, N1001 stays protected by VerificadoManual=true.
+        // Even if someone posts duplicate (OsmTipo, OsmId) items or verified N1001, duplicates are deduplicated and N1001 stays protected.
         var applyRes = await ruteo.Host.Send(HttpMethod.Post, "/api/admin/servicios/sincronizar/aplicar", admin, new
         {
             items = new[]
             {
                 new { osmTipo = "N", osmId = 1001L, tipo = "Hospital", nombre = "OverwriteAttempt", lat = -17.7834, lon = -63.1821, direccion = "Wrong" },
                 new { osmTipo = "N", osmId = 2001L, tipo = "Bomberos", nombre = "Estación Central", lat = -17.7900, lon = -63.1800, direccion = "Av. Santos Dumont #100" },
+                new { osmTipo = "W", osmId = 4001L, tipo = "Colegio", nombre = "Colegio Santa Cruz (old)", lat = -17.7650, lon = -63.1750, direccion = "Av. Banzer Km 3" },
                 new { osmTipo = "W", osmId = 4001L, tipo = "Colegio", nombre = "Colegio Santa Cruz", lat = -17.7650, lon = -63.1750, direccion = "Av. Banzer Km 4" }
             }
         });

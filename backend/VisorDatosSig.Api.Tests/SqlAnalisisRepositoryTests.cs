@@ -143,7 +143,7 @@ public sealed class SqlAnalisisRepositoryTests : IAsyncLifetime
         // A result of an unknown service type is refused and nothing is stored.
         await Assert.ThrowsAnyAsync<Exception>(() => repo.GuardarAsync(nuevo with
         {
-            Resultados = new Dictionary<string, IReadOnlyList<ResultadoCelda>> { ["Policia"] = [new ResultadoCelda(Celda, 1)] }
+            Resultados = new Dictionary<string, IReadOnlyList<ResultadoCelda>> { ["Inexistente"] = [new ResultadoCelda(Celda, 1)] }
         }, default));
         Assert.Single(await repo.ListarAsync(10, default));
     }

@@ -124,7 +124,7 @@ public static class ServiciosExternosEndpoints
                     meta = new { }
                 });
             }
-            catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or TaskCanceledException)
+            catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or JsonException or TaskCanceledException)
             {
                 logger.LogWarning(ex, "Overpass API no respondió correctamente en la previsualización.");
                 return Problem(502, "OpenStreetMap / Overpass no respondió a tiempo. Volvé a intentar en unos minutos o probá con un área más chica.");
@@ -155,7 +155,7 @@ public static class ServiciosExternosEndpoints
 
             var catalogo = await tiposRepo.ListarAsync(soloActivos: true, ct);
             var ahora = time.GetUtcNow();
-            var validos = new List<ServicioSyncWriteItem>(body.Items.Length);
+            var dedup = new Dictionary<(string OsmTipo, long OsmId), ServicioSyncWriteItem>();
             foreach (var i in body.Items)
             {
                 var osmTipo = i.OsmTipo?.Trim().ToUpperInvariant();
@@ -166,14 +166,15 @@ public static class ServiciosExternosEndpoints
                 if (!CoordenadaEnBolivia(i.Lat, i.Lon))
                     return Problem(400, "Todas las coordenadas importadas deben estar dentro de Bolivia.");
 
-                validos.Add(new ServicioSyncWriteItem(
+                dedup[(osmTipo, i.OsmId)] = new ServicioSyncWriteItem(
                     osmTipo, i.OsmId, tipo,
                     Recortar(i.Nombre, 255), i.Lat, i.Lon,
                     Recortar(i.Direccion, 300), Recortar(i.ReferenciaZona, 150),
                     Recortar(i.Telefono, 80), Recortar(i.Horario, 120),
                     Recortar(i.MetadatosJson, 4000),
-                    SincronizacionServiciosService.FuenteOverpass, ahora));
+                    SincronizacionServiciosService.FuenteOverpass, ahora);
             }
+            var validos = dedup.Values.ToList();
 
             try
             {
@@ -210,6 +211,11 @@ public static class ServiciosExternosEndpoints
             {
                 logger.LogWarning(ex, "Nominatim no respondió al geocodificar ({Lat}, {Lon}).", lat, lon);
                 return Problem(502, "No se pudo consultar la dirección en Nominatim. Podés escribirla manualmente.");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Error inesperado al geocodificar ({Lat}, {Lon}).", lat, lon);
+                return Problem(503, "No se pudo consultar la dirección en este momento. Podés escribirla manualmente.");
             }
         })
         .RequireAuthorization(ApiAuthentication.AlertaValidadorPolicy)
