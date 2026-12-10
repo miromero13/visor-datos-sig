@@ -60,7 +60,7 @@ export function EscenariosGuardados({ version, servicio, activoId, onVer }: Prop
       <div className="flex items-center justify-between gap-2">
         <h2 id="mesa-guardados-titulo" className="m-0 text-sm font-semibold">Escenarios guardados</h2>
         {activoId !== null && (
-          <button type="button" className="text-xs font-medium text-[#1f5fd6] underline" onClick={() => onVer(null)}>
+          <button type="button" className={`text-xs font-medium ${mesa.link}`} onClick={() => onVer(null)}>
             Volver a simulación en vivo
           </button>
         )}
@@ -73,12 +73,12 @@ export function EscenariosGuardados({ version, servicio, activoId, onVer }: Prop
           {items.map((item) => {
             const seleccionado = activoId === item.id;
             return (
-              <li key={item.id} className={`grid gap-1 rounded-lg border p-2 text-sm ${seleccionado ? "border-[#1f5fd6] bg-[rgba(31,95,214,.07)]" : "border-[#d4dbe2] bg-white"}`}>
+              <li key={item.id} className={`grid gap-1 rounded-lg border p-2 text-sm ${seleccionado ? "border-[var(--a-acento)] bg-[var(--a-hover)]" : "border-[var(--a-borde)] bg-[var(--a-control)]"}`}>
                 <div className="flex items-start justify-between gap-2">
                   <span className="font-medium">{item.nombre || `Escenario #${item.id}`}</span>
                   <button
                     type="button"
-                    className="shrink-0 text-xs font-medium text-[#1f5fd6] underline disabled:opacity-50"
+                    className={`shrink-0 text-xs font-medium disabled:opacity-50 ${mesa.link}`}
                     disabled={cargandoId === item.id}
                     onClick={() => void abrir(item.id)}
                   >
