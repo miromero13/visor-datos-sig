@@ -3,7 +3,7 @@
 Objetivo: que `https://alerta.devhooh.com/panel` quede **completo y fiel** a
 `design/alerta-crucena-web/01-sala-de-situacion.html`, con **datos reales** (sin datos de demostración en producción).
 
-Fecha: 2026-12-10. Estado: decisiones D1–D4 tomadas; falta la orden de empezar. No se cambió código.
+Fecha: 2026-12-10. Estado: fases 1–5 y 8 implementadas, verificadas y desplegadas el 2026-12-10 (`1368f09`); fase 6 (comparación visual con sesión real) pendiente de la revisión del equipo; fase 7 (Sentinel) espera imágenes reales.
 
 ## 1. Resumen
 
