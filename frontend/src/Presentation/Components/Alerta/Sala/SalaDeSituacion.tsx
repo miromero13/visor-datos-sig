@@ -289,7 +289,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
 
       <section
         aria-label="Bandeja"
-        className={`${sala.glass} absolute ${hojaMovil} z-10 ${movil === "bandeja" ? "flex" : "hidden"} flex-col overflow-hidden lg:inset-x-auto lg:bottom-4 lg:left-4 lg:top-[84px] lg:flex lg:h-auto lg:w-[360px]`}
+        className={`${sala.glass} absolute ${hojaMovil} z-10 ${movil === "bandeja" ? "flex" : "hidden"} flex-col overflow-hidden lg:inset-x-auto lg:bottom-4 lg:left-4 lg:top-[84px] lg:flex lg:h-fit lg:w-[360px]`}
       >
         <div className="grid shrink-0 gap-2 border-b border-white/10 p-3">
           <h2 className="m-0 text-sm font-semibold">{TITULO_VISTA[revisa ? vista : "bandeja"]}</h2>
