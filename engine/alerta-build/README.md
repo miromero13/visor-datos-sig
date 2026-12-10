@@ -101,10 +101,21 @@ El GeoJSON de formato 1 tiene las siguientes claves en la raíz:
 | `features` | Lista de `Feature` ordenada por `osmId` numérico ascendente: `geometry` es un `Point` `[lon, lat]` en grados WGS 84 y `properties` lleva `osmTipo` (`"N"`), `osmId` (entero de 64 bits), `place` (clase OSM) y `nombre` (texto original). |
 
 Un sidecar con `features: []` y los tres conteos en cero es una extracción válida sin coincidencias,
-distinta de no haberla pedido (`--places` ausente no escribe ni actualiza el sidecar). Para la futura
-carga idempotente, verificá el hash contra el grafo objetivo y usá el ID de nodo como clave dentro
+distinta de no haberla pedido (`--places` ausente no escribe ni actualiza el sidecar). Conservá el
+sidecar junto al manifiesto de la misma corrida con `--places`; no uses un sidecar que quedó de una
+corrida anterior. El `--load-db` del grafo **no** carga lugares. Para preparar offline el lote de
+lugares, desde `analysis/`:
+
+```sh
+.venv/bin/python -m alerta_analysis.barrios_osm /ruta/santa-cruz.graph.places.geojson \
+  /ruta/santa-cruz.graph.manifest.json > /ruta/de/trabajo/barrios_osm_carga.sql
+```
+
+El comando no conecta a SQL Server. Validá que termine con código 0 antes de usar el archivo;
+con errores de datos sale con código 2, sin emitir SQL. El lote usa el ID de nodo como clave dentro
 de la instantánea, no el nombre; los nombres pueden repetirse. Dos filas con el mismo ID de nodo
-se rechazan. No se cargan lugares en SQL en esta etapa.
+se rechazan. Para el esquema, el control del grafo vigente y los pasos de SQL Server, ver
+[el procedimiento de carga](../../docs/fair/operacion/datos-sala.md#cargar-lugares-osm-t64-d5).
 
 ## Reglas que aplica
 
