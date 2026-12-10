@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { SalaDeSituacion } from "./SalaDeSituacion";
 import { engine, resetEngine } from "@/test/maplibreMock";
 import { resetSignalr, signalr } from "@/test/signalrMock";
 import { alertaCoreMock, resetCore } from "@/test/alertaCoreMock";
 import { cacheEnMemoria } from "@/Infrastructure/Storage/grafoCache";
+import { SANTA_CRUZ_CENTER } from "@/Infrastructure/Maps/photon";
 import type { AlertaCoreModule } from "@/Infrastructure/Engine/motorEscenarios";
 
 vi.mock("maplibre-gl", async () => (await import("@/test/maplibreMock")).maplibreMock);
@@ -36,6 +37,10 @@ const TRAMOS_GRAFO = new Set([1, 2, 11, 12, 13, 120001]);
 const grafoBytes = new TextEncoder().encode("grafo vigente");
 let grafoSha = "";
 
+const lluviaPublica = {
+  nivel: "Naranja", alertaActiva: true, aplicaA: "AguaDrenaje", mensaje: "Alerta Naranja por lluvia.", lluviaObservadaMm: 8, precipitacionMm: 52, precipitacionMaxHorariaMm: 14,
+  umbralMm: 45, fuenteUmbral: "Fuente de prueba", fuente: "Open-Meteo", fechaPronostico: null, vigenteDesde: null, vigenteHasta: null, desactualizado: false, atribucion: "Open-Meteo (CC BY 4.0)",
+};
 let bandeja: unknown[] = [];
 let restriccionesStatus = 200;
 let entidades: { status: number; items: unknown[] } = { status: 200, items: [] };
@@ -46,6 +51,7 @@ const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
   const url = String(input);
   const method = init?.method ?? "GET";
   if (url === "/api/public/tipos-incidente") return json(200, { data: catalogo });
+  if (url === "/api/public/clima/alerta") return json(200, { data: lluviaPublica });
   if (url.startsWith("/api/incidentes?") && url.includes("pageSize=200")) return json(200, { data: { items: [p1, v1], total: 2, page: 1, pageSize: 200, restriccionesSinRemapear: 1 } });
   if (url.startsWith("/api/incidentes?")) return json(200, { data: { items: bandeja, total: bandeja.length, page: 1, pageSize: 50, restriccionesSinRemapear: 1 } });
   if (url.startsWith("/api/restricciones/vigentes"))
@@ -386,5 +392,118 @@ describe("Sala de situación (PT-21)", () => {
     expect(within(lista).queryByRole("button", { name: /Re-mapear/ })).not.toBeInTheDocument();
     expect(within(lista).queryByRole("button", { name: /Dar por vencida/ })).not.toBeInTheDocument();
     expect(screen.getByText("Re-mapearlas o darlas por vencidas es tarea de las personas validadoras.")).toBeInTheDocument();
+  });
+});
+
+describe("Sala de situación: mapa a pantalla completa y paneles flotantes (T41a, S15, S17)", () => {
+  it("draws the map with the map server's dark style", async () => {
+    const { map } = await abrirSala();
+    expect(map.options.style).toBe("https://maps.devhooh.com/styles/dark.json");
+    expect(screen.getByRole("region", { name: "Mapa de incidentes pendientes y activos" })).toBeInTheDocument();
+  });
+
+  it("centres the camera in the visible area between the floating panels", async () => {
+    render(<MemoryRouter><SalaDeSituacion cuenta={cuenta(["Validador"])} dependenciasMotor={dependenciasMotor()} /></MemoryRouter>);
+    await waitFor(() => expect(engine.maps).toHaveLength(1));
+    const map = engine.maps[0] as typeof engine.maps[0] & { setPadding: ReturnType<typeof vi.fn> };
+    map.setPadding = vi.fn();
+    await act(async () => { map.emit("style.load"); map.emit("load"); });
+    await waitFor(() => expect(map.setPadding).toHaveBeenCalledWith({ left: 392, right: 352, top: 84, bottom: 76 }));
+  });
+
+  it("shows the selected incident on top of the left panel and closes it with «Cerrar detalle»", async () => {
+    await abrirSala();
+    await abrirIncidente("AC-PEND1-00001");
+    const panel = screen.getByRole("region", { name: "Bandeja" });
+    const detalle = within(panel).getByRole("region", { name: "Detalle del incidente" });
+    expect(within(detalle).getByRole("article", { name: "Incidente AC-PEND1-00001" })).toBeInTheDocument();
+    expect(within(panel).getByRole("heading", { name: "En cola" })).toBeInTheDocument();
+    expect(within(panel).getByRole("list", { name: "Bandeja de incidentes" })).toBeInTheDocument();
+    fireEvent.click(within(detalle).getByRole("button", { name: "Cerrar detalle" }));
+    expect(screen.queryByRole("region", { name: "Detalle del incidente" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: "Incidente AC-PEND1-00001" })).not.toBeInTheDocument();
+  });
+
+  it("shows the public rain state in the top island and opens the «Lluvia» tab for a reviewer", async () => {
+    await abrirSala();
+    expect(await screen.findByText("Alerta naranja")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ver lluvia" }));
+    expect(screen.getByRole("tab", { name: "Lluvia" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("does not offer «Ver lluvia» to a crew member", async () => {
+    await abrirSala(["Cuadrilla"]);
+    expect(await screen.findByText("Alerta naranja")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver lluvia" })).not.toBeInTheDocument();
+  });
+
+  it("zooms in, out and back to Santa Cruz with the floating map controls", async () => {
+    const { map } = await abrirSala();
+    fireEvent.click(screen.getByRole("button", { name: "Acercar" }));
+    expect(map.zoomIn).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Alejar" }));
+    expect(map.zoomOut).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Volver a Santa Cruz" }));
+    expect(map.easeTo).toHaveBeenCalledWith({ center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 12 });
+  });
+
+  it("keeps the map controls disabled until the map exists", async () => {
+    render(<MemoryRouter><SalaDeSituacion cuenta={cuenta(["Validador"])} dependenciasMotor={dependenciasMotor()} /></MemoryRouter>);
+    await waitFor(() => expect(engine.maps).toHaveLength(1));
+    expect(screen.getByRole("button", { name: "Acercar" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Alejar" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Volver a Santa Cruz" })).toBeDisabled();
+  });
+
+  it("announces in a floating live status and keeps the legend and the events slot", async () => {
+    const { hub } = await abrirSala();
+    await screen.findByText("AC-PEND1-00001");
+    act(() => hub.emit("IncidenteReportado", { incidente: incidente("n1", "AC-NUEVO-00001", "Pendiente"), sugerenciaFusion: null }));
+    const anuncio = screen.getAllByRole("status").find((el) => el.textContent === "Nuevo reporte: Calle anegada (AC-NUEVO-00001).");
+    expect(anuncio).toHaveAttribute("aria-live", "polite");
+    const leyenda = screen.getByRole("list", { name: "Leyenda del mapa" });
+    expect(within(leyenda).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Pendiente", "Validado", "Derivado", "Tramo bloqueado", "Tramo penalizado", "Tramo sugerido o elegido",
+      "Orden de cuadrilla abierta", "Orden observada: necesita atención", "Punto GPS de una ejecución",
+    ]);
+    expect(screen.getByRole("complementary", { name: "Panel de eventos" })).toBeInTheDocument();
+  });
+
+  it("switches the mobile sheet between the inbox and the events", async () => {
+    await abrirSala();
+    const bandeja = screen.getByRole("button", { name: "Bandeja" });
+    const eventos = screen.getByRole("button", { name: "Eventos" });
+    expect(bandeja).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(eventos);
+    expect(eventos).toHaveAttribute("aria-pressed", "true");
+    expect(bandeja).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
+
+describe("Sala de situación: integración de eventos, paleta y capas (T41e, S15)", () => {
+  beforeAll(() => {
+    const proto = HTMLDialogElement.prototype as unknown as Record<string, unknown>;
+    proto.showModal = function (this: HTMLDialogElement) { this.setAttribute("open", ""); };
+    proto.close = function (this: HTMLDialogElement) { if (!this.hasAttribute("open")) return; this.removeAttribute("open"); this.dispatchEvent(new Event("close")); };
+  });
+
+  it("lists hub events in the right panel, opens the palette with Ctrl+K and hides a layer group from «Capas»", async () => {
+    const { map } = await abrirSala();
+    const panel = screen.getByRole("complementary", { name: "Panel de eventos" });
+    expect(within(panel).getByRole("heading", { name: "Eventos en vivo" })).toBeInTheDocument();
+    expect(within(panel).getByText("Todavía no llegaron eventos en esta sesión. Aparecen acá en el momento.")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(await screen.findByRole("combobox", { name: "Buscar o ejecutar" })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Buscar o ejecutar" }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("combobox", { name: "Buscar o ejecutar" })).not.toBeInTheDocument());
+
+    (map as unknown as { getStyle: () => unknown }).getStyle = () => ({ layers: [...map.layers.values()].map((l: { id: string }) => ({ id: l.id })) });
+    fireEvent.click(screen.getByRole("button", { name: /^Capas/ }));
+    const capas = await screen.findByRole("dialog", { name: "Capas del mapa" });
+    fireEvent.click(within(capas).getByRole("button", { name: /Restricciones de ruteo/ }));
+    await waitFor(() => expect(map.setLayoutProperty).toHaveBeenCalledWith("sala-restricciones-line", "visibility", "none"));
+    expect(map.setLayoutProperty).not.toHaveBeenCalledWith("sala-incidentes-circle", "visibility", "none");
   });
 });

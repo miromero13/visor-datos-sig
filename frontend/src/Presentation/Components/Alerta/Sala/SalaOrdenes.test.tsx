@@ -317,8 +317,13 @@ describe("Sala de situación: órdenes de cuadrilla (T23)", () => {
     expect(llamadas("/api/cuadrillas/ordenes?estado=Asignada%2CObservada&page=1&pageSize=20").length).toBeGreaterThan(antesLista);
 
     act(() => hub.emit("EjecucionCuadrillaRegistrada", { orden: o2, ejecucion: ejecuciones[0] }));
-    expect(await screen.findByText("Ana Cuadrilla registró «No resuelto» en la orden de AC-SUMI2-00002: necesita atención.")).toBeInTheDocument();
+    const texto = "Ana Cuadrilla registró «No resuelto» en la orden de AC-SUMI2-00002: necesita atención.";
+    // Announced once in the floating status and listed once in the live events feed.
+    await waitFor(() => expect(screen.getAllByRole("status").some((el) => el.textContent === texto)).toBe(true));
+    expect(within(screen.getByRole("list", { name: "Eventos en vivo" })).getByText(texto)).toBeInTheDocument();
     act(() => hub.emit("EjecucionCuadrillaRegistrada", { orden: { ...o3, estado: "Completada" }, ejecucion: { ...ejecuciones[0], resultado: "Resuelto" } }));
-    expect(await screen.findByText("Beto Cuadrilla resolvió la orden de AC-CANA1-00003.")).toBeInTheDocument();
+    const resuelta = "Beto Cuadrilla resolvió la orden de AC-CANA1-00003.";
+    await waitFor(() => expect(screen.getAllByRole("status").some((el) => el.textContent === resuelta)).toBe(true));
+    expect(within(screen.getByRole("list", { name: "Eventos en vivo" })).getByText(resuelta)).toBeInTheDocument();
   });
 });

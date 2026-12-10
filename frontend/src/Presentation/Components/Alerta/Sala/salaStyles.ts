@@ -9,6 +9,10 @@ export const sala = {
   danger: "inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-[#ff6b6b]/60 bg-transparent px-3 text-sm font-medium text-[#ffb3b3] hover:bg-[#ff6b6b]/10 disabled:opacity-50",
   label: "text-xs font-semibold uppercase tracking-wide text-[#8e9cab]",
   error: "m-0 text-sm text-[#ffb3b3]",
+  /** Floating chrome over the full-bleed map (design 01 `.glass`); solid `#11161d` without blur when transparency is reduced. */
+  glass:
+    "rounded-xl border border-white/10 bg-[rgba(15,19,25,0.86)] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_20px_50px_rgba(0,0,0,0.45)] backdrop-blur-[14px] backdrop-saturate-[1.4] " +
+    "[@media(prefers-reduced-transparency:reduce)]:bg-[#11161d] [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none [@media(prefers-reduced-transparency:reduce)]:backdrop-saturate-100",
 };
 
 export const COLOR_ESTADO: Record<string, string> = {

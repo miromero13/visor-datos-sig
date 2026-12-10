@@ -102,6 +102,26 @@ En `/`, debajo de los incidentes:
 
 - Con un rol del equipo, `/panel` muestra la Sala; la caja de cuenta (sesión, vincular la
   cuenta local, eliminar la cuenta) queda en «Tu cuenta».
+- Distribución (diseño 01, T41): el mapa ocupa toda la pantalla con el estilo `dark.json` del
+  servidor de mapas propio y todo lo demás flota encima como paneles de vidrio: barra superior
+  (marca, estado en vivo y hora de Santa Cruz; isla de lluvia con el estado real de
+  `/api/public/clima/alerta`; «Buscar o ejecutar… ⌘K», «Capas», «?», enlaces y «Tu cuenta»),
+  panel izquierdo de 360 px (pestañas, detalle del incidente u orden arriba y la cola debajo),
+  panel derecho de 320 px («Eventos en vivo»), controles de zoom, leyenda y avisos. La cámara
+  usa `setPadding` para centrar en el área visible entre los paneles. Debajo de `lg` los paneles
+  pasan a una hoja inferior con el selector «Bandeja / Eventos».
+- Eventos en vivo: cada evento del hub de la sesión (reportes, restricciones, cuadrillas,
+  lluvia), con filtros y «Pausar flujo». No hay historial en la API: la lista empieza vacía en
+  cada sesión.
+- Paleta ⌘K / Ctrl K: acciones, incidentes, órdenes y lugares (Photon del servidor de mapas).
+  Atajos: J/K siguiente y anterior, Esc cierra, 1–4 pestañas, L capas, ? ayuda. «Capas» muestra
+  u oculta incidentes, restricciones, órdenes y puntos GPS de ejecuciones.
+- Velocidad: `precargarMapa` (`mapServer.ts`) abre la conexión con el servidor de mapas, carga
+  MapLibre, el estilo y la cabecera del PMTiles mientras se verifica la sesión (`/panel`) o al
+  entrar al mapa público (`/`).
+- Partes del diseño 01 sin construir porque no hay datos reales ni API: línea de tiempo y
+  «Repetir 6 h», «Deshacer», posición GPS y «En ruta» de cuadrillas, capas Sentinel, pronóstico
+  de lluvia por hora y elegir bloqueo o penalización al validar (lo fija el tipo de incidente).
 - Bandeja: `GET /api/incidentes?estado=&categoria=&idTipo=&page=&pageSize=50`, filtros por
   estados (varios), categoría y tipo; «Cargar más» pide la página siguiente.
 - Mapa: `GET /api/incidentes?estado=Pendiente,Validado,Derivado&pageSize=200`; color por

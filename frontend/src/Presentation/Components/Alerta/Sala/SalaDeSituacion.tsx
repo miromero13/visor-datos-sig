@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { Map as GLMap } from "maplibre-gl";
 import type { CuentaAlerta } from "@/Application/Services/alertaAuth";
 import { getCatalogo, type CatalogoIncidentes } from "@/Application/Services/alertaPublic";
@@ -9,14 +9,22 @@ import { crearCacheGrafo } from "@/Infrastructure/Storage/grafoCache";
 import { useMotorSala, type DependenciasMotorSala } from "@/Presentation/Hooks/useMotorSala";
 import { useBaseMap } from "@/Presentation/Hooks/useBaseMap";
 import { useSala } from "@/Presentation/Hooks/useSala";
+import { useAtajosSala } from "@/Presentation/Hooks/useAtajosSala";
 import { SANTA_CRUZ_CENTER } from "@/Infrastructure/Maps/photon";
 import {
   CAPA_ORDENES, CAPA_SALA, COLOR_EJECUCION, COLOR_ORDEN_ABIERTA, COLOR_ORDEN_OBSERVADA, COLOR_SALA_BLOQUEO, COLOR_SALA_PENALIZACION, COLOR_SALA_TRAMO_PROPUESTO,
-  dibujarEjecucionesSala, dibujarIncidentesSala, dibujarOrdenesSala, dibujarRestriccionesSala, dibujarTramosPropuestos,
+  aplicarVisibilidadSala, dibujarEjecucionesSala, dibujarIncidentesSala, dibujarOrdenesSala, dibujarRestriccionesSala, dibujarTramosPropuestos,
+  type GrupoCapaSala,
 } from "@/Infrastructure/Maps/alertaLayers";
+import { AtajosSala } from "./AtajosSala";
+import { CapasSala } from "./CapasSala";
+import { EventosEnVivo } from "./EventosEnVivo";
+import { PaletaComandos, type AccionPaleta } from "./PaletaComandos";
 import { BandejaFiltros } from "./BandejaFiltros";
 import { BandejaLista } from "./BandejaLista";
+import { ControlesMapa } from "./ControlesMapa";
 import { IncidenteDetalle } from "./IncidenteDetalle";
+import { LluviaIsla } from "./LluviaIsla";
 import { LluviaPanel } from "./LluviaPanel";
 import { OrdenDetalle, type PuntoEjecucion } from "./OrdenDetalle";
 import { OrdenesPanel } from "./OrdenesPanel";
@@ -29,7 +37,25 @@ const AnalisisPanel = lazy(() => import("./AnalisisPanel"));
 const textoConexion = { conectando: "Conectando…", "en-vivo": "En vivo", reconectando: "Reconectando…", desconectado: "Sin conexión en vivo" };
 const colorConexion = { conectando: "#f5b04a", "en-vivo": "#62d69e", reconectando: "#f5b04a", desconectado: "#ff6b6b" };
 
+const TITULO_VISTA = { bandeja: "Bandeja", ordenes: "Órdenes", analisis: "Análisis", lluvia: "Lluvia" };
+const HORA_SANTA_CRUZ = new Intl.DateTimeFormat("es-BO", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/La_Paz" });
+/** Camera padding so `easeTo` centres in the map area the floating panels leave visible (design 01). */
+const PADDING_ESCRITORIO = { left: 392, right: 352, top: 84, bottom: 76 };
+const ESCRITORIO = "(min-width: 1024px)";
+const VISTAS = ["bandeja", "ordenes", "analisis", "lluvia"] as const;
+const TODAS_LAS_CAPAS: Record<GrupoCapaSala, boolean> = { incidentes: true, restricciones: true, ordenes: true, ejecuciones: true };
+
 interface Remapeo { restriccion: RestriccionSinRemapear; tramos: number[] }
+
+/** Current time in Santa Cruz (HH:mm), refreshed every 30 s. */
+function useHoraSantaCruz() {
+  const [ahora, setAhora] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setAhora(new Date()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return { texto: HORA_SANTA_CRUZ.format(ahora), iso: ahora.toISOString() };
+}
 
 /**
  * Sala de situación of `/panel` (PT-21, design 01): live inbox and map in sync, incident detail and the review
@@ -51,6 +77,13 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
   const [geometriaRemapeo, setGeometriaRemapeo] = useState<TramosGeoJson | null>(null);
   const [eligiendo, setEligiendo] = useState(false);
   const [avisoMapa, setAvisoMapa] = useState("");
+  const [movil, setMovil] = useState<"bandeja" | "eventos">("bandeja");
+  const [paletaAbierta, setPaletaAbierta] = useState(false);
+  const [capasAbiertas, setCapasAbiertas] = useState(false);
+  const [ayudaAbierta, setAyudaAbierta] = useState(false);
+  const [capasVisibles, setCapasVisibles] = useState(TODAS_LAS_CAPAS);
+  const navigate = useNavigate();
+  const hora = useHoraSantaCruz();
   const [deps] = useState<DependenciasMotorSala>(() => dependenciasMotor ?? { cargarMotor: cargarAlertaCore, cache: crearCacheGrafo() });
   const motor = useMotorSala(deps);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -58,6 +91,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
   const { map, error: mapError, styleVersion } = useBaseMap(containerRef, {
     center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat],
     zoom: 12,
+    theme: "dark",
     onClick: (point, screen) => {
       if (remapeo && eligiendo) {
         if (motor.estado.estado !== "listo") return;
@@ -79,6 +113,19 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
   });
   mapRef.current = map;
 
+  // Desktop: panels at both sides; below lg: a bottom sheet of 55dvh (plus its 8 px margin).
+  useEffect(() => {
+    if (!map) return;
+    const consulta = typeof window.matchMedia === "function" ? window.matchMedia(ESCRITORIO) : null;
+    const aplicar = () => {
+      const escritorio = consulta ? consulta.matches : true;
+      map.setPadding?.(escritorio ? PADDING_ESCRITORIO : { top: 76, bottom: Math.round(window.innerHeight * 0.55) + 8, left: 0, right: 0 });
+    };
+    aplicar();
+    consulta?.addEventListener?.("change", aplicar);
+    return () => consulta?.removeEventListener?.("change", aplicar);
+  }, [map]);
+
   useEffect(() => {
     getCatalogo().then(setCatalogo).catch(() => { /* filters by category stay empty */ });
   }, []);
@@ -92,7 +139,8 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
     dibujarOrdenesSala(map, s.ordenesAbiertas ?? [], ordenSeleccionada);
     dibujarIncidentesSala(map, s.mapa, seleccionado);
     dibujarEjecucionesSala(map, ordenSeleccionada ? puntosEjecucion : null);
-  }, [map, s.mapa, s.vigentes, s.ordenesAbiertas, seleccionado, sugeridos, remapeo, geometriaRemapeo, ordenSeleccionada, puntosEjecucion, styleVersion]);
+    aplicarVisibilidadSala(map, capasVisibles);
+  }, [map, s.mapa, s.vigentes, s.ordenesAbiertas, seleccionado, sugeridos, remapeo, geometriaRemapeo, ordenSeleccionada, puntosEjecucion, capasVisibles, styleVersion]);
 
   // Someone else re-validated the restriction being re-mapped (hub → reload): close the form and say so.
   useEffect(() => {
@@ -134,6 +182,10 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
     const orden = s.ordenesAbiertas?.find((candidate) => candidate.id === id);
     if (map && orden?.incidente) map.easeTo({ center: [orden.incidente.lon, orden.incidente.lat] });
   };
+  const cerrarDetalle = () => {
+    setSeleccionado(null);
+    setOrdenSeleccionada(null);
+  };
   const verPunto = (lat: number, lon: number) => map?.easeTo({ center: [lon, lat], zoom: 17 });
   const observadas = s.ordenesAbiertas?.filter((o) => o.estado === "Observada").length ?? 0;
   const ordenDeSeleccionado = (id: string) => s.ordenesAbiertas?.find((o) => o.incidente?.id === id) ?? null;
@@ -143,19 +195,83 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
   const soloPendientes = s.filtro.estados.length === 1 && s.filtro.estados[0] === "Pendiente" && !s.filtro.categoria && !s.filtro.idTipo;
   const candidatos = [...s.mapa, ...items.filter((item) => !s.mapa.some((m) => m.id === item.id))];
 
+  const conDetalle = (ordenSeleccionada && revisa) || seleccionado;
+
+  const moverSeleccion = (paso: 1 | -1) => {
+    if (items.length === 0) return;
+    const actual = items.findIndex((item) => item.id === seleccionado);
+    const siguiente = actual < 0 ? (paso === 1 ? 0 : items.length - 1) : Math.min(items.length - 1, Math.max(0, actual + paso));
+    abrir(items[siguiente].id);
+  };
+  useAtajosSala({
+    siguiente: () => moverSeleccion(1),
+    anterior: () => moverSeleccion(-1),
+    cerrar: () => { if (capasAbiertas) setCapasAbiertas(false); else cerrarDetalle(); },
+    vista: (n) => { if (revisa) setVista(VISTAS[n - 1]); },
+    capas: () => setCapasAbiertas((abierta) => !abierta),
+    ayuda: () => setAyudaAbierta(true),
+    paleta: () => setPaletaAbierta(true),
+  });
+  const acciones: AccionPaleta[] = [
+    ...(revisa ? VISTAS.map((v, i) => ({ id: `vista-${v}`, etiqueta: `Ir a ${TITULO_VISTA[v]}`, atajo: String(i + 1), ejecutar: () => setVista(v) })) : []),
+    { id: "capas", etiqueta: "Mostrar u ocultar capas del mapa", atajo: "L", ejecutar: () => setCapasAbiertas(true) },
+    { id: "centrar", etiqueta: "Volver a Santa Cruz", ejecutar: () => map?.easeTo({ center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 12 }) },
+    { id: "escenarios", etiqueta: "Abrir la Mesa de escenarios", ejecutar: () => navigate("/panel/escenarios") },
+    ...(administra ? [{ id: "admin", etiqueta: "Abrir Administración", ejecutar: () => navigate("/panel/admin") }] : []),
+    ...(s.conexion === "desconectado" ? [{ id: "reconectar", etiqueta: "Reconectar en vivo", ejecutar: s.reconectar }] : []),
+    { id: "atajos", etiqueta: "Ver atajos de teclado", atajo: "?", ejecutar: () => setAyudaAbierta(true) },
+  ];
+  const boton = "inline-flex h-9 items-center gap-2 rounded-lg border border-white/15 px-3 text-sm text-[#e7edf3] hover:bg-white/5";
+  const tecla = "rounded border border-white/20 px-1.5 font-mono text-[11px] text-[#a2afbc]";
+  const hojaMovil = "inset-x-2 bottom-2 h-[55dvh]";
+  const segmento = "h-8 rounded-full px-3 text-xs font-medium text-[#a2afbc] aria-pressed:bg-[#5fd4e6] aria-pressed:text-[#06222a]";
+
   return (
-    <div className="grid min-h-[100dvh] grid-rows-[auto_1fr] bg-[#0a0d11] text-[#e7edf3]">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
-        <div>
-          <p className="m-0 text-xs font-semibold tracking-wide text-[#5fd4e6]">Alerta Cruceña</p>
-          <h1 className="m-0 text-xl font-semibold tracking-tight">Sala de situación</h1>
+    <div
+      className={
+        "relative h-[100dvh] overflow-hidden bg-[#0a0d11] text-[#e7edf3] " +
+        // Floating controls replace MapLibre's; the mandatory attribution moves to the visible map area.
+        "[&_.maplibregl-ctrl-top-left]:hidden [&_.maplibregl-ctrl-bottom-right]:bottom-[calc(55dvh+3rem)] " +
+        "lg:[&_.maplibregl-ctrl-bottom-right]:bottom-[52px] lg:[&_.maplibregl-ctrl-bottom-right]:right-[352px]"
+      }
+    >
+      <div ref={containerRef} className="absolute inset-0" role="region" aria-label="Mapa de incidentes pendientes y activos" />
+
+      <header className="pointer-events-none absolute inset-x-2 top-2 z-20 flex flex-wrap items-start gap-2 lg:inset-x-4 lg:top-4 lg:flex-nowrap lg:gap-3">
+        <div className={`${sala.glass} pointer-events-auto flex h-[52px] w-full shrink-0 items-center gap-2.5 pl-2.5 pr-3.5 lg:w-[360px]`}>
+          <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" className="flex-none">
+            <circle cx="14" cy="14" r="12.5" fill="none" stroke="#5fd4e6" strokeWidth="1.5" />
+            <circle cx="14" cy="14" r="7.5" fill="none" stroke="#5fd4e6" strokeOpacity=".5" />
+            <path d="M6 17c3-2 5 2 8 0s5 2 8 0" fill="none" stroke="#e7edf3" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+          <div className="min-w-0">
+            <p className="m-0 truncate text-[15px] font-semibold leading-tight tracking-[0.01em]">Alerta Cruceña</p>
+            <h1 className={`m-0 truncate text-[12.5px] font-normal leading-tight ${sala.muted}`}>Sala de situación</h1>
+          </div>
+          <div className={`ml-auto flex shrink-0 items-center gap-2 text-xs ${sala.muted}`}>
+            <span className="inline-flex items-center gap-2" data-testid="estado-conexion">
+              <span aria-hidden="true" className="size-2 rounded-full" style={{ background: colorConexion[s.conexion] }} />
+              {textoConexion[s.conexion]}
+            </span>
+            {s.conexion === "desconectado" && <button type="button" className={sala.secondary} onClick={s.reconectar}>Reconectar</button>}
+            <time dateTime={hora.iso} title="Hora de Santa Cruz" className="font-mono tabular-nums">{hora.texto}</time>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <span className="inline-flex items-center gap-2" data-testid="estado-conexion">
-            <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: colorConexion[s.conexion] }} />
-            {textoConexion[s.conexion]}
-          </span>
-          {s.conexion === "desconectado" && <button type="button" className={sala.secondary} onClick={s.reconectar}>Reconectar</button>}
+
+        <div className="pointer-events-none hidden min-w-0 flex-1 justify-center lg:flex">
+          <div className="pointer-events-auto min-w-0">
+            <LluviaIsla version={s.version} onAbrir={revisa ? () => setVista("lluvia") : undefined} />
+          </div>
+        </div>
+
+        <div className={`${sala.glass} pointer-events-auto flex flex-wrap items-center gap-3 px-3 py-2 text-sm lg:ml-auto lg:flex-nowrap`}>
+          <button type="button" className={`${boton} lg:w-[220px]`} onClick={() => setPaletaAbierta(true)}>
+            <span className="flex-1 text-left text-[#a2afbc]">Buscar o ejecutar…</span><kbd className={tecla}>⌘K</kbd>
+          </button>
+          <button type="button" className={boton} aria-expanded={capasAbiertas} onPointerDown={(e) => e.stopPropagation()} onClick={() => setCapasAbiertas((abierta) => !abierta)}>
+            Capas <kbd className={tecla}>L</kbd>
+          </button>
+          <button type="button" className={boton} aria-label="Atajos de teclado" onClick={() => setAyudaAbierta(true)}>?</button>
           <Link to="/panel/escenarios" className="text-[#a2afbc] underline">Mesa de escenarios</Link>
           {administra && <Link to="/panel/admin" className="text-[#a2afbc] underline">Administración</Link>}
           <Link to="/" className="text-[#a2afbc] underline">Mapa público</Link>
@@ -164,11 +280,19 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
             <div className="absolute right-0 z-20 mt-2 w-[min(440px,90vw)] rounded-xl bg-white p-1 text-slate-800 shadow-xl">{children}</div>
           </details>
         </div>
-        <p role="status" aria-live="polite" className="m-0 w-full text-sm text-[#5fd4e6] empty:hidden">{s.anuncio}</p>
       </header>
 
-      <div className="grid min-h-0 grid-cols-1 lg:grid-cols-[340px_1fr_400px]">
-        <section aria-label="Bandeja" className="grid content-start gap-3 overflow-y-auto border-r border-white/10 p-3 lg:h-[calc(100dvh-65px)]">
+      <div role="group" aria-label="Vista del panel" className={`${sala.glass} absolute bottom-[calc(55dvh+0.75rem)] left-2 z-20 flex gap-1 p-1 lg:hidden`}>
+        <button type="button" aria-pressed={movil === "bandeja"} className={segmento} onClick={() => setMovil("bandeja")}>Bandeja</button>
+        <button type="button" aria-pressed={movil === "eventos"} className={segmento} onClick={() => setMovil("eventos")}>Eventos</button>
+      </div>
+
+      <section
+        aria-label="Bandeja"
+        className={`${sala.glass} absolute ${hojaMovil} z-10 ${movil === "bandeja" ? "flex" : "hidden"} flex-col overflow-hidden lg:inset-x-auto lg:bottom-4 lg:left-4 lg:top-[84px] lg:flex lg:h-auto lg:w-[360px]`}
+      >
+        <div className="grid shrink-0 gap-2 border-b border-white/10 p-3">
+          <h2 className="m-0 text-sm font-semibold">{TITULO_VISTA[revisa ? vista : "bandeja"]}</h2>
           {revisa && (
             <div role="tablist" aria-label="Vistas de la Sala" className="flex flex-wrap gap-2">
               <button type="button" role="tab" aria-selected={vista === "bandeja"} className={pestana(vista === "bandeja")} onClick={() => setVista("bandeja")}>Bandeja</button>
@@ -179,6 +303,39 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
               <button type="button" role="tab" aria-selected={vista === "lluvia"} className={pestana(vista === "lluvia")} onClick={() => setVista("lluvia")}>Lluvia</button>
             </div>
           )}
+        </div>
+
+        <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-3">
+          {conDetalle && (
+            <section aria-label="Detalle del incidente" className={`${sala.panel} relative p-3 pt-10`}>
+              <button type="button" aria-label="Cerrar detalle" className="absolute right-2 top-2 grid size-8 place-items-center rounded-lg text-[#a2afbc] hover:bg-white/10" onClick={cerrarDetalle}>
+                <span aria-hidden="true" className="text-lg leading-none">×</span>
+              </button>
+              {ordenSeleccionada && revisa ? (
+                <OrdenDetalle
+                  id={ordenSeleccionada}
+                  cambio={s.cambioOrden?.id === ordenSeleccionada ? s.cambioOrden.n : 0}
+                  onHecho={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }}
+                  onAbrirIncidente={abrir}
+                  onEjecuciones={setPuntosEjecucion}
+                  onVerPunto={verPunto}
+                />
+              ) : seleccionado ? (
+                <IncidenteDetalle
+                  id={seleccionado}
+                  roles={cuenta.roles}
+                  catalogo={catalogo}
+                  candidatos={candidatos}
+                  cambio={s.cambio?.id === seleccionado ? s.cambio.n : 0}
+                  onHecho={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }}
+                  onTramosSugeridos={setSugeridos}
+                  ordenAbierta={revisa ? ordenDeSeleccionado(seleccionado) : undefined}
+                  onVerOrden={abrirOrden}
+                />
+              ) : null}
+            </section>
+          )}
+
           {vista === "ordenes" && revisa ? (
             <OrdenesPanel version={s.version} seleccionada={ordenSeleccionada} onSeleccionar={abrirOrden} />
           ) : vista === "lluvia" && revisa ? (
@@ -188,6 +345,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
               <AnalisisPanel map={map} styleVersion={styleVersion} catalogo={catalogo} />
             </Suspense>
           ) : (<>
+          <h3 className={`${sala.label} m-0`}>En cola</h3>
           <BandejaFiltros filtro={s.filtro} catalogo={catalogo} onCambiar={s.setFiltro} />
           {s.error && <p role="alert" className={sala.error}>{s.error}</p>}
           {s.cargando && !s.bandeja && <p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando bandeja…</p>}
@@ -228,58 +386,71 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
             />
           </div>
           </>)}
-        </section>
-
-        <div className="relative min-h-[50vh] lg:h-[calc(100dvh-65px)]">
-          <div ref={containerRef} className="absolute inset-0" role="region" aria-label="Mapa de incidentes pendientes y activos" />
-          <ul aria-label="Leyenda del mapa" className="absolute bottom-8 left-3 m-0 grid list-none gap-1 rounded-lg bg-[#11161d] p-2.5 text-xs">
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full bg-[#f5b04a]" />Pendiente</li>
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full bg-[#5fd4e6]" />Validado</li>
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full bg-[#b28dff]" />Derivado</li>
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="h-1 w-4 rounded" style={{ background: COLOR_SALA_BLOQUEO }} />Tramo bloqueado</li>
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="h-0 w-4 border-t-4 border-dashed" style={{ borderColor: COLOR_SALA_PENALIZACION }} />Tramo penalizado</li>
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="h-0 w-4 border-t-2 border-dashed" style={{ borderColor: COLOR_SALA_TRAMO_PROPUESTO }} />Tramo sugerido o elegido</li>
-            {revisa && (
-              <>
-                <li className="flex items-center gap-2"><span aria-hidden="true" className="size-3 rounded-full border-[3px]" style={{ borderColor: COLOR_ORDEN_ABIERTA }} />Orden de cuadrilla abierta</li>
-                <li className="flex items-center gap-2"><span aria-hidden="true" className="size-3 rounded-full border-[3px]" style={{ borderColor: COLOR_ORDEN_OBSERVADA }} />Orden observada: necesita atención</li>
-                <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full border-2 border-[#0a0d11]" style={{ background: COLOR_EJECUCION }} />Punto GPS de una ejecución</li>
-              </>
-            )}
-          </ul>
-          {remapeo && eligiendo && (
-            <p role="status" className="absolute inset-x-3 top-3 m-0 rounded-lg bg-[#11161d] p-3 text-sm text-[#5fd4e6]">Tocá el mapa para marcar o desmarcar tramos.</p>
-          )}
-          {mapError && <p role="alert" className="absolute inset-x-3 top-3 m-0 rounded-lg bg-[#11161d] p-3 text-sm text-[#ffb3b3]">{mapError}</p>}
         </div>
+      </section>
 
-        <section aria-label="Detalle del incidente" className="overflow-y-auto border-l border-white/10 p-4 lg:h-[calc(100dvh-65px)]">
-          {ordenSeleccionada && revisa ? (
-            <OrdenDetalle
-              id={ordenSeleccionada}
-              cambio={s.cambioOrden?.id === ordenSeleccionada ? s.cambioOrden.n : 0}
-              onHecho={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }}
-              onAbrirIncidente={abrir}
-              onEjecuciones={setPuntosEjecucion}
-              onVerPunto={verPunto}
-            />
-          ) : seleccionado ? (
-            <IncidenteDetalle
-              id={seleccionado}
-              roles={cuenta.roles}
-              catalogo={catalogo}
-              candidatos={candidatos}
-              cambio={s.cambio?.id === seleccionado ? s.cambio.n : 0}
-              onHecho={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }}
-              onTramosSugeridos={setSugeridos}
-              ordenAbierta={revisa ? ordenDeSeleccionado(seleccionado) : undefined}
-              onVerOrden={abrirOrden}
-            />
-          ) : (
-            <p className={`m-0 text-sm ${sala.muted}`}>Elegí un incidente de la bandeja o del mapa.</p>
-          )}
-        </section>
+      <aside
+        aria-label="Panel de eventos"
+        className={`${sala.glass} absolute ${hojaMovil} z-10 ${movil === "eventos" ? "flex" : "hidden"} flex-col overflow-hidden lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-[84px] lg:flex lg:h-auto lg:w-[320px]`}
+      >
+        <div className="flex min-h-0 flex-1 flex-col p-3">
+          <EventosEnVivo eventos={s.eventos} conexion={s.conexion} onAbrirIncidente={abrir} onAbrirOrden={revisa ? abrirOrden : undefined} />
+        </div>
+      </aside>
+
+      <div className="absolute right-2 top-[136px] z-30 w-[min(340px,calc(100%-1rem))] lg:right-4 lg:top-[76px]">
+        <CapasSala
+          abierta={capasAbiertas}
+          onCerrar={() => setCapasAbiertas(false)}
+          visibles={capasVisibles}
+          onCambiar={(grupo, visible) => setCapasVisibles((previas) => ({ ...previas, [grupo]: visible }))}
+          grupos={revisa ? ["incidentes", "restricciones", "ordenes", "ejecuciones"] : ["incidentes", "restricciones"]}
+        />
       </div>
+      <PaletaComandos
+        abierta={paletaAbierta}
+        onCerrar={() => setPaletaAbierta(false)}
+        incidentes={candidatos}
+        ordenes={revisa ? s.ordenesAbiertas : null}
+        acciones={acciones}
+        onAbrirIncidente={abrir}
+        onAbrirOrden={abrirOrden}
+        onIrA={(lugar) => map?.easeTo({ center: [lugar.lon, lugar.lat], zoom: 16 })}
+      />
+      <AtajosSala abierta={ayudaAbierta} onCerrar={() => setAyudaAbierta(false)} />
+
+      <ControlesMapa map={map} className="absolute bottom-[calc(55dvh+5rem)] right-2 z-10 lg:bottom-[76px] lg:right-[352px]" />
+
+      <ul aria-label="Leyenda del mapa" className={`${sala.glass} absolute bottom-4 left-[392px] right-[352px] z-10 m-0 hidden list-none flex-wrap gap-x-4 gap-y-1 px-3 py-2 text-xs lg:flex`}>
+        <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full bg-[#f5b04a]" />Pendiente</li>
+        <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full bg-[#5fd4e6]" />Validado</li>
+        <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full bg-[#b28dff]" />Derivado</li>
+        <li className="flex items-center gap-2"><span aria-hidden="true" className="h-1 w-4 rounded" style={{ background: COLOR_SALA_BLOQUEO }} />Tramo bloqueado</li>
+        <li className="flex items-center gap-2"><span aria-hidden="true" className="h-0 w-4 border-t-4 border-dashed" style={{ borderColor: COLOR_SALA_PENALIZACION }} />Tramo penalizado</li>
+        <li className="flex items-center gap-2"><span aria-hidden="true" className="h-0 w-4 border-t-2 border-dashed" style={{ borderColor: COLOR_SALA_TRAMO_PROPUESTO }} />Tramo sugerido o elegido</li>
+        {revisa && (
+          <>
+            <li className="flex items-center gap-2"><span aria-hidden="true" className="size-3 rounded-full border-[3px]" style={{ borderColor: COLOR_ORDEN_ABIERTA }} />Orden de cuadrilla abierta</li>
+            <li className="flex items-center gap-2"><span aria-hidden="true" className="size-3 rounded-full border-[3px]" style={{ borderColor: COLOR_ORDEN_OBSERVADA }} />Orden observada: necesita atención</li>
+            <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full border-2 border-[#0a0d11]" style={{ background: COLOR_EJECUCION }} />Punto GPS de una ejecución</li>
+          </>
+        )}
+      </ul>
+
+      <div className="pointer-events-none absolute inset-x-2 top-[136px] z-10 grid justify-items-center gap-2 lg:left-[392px] lg:right-[352px] lg:top-[84px] [&>*]:pointer-events-auto">
+        {remapeo && eligiendo && (
+          <p role="status" className={`${sala.glass} m-0 p-3 text-sm text-[#5fd4e6]`}>Tocá el mapa para marcar o desmarcar tramos.</p>
+        )}
+        {mapError && <p role="alert" className={`${sala.glass} m-0 p-3 text-sm text-[#ffb3b3]`}>{mapError}</p>}
+      </div>
+
+      <p
+        role="status"
+        aria-live="polite"
+        className={`${sala.glass} absolute bottom-[calc(55dvh+3rem)] left-1/2 z-20 m-0 w-max max-w-[calc(100%-1rem)] -translate-x-1/2 px-4 py-2.5 text-sm text-[#5fd4e6] empty:hidden lg:bottom-[76px] lg:left-[calc(50%+20px)] lg:max-w-[min(520px,calc(100%-760px))]`}
+      >
+        {s.anuncio}
+      </p>
     </div>
   );
 }
