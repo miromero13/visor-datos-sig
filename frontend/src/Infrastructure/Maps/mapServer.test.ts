@@ -140,4 +140,26 @@ describe("precargarMapa (T41d, S17)", () => {
     await expect(precargarMapa("dark")).resolves.toBeUndefined();
     expect(pm.instances).toHaveLength(0);
   });
+
+  it("registers the pmtiles protocol exactly once when loadMapLibre() runs concurrently with precargarMapa()", async () => {
+    vi.stubEnv("VITE_MAP_SERVER_URL", "https://maps.example.test/");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(styleJson), { status: 200 })));
+    const { precargarMapa, loadMapLibre } = await freshModule();
+    await Promise.all([precargarMapa("dark"), loadMapLibre()]);
+    expect(pm.protocols).toHaveLength(1);
+  });
+
+  it("produces no unhandled promise rejection from its internal chains", async () => {
+    vi.stubEnv("VITE_MAP_SERVER_URL", "https://maps.example.test/");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(styleJson), { status: 200 })));
+    const { precargarMapa } = await freshModule();
+    const unhandled: unknown[] = [];
+    const handler = (reason: unknown) => unhandled.push(reason);
+    const proceso = (globalThis as unknown as { process: { on(e: string, h: (r: unknown) => void): void; off(e: string, h: (r: unknown) => void): void } }).process;
+    proceso.on("unhandledRejection", handler);
+    await precargarMapa("dark");
+    await new Promise((r) => setTimeout(r, 0));
+    proceso.off("unhandledRejection", handler);
+    expect(unhandled).toHaveLength(0);
+  });
 });
