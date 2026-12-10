@@ -7,7 +7,7 @@ import { alertaCoreMock, core, resetCore } from "@/test/alertaCoreMock";
 import { cacheEnMemoria } from "@/Infrastructure/Storage/grafoCache";
 import { MOTIVO_SIN_SERVICIOS, type FuenteServicios } from "@/Application/Services/serviciosEmergencia";
 import type { AlertaCoreModule } from "@/Infrastructure/Engine/motorEscenarios";
-import { LIMITES_BOLIVIA, ZOOM_MINIMO_BOLIVIA } from "@/Infrastructure/Maps/mapServer";
+import { LIMITES_BOLIVIA, mapStyleUrl, ZOOM_MINIMO_BOLIVIA } from "@/Infrastructure/Maps/mapServer";
 import { CLAVE_TEMA } from "@/Presentation/Hooks/useTemaAlerta";
 
 vi.mock("maplibre-gl", async () => (await import("@/test/maplibreMock")).maplibreMock);
@@ -379,10 +379,28 @@ describe("diseño flotante y temas (T43b, S18-S20)", () => {
     expect(raiz!.style.getPropertyValue("--a-fondo")).toBe("#0a0d11");
 
     fireEvent.click(screen.getByRole("button", { name: "Cambiar a modo claro" }));
-    await waitFor(() => expect(map.setStyle).toHaveBeenCalledWith(expect.stringMatching(/\/styles\/bright\.json$/)));
+    await waitFor(() => expect(map.setStyle).toHaveBeenCalledWith(expect.stringMatching(/\/styles\/bright\.json$/), { diff: false }));
     expect(raiz).toHaveAttribute("data-tema", "light");
     expect(raiz!.style.getPropertyValue("--a-fondo")).toBe("#eef2f6");
     expect(window.localStorage.getItem(CLAVE_TEMA)).toBe("light");
+  });
+
+  it("adjusts the map server dark style on the client like the Sala, and leaves the bright one as served (T75, S35)", async () => {
+    window.localStorage.setItem(CLAVE_TEMA, "dark");
+    const map = await abrir();
+    expect(map.options.style).toBe(mapStyleUrl("dark"));
+    const capas = [
+      { id: "highway_major_inner", type: "line", source: "openmaptiles", "source-layer": "transportation", paint: { "line-color": "#222", "line-width": { stops: [[10, 1], [16, 4]] } } },
+      { id: "place_suburb", type: "symbol", source: "openmaptiles", "source-layer": "place", paint: { "text-color": "#888" } },
+    ];
+    const oscuro = { id: "dark", version: 8, sources: { openmaptiles: { type: "vector" } }, layers: capas };
+    const claro = { ...oscuro, id: "bright" };
+    const ajustar = map.options.transformStyle;
+    expect(ajustar(undefined, oscuro).layers.map((c: { paint: unknown }) => c.paint)).toEqual([
+      { "line-color": "#596677", "line-width": { stops: [[10, 2.8], [16, 4]] } },
+      { "text-color": "#e5edf7" },
+    ]);
+    expect(ajustar(oscuro, claro)).toBe(claro);
   });
 
   it("keeps the map inside Bolivia and never zooms out past the country", async () => {

@@ -66,3 +66,46 @@ describe("useBaseMap bounds (T42, S19)", () => {
     expect(map.remove).toHaveBeenCalledTimes(1);
   });
 });
+
+const capasOscuras = () => [
+  { id: "highway_major_inner", type: "line", source: "openmaptiles", "source-layer": "transportation", paint: { "line-color": "#222", "line-width": { stops: [[10, 1], [16, 4]] } } },
+  { id: "place_suburb", type: "symbol", source: "openmaptiles", "source-layer": "place", paint: { "text-color": "#888" } },
+];
+const estiloOscuro = () => ({ id: "dark", version: 8, sources: { openmaptiles: { type: "vector" } }, layers: capasOscuras() });
+
+describe("useBaseMap dark adjustment on every Alerta map (T75, S35)", () => {
+  it("adjusts the map server dark style on the client for a themed map and reloads it whole on every theme swap", async () => {
+    const view = render(<Mapa theme="bright" />);
+    await waitFor(() => expect(engine.maps).toHaveLength(1));
+    const map = engine.maps[0];
+    expect(map.options.style).toBe(mapStyleUrl("bright"));
+    const ajustar = map.options.transformStyle;
+    const oscuro = estiloOscuro();
+    expect(ajustar(undefined, oscuro).layers.map((c: { paint: unknown }) => c.paint)).toEqual([
+      { "line-color": "#596677", "line-width": { stops: [[10, 2.8], [16, 4]] } },
+      { "text-color": "#e5edf7" },
+    ]);
+    expect(oscuro.layers).toEqual(capasOscuras());
+    const claro = { ...estiloOscuro(), id: "bright" };
+    expect(ajustar(undefined, claro)).toBe(claro);
+    act(() => map.emit("load"));
+    view.rerender(<Mapa theme="dark" />);
+    expect(map.setStyle).toHaveBeenLastCalledWith(mapStyleUrl("dark"), { diff: false });
+    view.rerender(<Mapa theme="bright" />);
+    expect(map.setStyle).toHaveBeenLastCalledWith(mapStyleUrl("bright"), { diff: false });
+  });
+
+  it("keeps a map's own transform when it gives one (the Sala)", async () => {
+    const propia = (_previous: unknown, next: unknown) => next;
+    render(<Mapa theme="dark" transformStyle={propia as BaseMapOptions["transformStyle"]} />);
+    await waitFor(() => expect(engine.maps).toHaveLength(1));
+    expect(engine.maps[0].options.transformStyle).toBe(propia);
+  });
+
+  it("leaves maps without a theme (water module: monitoring, assignment) untouched", async () => {
+    render(<Mapa />);
+    await waitFor(() => expect(engine.maps).toHaveLength(1));
+    expect(engine.maps[0].options.style).toBe(mapStyleUrl("bright"));
+    expect(engine.maps[0].options).not.toHaveProperty("transformStyle");
+  });
+});

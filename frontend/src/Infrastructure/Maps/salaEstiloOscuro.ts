@@ -1,5 +1,5 @@
 import type { DataDrivenPropertyValueSpecification } from "@maplibre/maplibre-gl-style-spec";
-import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
+import type { LayerSpecification, StyleSpecification, TransformStyleFunction } from "maplibre-gl";
 
 // En map-server/styles/dark.json, las avenidas y anillos no tienen capas propias:
 // transportation agrupa primary/secondary/tertiary/trunk en «major», y motorway por separado.
@@ -65,3 +65,9 @@ export function ajustarEstiloOscuroSala(estilo: StyleSpecification): StyleSpecif
   const layers = estilo.layers.map(ajustarCapa);
   return layers.some((capa, i) => capa !== estilo.layers[i]) ? { ...estilo, layers } : estilo;
 }
+
+/**
+ * `transformStyle` de MapLibre para los mapas de Alerta Cruceña: ajusta el estilo oscuro de maps.devhooh.com en el
+ * cliente y deja el claro tal como lo sirve el servidor.
+ */
+export const transformarEstiloAlerta: TransformStyleFunction = (_previo, siguiente) => ajustarEstiloOscuroSala(siguiente);

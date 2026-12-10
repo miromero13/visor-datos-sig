@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Map as GLMap, TransformStyleFunction } from "maplibre-gl";
 import { MAP_ATTRIBUTION, basemapStyle, loadMapLibre, mapStyleUrl, type MapTheme } from "@/Infrastructure/Maps/mapServer";
 import type { MapLibreModule } from "@/Infrastructure/Maps/overlays";
+import { transformarEstiloAlerta } from "@/Infrastructure/Maps/salaEstiloOscuro";
 
 export interface BaseMapOptions {
   /** [longitude, latitude] */
@@ -13,9 +14,13 @@ export interface BaseMapOptions {
   minZoom?: number;
   /** [[west, south], [east, north]]: the map cannot pan outside it; unset keeps the map unbounded. */
   maxBounds?: [[number, number], [number, number]];
-  /** Map server style; changing it swaps the style and bumps `styleVersion` (overlays must be added again). */
+  /**
+   * Map server style; changing it swaps the style and bumps `styleVersion` (overlays must be added again).
+   * Giving it marks an Alerta Cruceña map: unless `transformStyle` says otherwise, the dark style is adjusted on the
+   * client (`transformarEstiloAlerta`). Maps without it (water module) load the server style untouched.
+   */
   theme?: MapTheme;
-  /** Opt in to adapting the loaded style. Theme swaps reload it so overlays can replay on `style.load`. */
+  /** Adapts the loaded style (default: the Alerta dark adjustment when `theme` is given). Theme swaps reload it so overlays can replay on `style.load`. */
   transformStyle?: TransformStyleFunction;
   /** Disable only when the map supplies its own attribution. */
   attributionControl?: false;
@@ -29,6 +34,10 @@ export function useBaseMap(containerRef: RefObject<HTMLDivElement | null>, optio
   latest.current = options;
   const [state, setState] = useState<BaseMapState>({ map: null, lib: null, error: "", styleVersion: 0 });
   const appliedTheme = useRef<MapTheme>(options.theme ?? "bright");
+  // Fixed when the map is created: MapLibre keeps the constructor's transform for every later `setStyle`.
+  const transform = useRef<TransformStyleFunction | undefined>(
+    options.transformStyle ?? (options.theme !== undefined ? transformarEstiloAlerta : undefined),
+  );
 
   useEffect(() => {
     let disposed = false;
@@ -38,7 +47,8 @@ export function useBaseMap(containerRef: RefObject<HTMLDivElement | null>, optio
       .then((lib) => {
         const container = containerRef.current;
         if (disposed || !container) return;
-        const { center, zoom, maxZoom = 18, minZoom, maxBounds, transformStyle, attributionControl } = latest.current;
+        const { center, zoom, maxZoom = 18, minZoom, maxBounds, attributionControl } = latest.current;
+        const transformStyle = transform.current;
         map = new lib.Map({
           container, style: mapStyleUrl(appliedTheme.current), center, zoom, maxZoom,
           ...(minZoom !== undefined ? { minZoom } : {}),
@@ -79,7 +89,7 @@ export function useBaseMap(containerRef: RefObject<HTMLDivElement | null>, optio
   useEffect(() => {
     if (!state.map || appliedTheme.current === theme) return;
     appliedTheme.current = theme;
-    if (latest.current.transformStyle) state.map.setStyle(mapStyleUrl(theme), { diff: false });
+    if (transform.current) state.map.setStyle(mapStyleUrl(theme), { diff: false });
     else state.map.setStyle(mapStyleUrl(theme));
   }, [state.map, theme]);
 

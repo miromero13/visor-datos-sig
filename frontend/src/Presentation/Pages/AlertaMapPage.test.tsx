@@ -280,7 +280,7 @@ describe("diseño flotante y temas (T43c, S18-S20)", () => {
     act(() => map.emit("click", { lngLat: { lat: -17.7834, lng: -63.1821 }, point: { x: 1, y: 1 } }));
 
     fireEvent.click(screen.getByRole("button", { name: "Cambiar a modo claro" }));
-    await waitFor(() => expect(map.setStyle).toHaveBeenCalledWith("https://maps.devhooh.com/styles/bright.json"));
+    await waitFor(() => expect(map.setStyle).toHaveBeenCalledWith("https://maps.devhooh.com/styles/bright.json", { diff: false }));
     expect(window.localStorage.getItem(CLAVE_TEMA)).toBe("light");
     expect(raiz().style.getPropertyValue("--a-fondo")).toBe("#eef2f6");
     // A new style drops every overlay: they must come back once it loads.
@@ -292,7 +292,25 @@ describe("diseño flotante y temas (T43c, S18-S20)", () => {
     expect(screen.queryByText(/modo feria/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Cambiar a modo oscuro" }));
-    await waitFor(() => expect(map.setStyle).toHaveBeenLastCalledWith("https://maps.devhooh.com/styles/dark.json"));
+    await waitFor(() => expect(map.setStyle).toHaveBeenLastCalledWith("https://maps.devhooh.com/styles/dark.json", { diff: false }));
+  });
+
+  it("adjusts the map server dark style on the client like the Sala, and leaves the bright one as served (T75, S35)", async () => {
+    window.localStorage.setItem(CLAVE_TEMA, "dark");
+    const map = await openMap();
+    expect(map.options.style).toBe("https://maps.devhooh.com/styles/dark.json");
+    const capas = [
+      { id: "highway_major_inner", type: "line", source: "openmaptiles", "source-layer": "transportation", paint: { "line-color": "#222", "line-width": { stops: [[10, 1], [16, 4]] } } },
+      { id: "place_suburb", type: "symbol", source: "openmaptiles", "source-layer": "place", paint: { "text-color": "#888" } },
+    ];
+    const oscuro = { id: "dark", version: 8, sources: { openmaptiles: { type: "vector" } }, layers: capas };
+    const claro = { ...oscuro, id: "bright" };
+    const ajustar = map.options.transformStyle;
+    expect(ajustar(undefined, oscuro).layers.map((c: { paint: unknown }) => c.paint)).toEqual([
+      { "line-color": "#596677", "line-width": { stops: [[10, 2.8], [16, 4]] } },
+      { "text-color": "#e5edf7" },
+    ]);
+    expect(ajustar(oscuro, claro)).toBe(claro);
   });
 
   it("replaces MapLibre's zoom control with floating buttons", async () => {

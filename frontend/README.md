@@ -20,6 +20,10 @@ Tailwind CSS v4 is connected through its Vite plugin. The generated shadcn/ui Bu
 
 Inter is self-hosted from `@fontsource/inter`. React Router provides client-side routes. Vitest, jsdom, React Testing Library, jest-dom, and user-event support interface tests.
 
+## Mapas de Alerta Cruceña en modo oscuro
+
+Todos los mapas de Alerta Cruceña (mapa público, Mesa de escenarios, Sala de situación y mini mapa del admin de servicios) cargan el estilo y los teselados de `VITE_MAP_SERVER_URL` (maps.devhooh.com). En modo oscuro, `useBaseMap` ajusta el estilo `dark` en el navegador antes de dibujarlo, con `transformarEstiloAlerta` (`src/Infrastructure/Maps/salaEstiloOscuro.ts`): avenidas, anillos y nombres de barrio más visibles; el estilo claro queda tal como lo sirve el servidor. Es el comportamiento por defecto de todo mapa que le pasa `theme` a `useBaseMap` (un mapa puede dar su propio `transformStyle`); al cambiar de tema el estilo se recarga entero (`diff: false`) y vuelve a pasar por el ajuste. Los mapas del módulo de agua (monitoreo, asignación) no pasan `theme` y quedan sin cambios.
+
 ## Backend connection
 
 Start the API from the repository root after sourcing `backend/.env`:
