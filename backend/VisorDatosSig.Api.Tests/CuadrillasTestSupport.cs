@@ -159,6 +159,62 @@ internal sealed class InMemoryCuadrillas(InMemoryIncidentes incidentes, InMemory
     }
 }
 
+/// <summary>
+/// In-memory dbo.PosicionesCuadrilla with the semantics of SqlPosicionCuadrillaRepository: the 5 s throttle is checked and
+/// the point stored under one lock (the SQL UPDLOCK, HOLDLOCK); the crews on shift join the accounts like the SQL.
+/// </summary>
+internal sealed class InMemoryPosiciones(InMemoryCuentas cuentas) : IPosicionCuadrillaRepository
+{
+    private readonly object sync = new();
+    private readonly List<PosicionCuadrilla> posiciones = new();
+
+    public PosicionCuadrilla[] Snapshot() { lock (sync) return posiciones.ToArray(); }
+    public void Agregar(PosicionCuadrilla posicion) { lock (sync) posiciones.Add(posicion); }
+
+    public Task<bool> RegistrarAsync(PosicionCuadrilla posicion, TimeSpan intervaloMinimo, CancellationToken cancellationToken)
+    {
+        lock (sync)
+        {
+            if (posicion.Turno == TurnosCuadrilla.Activo &&
+                posiciones.Any(p => p.IdCuenta == posicion.IdCuenta && p.FechaRecepcion > posicion.FechaRecepcion - intervaloMinimo))
+                return Task.FromResult(false);
+            posiciones.Add(posicion);
+            return Task.FromResult(true);
+        }
+    }
+
+    public Task<IReadOnlyList<UltimaPosicionCuadrilla>> ListarEnTurnoAsync(DateTimeOffset desde, Guid? idCuenta, CancellationToken cancellationToken)
+    {
+        var activas = cuentas.Cuentas.Values.ToArray()
+            .Where(c => c.Estado == EstadosCuenta.Activa && c.Roles.Contains(RolesAlerta.Cuadrilla) && (idCuenta is null || c.Id == idCuenta))
+            .OrderBy(c => c.Nombre, StringComparer.Ordinal).ThenBy(c => c.Id);
+        lock (sync)
+        {
+            var items = new List<UltimaPosicionCuadrilla>();
+            foreach (var cuenta in activas)
+            {
+                // Last point by reception time; on a tie the one stored last (the SQL breaks ties by IdPosicion).
+                var ultima = posiciones.Select((p, i) => (p, i)).Where(x => x.p.IdCuenta == cuenta.Id)
+                    .OrderByDescending(x => x.p.FechaRecepcion).ThenByDescending(x => x.i).Select(x => x.p).FirstOrDefault();
+                if (ultima is null || ultima.Turno != TurnosCuadrilla.Activo || ultima.FechaRecepcion < desde) continue;
+                items.Add(new UltimaPosicionCuadrilla(cuenta.Id, cuenta.Nombre, ultima.Lat, ultima.Lon, ultima.FechaRecepcion, ultima.EjecucionesEnCola));
+            }
+            return Task.FromResult<IReadOnlyList<UltimaPosicionCuadrilla>>(items);
+        }
+    }
+
+    public Task<int> PurgarAsync(DateTimeOffset limite, CancellationToken cancellationToken)
+    {
+        lock (sync) return Task.FromResult(posiciones.RemoveAll(p => p.FechaRecepcion < limite));
+    }
+
+    public Task BorrarDeCuentaAsync(Guid idCuenta, CancellationToken cancellationToken)
+    {
+        lock (sync) posiciones.RemoveAll(p => p.IdCuenta == idCuenta);
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>Incidents (with the dos_caminos graph), Etapa 8 notifications and the crew module over in-memory storage.</summary>
 internal sealed class CuadrillasHost : IAsyncDisposable
 {
@@ -170,6 +226,7 @@ internal sealed class CuadrillasHost : IAsyncDisposable
 
     public required NotificacionesHost Notificaciones { get; init; }
     public required InMemoryCuadrillas Datos { get; init; }
+    public required InMemoryPosiciones Posiciones { get; init; }
     public IncidentesHost Incidentes => Notificaciones.Incidentes;
     public AlertaHost Host => Notificaciones.Host;
     public ManualTime Reloj => Incidentes.Reloj;
@@ -182,13 +239,20 @@ internal sealed class CuadrillasHost : IAsyncDisposable
             s.AddSingleton(sp => new InMemoryCuadrillas((InMemoryIncidentes)sp.GetRequiredService<IIncidenteRepository>(), (InMemoryRestricciones)sp.GetRequiredService<IRestriccionRepository>(),
                 (InMemoryCuentas)sp.GetRequiredService<ICuentaRepository>()));
             s.AddSingleton<ICuadrillaRepository>(sp => sp.GetRequiredService<InMemoryCuadrillas>());
+            s.AddSingleton(sp => new InMemoryPosiciones((InMemoryCuentas)sp.GetRequiredService<ICuentaRepository>()));
+            s.AddSingleton<IPosicionCuadrillaRepository>(sp => sp.GetRequiredService<InMemoryPosiciones>());
             s.AddAlertaCuadrillas();
         }, extraMap: app =>
         {
             app.MapAlertaCuadrillas();
             extraMap?.Invoke(app);
         });
-        var host = new CuadrillasHost { Notificaciones = n, Datos = n.Host.App.Services.GetRequiredService<InMemoryCuadrillas>() };
+        var host = new CuadrillasHost
+        {
+            Notificaciones = n,
+            Datos = n.Host.App.Services.GetRequiredService<InMemoryCuadrillas>(),
+            Posiciones = n.Host.App.Services.GetRequiredService<InMemoryPosiciones>()
+        };
         if (grafo is not null)
         {
             await host.Incidentes.ConfigurarPenalizacion(SumideroTapado, 1500, 30);

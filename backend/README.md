@@ -98,7 +98,7 @@ Lista completa de lo que lee la API (`backend/VisorDatosSig.Api`) y sus pruebas,
 .NET (`Seccion__Clave`; con `:` en user secrets u otro proveedor). El repositorio no versiona ningún
 `appsettings*.json`: todo llega por variables de entorno u otro proveedor normal de .NET. Detalle de cada módulo en
 `docs/` (`cuentas.md`, `ruteo.md`, `incidentes.md`, `notificaciones.md`, `seguridad.md`, `sqlserver-compose.md`,
-`almacenamiento.md`, `alerta-lluvia.md`, `sala.md`).
+`almacenamiento.md`, `alerta-lluvia.md`, `sala.md`, `cuadrillas-posicion.md`).
 Los valores son ejemplos o marcadores: nunca escribas un secreto real en un archivo versionado.
 
 ```bash
@@ -338,6 +338,10 @@ export CatalogoExterno__MaxHexagonosPorExpansion=25000
 export Retencion__IntervaloSegundos=3600
 # Fotos por lote de borrado (1 a 10000). Opcional; por defecto 200. No es secreto.
 export Retencion__LoteMaximo=200
+
+# --- Posición GPS de las cuadrillas (C7; ver docs/cuadrillas-posicion.md) ---
+# Horas que se conservan las posiciones GPS de las cuadrillas antes de borrarlas (entero de 1 a 720; dato personal, C7). Opcional; por defecto 24. No es secreto.
+export Cuadrillas__RetencionPosicionesHoras=24
 
 # --- Módulo de agua: evidencias y reportes ---
 # Carpeta privada de las fotos de evidencia. Opcional; por defecto {ContentRoot}/uploads/evidencias. No es secreto.

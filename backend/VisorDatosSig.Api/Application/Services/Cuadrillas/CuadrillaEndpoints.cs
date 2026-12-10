@@ -25,7 +25,7 @@ public static class CuadrillaEndpoints
     private const string ResultadoInvalido = "Indicá el resultado: Resuelto, NoResuelto u Observado.";
     private const string ObservacionLarga = "La observación puede tener hasta 500 caracteres.";
     private const string GpsInvalido = "Indicá la ubicación GPS con lat y lon (las dos o ninguna).";
-    private const string FechaInvalida = "Indicá fechaDispositivo en formato ISO 8601 con zona horaria (por ejemplo 2026-12-09T10:15:00-04:00).";
+    internal const string FechaInvalida = "Indicá fechaDispositivo en formato ISO 8601 con zona horaria (por ejemplo 2026-12-09T10:15:00-04:00).";
     private const string FotoInvalida = "La foto debe ser una imagen JPEG, PNG o WebP.";
     private const string FotoGrande = "La foto supera el tamaño máximo de 20 MB.";
     private const string Preventiva = "Las órdenes preventivas se crean con la alerta de lluvia, que todavía no está disponible. Creá una orden correctiva desde un incidente validado.";
@@ -42,17 +42,19 @@ public static class CuadrillaEndpoints
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IFuenteFotosVencidas, FotosDeEjecuciones>());
         // D19: account deletion cancels the crew's open orders and keeps its history anonymous.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICuentaDatosEliminables, OrdenesDeCuenta>());
+        // C7: crew GPS during the shift (script 24, docs/cuadrillas-posicion.md).
+        services.AddPosicionesCuadrilla();
         return services;
     }
 
-    private static IResult Problem(int status, string detail) =>
+    internal static IResult Problem(int status, string detail) =>
         Results.Problem(statusCode: status, title: status switch
         {
             400 => "Bad Request", 404 => "Not Found", 409 => "Conflict", 422 => "Unprocessable Entity", 503 => "Service Unavailable",
             _ => ((HttpStatusCode)status).ToString()
         }, detail: detail);
 
-    private static async Task<IResult> Seguro(ILogger logger, string operacion, Func<Task<IResult>> handler)
+    internal static async Task<IResult> Seguro(ILogger logger, string operacion, Func<Task<IResult>> handler)
     {
         try
         {
@@ -273,11 +275,12 @@ public static class CuadrillaEndpoints
             .RequireRateLimiting(AccountRateLimits.PorCuenta)
             .DisableAntiforgery();
 
+        app.MapPosicionesCuadrilla();
         return app;
     }
 
     /// <summary>True when the ISO 8601 text ends with <c>Z</c> or a <c>±hh:mm</c> offset after the time.</summary>
-    private static bool TieneZona(string texto)
+    internal static bool TieneZona(string texto)
     {
         var t = texto.Trim();
         var separador = t.IndexOfAny(['T', 't', ' ']);

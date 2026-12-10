@@ -197,13 +197,13 @@ public class ContainerDatabaseTests
         Assert.Equal(
             ["11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql", "15_Notificaciones.sql", "16_Idempotencia_Incidentes.sql",
              "17_Cuadrillas.sql", "18_Analisis.sql", "19_Alerta_Lluvia.sql", "20_Notificaciones_Outbox.sql", "21_Scripts_Aplicados.sql",
-             "22_Catalogo_Servicios_Y_Hexagonos.sql", "23_Sala_Eventos_Y_Lluvia_Horaria.sql"],
+             "22_Catalogo_Servicios_Y_Hexagonos.sql", "23_Sala_Eventos_Y_Lluvia_Horaria.sql", "24_Cuadrillas_Posiciones.sql"],
             Idempotentes);
         var todos = DatabaseScriptRunner.Scripts.ToList();
         Assert.Equal(todos.Skip(todos.IndexOf("11_Red_Vial.sql")), Idempotentes);
         Assert.Equal(["11_Red_Vial.sql", "12_Ruteo.sql"], DatabaseScriptRunner.Pendientes(["13_cuentas.sql", "14_Incidentes.sql", "15_Notificaciones.sql", "16_Idempotencia_Incidentes.sql",
             "17_Cuadrillas.sql", "18_Analisis.sql", "19_Alerta_Lluvia.sql", "20_Notificaciones_Outbox.sql", "21_Scripts_Aplicados.sql",
-            "22_Catalogo_Servicios_Y_Hexagonos.sql", "23_Sala_Eventos_Y_Lluvia_Horaria.sql", "04_Actualizar_CodigosFijos_Estado.sql"]));
+            "22_Catalogo_Servicios_Y_Hexagonos.sql", "23_Sala_Eventos_Y_Lluvia_Horaria.sql", "24_Cuadrillas_Posiciones.sql", "04_Actualizar_CodigosFijos_Estado.sql"]));
     }
 
     [Fact]
@@ -246,7 +246,7 @@ public class ContainerDatabaseTests
         var db = new FakeDatabase(new(true, false, true, true), true);
         db.Applied.AddRange(Idempotentes.Take(9));
         Assert.Equal(0, await ContainerDatabaseBootstrap.RunAsync(db, new StringWriter()));
-        Assert.Equal(new[] { "lock", "inspect", "applied", "apply:20_Notificaciones_Outbox.sql", "apply:21_Scripts_Aplicados.sql", "apply:22_Catalogo_Servicios_Y_Hexagonos.sql", "apply:23_Sala_Eventos_Y_Lluvia_Horaria.sql" }, db.Events);
+        Assert.Equal(new[] { "lock", "inspect", "applied", "apply:20_Notificaciones_Outbox.sql", "apply:21_Scripts_Aplicados.sql", "apply:22_Catalogo_Servicios_Y_Hexagonos.sql", "apply:23_Sala_Eventos_Y_Lluvia_Horaria.sql", "apply:24_Cuadrillas_Posiciones.sql" }, db.Events);
     }
 
     [Fact]
