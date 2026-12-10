@@ -62,6 +62,44 @@ describe("pedirRuta (motor Rust unificado + respaldo OSRM fuera de cobertura)", 
     expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ origen, destino, osrm: osrmLine, canal: "Web", preferirGrafo: true });
   });
 
+  const sinRutaSegura = "No pudimos calcular una ruta que evite las calles bloqueadas. Probá de nuevo en un momento.";
+  const fueraDeRed = () => json(200, { data: { motor: "grafo", resultado: "FueraDeRed", fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", ruta: null, punto: "destino", nearest_cm: 41250 } });
+  const conflicto = () => json(409, { codigo: "SinRutaSegura", detail: sinRutaSegura });
+
+  it("draws the OSRM geometry only when the API confirmed it avoids every block (motor osrm after the stitch request)", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(fueraDeRed())
+      .mockResolvedValueOnce(osrmOk())
+      .mockResolvedValueOnce(json(200, { data: { motor: "osrm", resultado: "Ruta", fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", sinCoberturaIncidentes: true, punto: "destino", ruta: null } })));
+    await expect(pedirRuta(origen, destino)).resolves.toMatchObject({ resultado: "Ruta", motor: "osrm", ruta: { geometria: osrmLine, distanciaM: 9860, duracionS: 855 }, puntoFuera: "destino" });
+  });
+
+  it("never draws raw OSRM when the stitch request fails: it explains that no block-free route could be computed", async () => {
+    for (const falla of [() => json(500, { detail: "x" }), () => Promise.reject(new TypeError("Failed to fetch"))]) {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(fueraDeRed()).mockResolvedValueOnce(osrmOk()).mockImplementationOnce(falla));
+      await expect(pedirRuta(origen, destino)).rejects.toThrow(sinRutaSegura);
+    }
+  });
+
+  it("shows no route when the API answers 409 SinRutaSegura, on the first or the stitch request", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(conflicto()));
+    await expect(pedirRuta(origen, destino)).rejects.toThrow(sinRutaSegura);
+    const fetchMock = vi.fn().mockResolvedValueOnce(fueraDeRed()).mockResolvedValueOnce(osrmOk()).mockResolvedValueOnce(conflicto());
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(pedirRuta(origen, destino)).rejects.toThrow(sinRutaSegura);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks the API to check an OSRM route before drawing it when the first answer has no geometry", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json(200, { data: { motor: "osrm", resultado: "Ruta", fechaInstantaneaOsm: null, ruta: null, sinCoberturaIncidentes: true } }))
+      .mockResolvedValueOnce(osrmOk())
+      .mockResolvedValueOnce(conflicto());
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(pedirRuta(origen, destino)).rejects.toThrow(sinRutaSegura);
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ origen, destino, osrm: osrmLine, canal: "Web" });
+  });
+
   it("renews the session once on 401 and explains a lost session", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(json(401, {}))

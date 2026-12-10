@@ -4,7 +4,8 @@ import { alertaFetch, problem } from "./alertaAuth";
 /**
  * Hybrid routing from the web (plan §5.2, D40): the browser asks OSRM on the map server (steps 1–2), then confirms the
  * geometry with `POST /api/rutas`; when OSRM fails (429, 502, network) the API is called with only origin and
- * destination (step 4). See `backend/docs/ruteo.md`.
+ * destination (step 4). S32: an OSRM line is drawn only after the API checked it against every active block; otherwise
+ * no route is drawn and `SIN_RUTA_SEGURA` is shown. See `backend/docs/ruteo.md`.
  */
 
 export interface Punto { lat: number; lon: number }
@@ -27,6 +28,8 @@ interface RutaApi {
 }
 
 const fallo = "No pudimos calcular la ruta. Volvé a intentar en unos minutos.";
+/** S32: never draw a route the API did not check against the active blocks. */
+export const SIN_RUTA_SEGURA = "No pudimos calcular una ruta que evite las calles bloqueadas. Probá de nuevo en un momento.";
 
 /** OSRM `/route` on the map server; any failure (429, 502, network, no route) returns null so the API decides. */
 export async function rutaOsrm(origen: Punto, destino: Punto, signal?: AbortSignal): Promise<RutaDibujada | null> {
@@ -53,6 +56,7 @@ export async function pedirRuta(desde: Punto, hasta: Punto, signal?: AbortSignal
   const response = await alertaFetch("/api/rutas", { method: "POST", body: JSON.stringify({ origen, destino, canal: "Web" }), signal });
   if (response.status === 401) throw new Error("Tu sesión venció. Ingresá con Google de nuevo para pedir rutas.");
   if (response.status === 429) throw await problem(response, "Pediste muchas rutas seguidas. Esperá un minuto y probá de nuevo.");
+  if (response.status === 409) throw new Error(SIN_RUTA_SEGURA);
   if (!response.ok) throw await problem(response, fallo);
   const data = ((await response.json()) as { data: RutaApi }).data;
   const comun: Comun = { motor: data.motor, fechaInstantaneaOsm: data.fechaInstantaneaOsm ?? null, osrmRespondio: true };
@@ -69,6 +73,7 @@ export async function pedirRuta(desde: Punto, hasta: Punto, signal?: AbortSignal
         body: JSON.stringify({ origen, destino, osrm: osrm.geometria, canal: "Web", preferirGrafo: true }),
         signal,
       });
+      if (retry.status === 409) throw new Error(SIN_RUTA_SEGURA);
       if (retry.ok) {
         const data2 = ((await retry.json()) as { data: RutaApi }).data;
         const fecha = data2.fechaInstantaneaOsm ?? comun.fechaInstantaneaOsm;
@@ -86,22 +91,35 @@ export async function pedirRuta(desde: Punto, hasta: Punto, signal?: AbortSignal
             puntoFuera: punto2,
           };
         }
-        return { motor: "osrm", fechaInstantaneaOsm: fecha, osrmRespondio: true, resultado: "Ruta", ruta: osrm, sinCoberturaIncidentes: true, puntoFuera: punto2 };
+        // motor osrm with Ruta: the API checked this OSRM geometry and it crosses no active block.
+        if (data2.resultado === "Ruta" && data2.motor === "osrm") {
+          return { motor: "osrm", fechaInstantaneaOsm: fecha, osrmRespondio: true, resultado: "Ruta", ruta: osrm, sinCoberturaIncidentes: true, puntoFuera: punto2 };
+        }
       }
     } catch (cause) {
       if ((cause as { name?: string })?.name === "AbortError") throw cause;
     }
-    return { motor: "osrm", fechaInstantaneaOsm: comun.fechaInstantaneaOsm, osrmRespondio: true, resultado: "Ruta", ruta: osrm, sinCoberturaIncidentes: true, puntoFuera: punto };
+    // The stitch request failed or answered something unexpected: the OSRM line was never checked, so it is not drawn.
+    throw new Error(SIN_RUTA_SEGURA);
   }
   if (data.resultado === "SinRuta") return { ...comun, resultado: "SinRuta" };
   if (data.motor === "grafo" && data.ruta) {
     return { ...comun, resultado: "Ruta", ruta: { geometria: data.ruta.geometria, distanciaM: data.ruta.distanciaM, duracionS: data.ruta.duracionS } };
   }
+  // The API answered without geometry: ask OSRM and send the line back so the API checks it against every block.
   const osrm = await rutaOsrm(origen, destino, signal);
   if (!osrm) throw new Error(fallo);
-  return data.sinCoberturaIncidentes
-    ? { ...comun, motor: "osrm", resultado: "Ruta", ruta: osrm, sinCoberturaIncidentes: true, ...(data.punto ? { puntoFuera: data.punto } : {}) }
-    : { ...comun, motor: "osrm", resultado: "Ruta", ruta: osrm };
+  const check = await alertaFetch("/api/rutas", { method: "POST", body: JSON.stringify({ origen, destino, osrm: osrm.geometria, canal: "Web" }), signal })
+    .catch((cause: unknown) => { if ((cause as { name?: string })?.name === "AbortError") throw cause; return null; });
+  if (!check?.ok) throw new Error(SIN_RUTA_SEGURA);
+  const checked = ((await check.json()) as { data: RutaApi }).data;
+  if (checked.resultado === "SinRuta") return { ...comun, resultado: "SinRuta" };
+  if (checked.resultado !== "Ruta") throw new Error(SIN_RUTA_SEGURA);
+  const extra = data.sinCoberturaIncidentes ? { sinCoberturaIncidentes: true as const, ...(data.punto ? { puntoFuera: data.punto } : {}) } : {};
+  if (checked.motor === "grafo" && checked.ruta) {
+    return { ...comun, motor: "grafo", resultado: "Ruta", ruta: { geometria: checked.ruta.geometria, distanciaM: checked.ruta.distanciaM, duracionS: checked.ruta.duracionS }, ...extra };
+  }
+  return { ...comun, motor: "osrm", resultado: "Ruta", ruta: osrm, ...extra };
 }
 
 const SANTA_CRUZ_OFFSET_MS = -4 * 3600 * 1000; // America/La_Paz, UTC−4 all year
