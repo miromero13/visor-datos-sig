@@ -10,6 +10,8 @@ export interface TipoIncidente {
   vigenciaPorDefectoHoras: number | null;
   vigenciaHastaResolver: boolean;
   muestraAvisoSeguridad: boolean;
+  /** T74: the Sala offers «Crear orden de cuadrilla» for this type; older responses may omit it. */
+  generaOrdenCuadrilla?: boolean;
 }
 export interface CategoriaIncidentes { categoria: string; nombre: string; tipos: TipoIncidente[] }
 export interface CatalogoIncidentes {

@@ -37,6 +37,12 @@ public sealed class AlertaLluviaService(
 {
     private static readonly HashSet<string> ClasesAltas = new(StringComparer.OrdinalIgnoreCase) { "Alta", "Muy alta" };
 
+    /// <summary>
+    /// Drainage types whose open incidents enter the preventive rain list (E9.4, T26). Fixed: independent of the per-type
+    /// crew-order switch (T74, S34), which only governs corrective orders.
+    /// </summary>
+    public static readonly IReadOnlyList<string> CodigosTiposDrenaje = ["SumideroTapado", "CanalDesbordado"];
+
     public Task<IReadOnlyList<UmbralAlertaLluvia>> ListarUmbralesAsync(CancellationToken cancellationToken) =>
         repositorio.ListarUmbralesAsync(cancellationToken);
 
@@ -282,9 +288,9 @@ public sealed class AlertaLluviaService(
                 PrioridadSugerida(ultima.Nivel, c.Fila.Clase)));
         }
 
-        // 2. Open sumidero_tapado / canal_desbordado incidents
+        // 2. Open sumidero_tapado / canal_desbordado incidents (drainage only, whatever their crew-order switch says)
         var tipos = await incidentes.ListarTiposAsync(cancellationToken);
-        var tiposDrenaje = tipos.Where(t => CuadrillaOptions.CodigosTiposConOrden.Contains(t.Codigo)).ToDictionary(t => t.IdTipo);
+        var tiposDrenaje = tipos.Where(t => CodigosTiposDrenaje.Contains(t.Codigo)).ToDictionary(t => t.IdTipo);
         if (tiposDrenaje.Count > 0)
         {
             var abiertos = await incidentes.ListarPublicosAsync(null, tiposDrenaje.Keys.ToList(), ahora, 500, cancellationToken);

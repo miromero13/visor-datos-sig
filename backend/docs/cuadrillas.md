@@ -31,13 +31,30 @@ Depende de `13_cuentas.sql` (`Cuentas`) y `14_Incidentes.sql` (`Incidentes`,
 
 ## Qué incidentes generan órdenes
 
-Solo un incidente **Validado** de un tipo de `CuadrillaOptions.CodigosTiposConOrden`:
-los códigos sembrados por `14_Incidentes.sql` `SumideroTapado` (Sumidero tapado) y
-`CanalDesbordado` (Canal desbordado). Ningún otro tipo de la sección 3.1 genera órdenes
-(tampoco Calle anegada ni Fuga de agua). Un incidente `Pendiente`, `Derivado` (ya es de
-otra entidad) o cerrado no genera órdenes. Las órdenes `Preventiva` quedan reservadas para
-la alerta de lluvia (T26): el modelo las admite, pero `POST /api/cuadrillas/ordenes` las
-rechaza con 422.
+Solo un incidente **Validado** de un tipo con el interruptor «Genera orden de cuadrilla»
+encendido (`dbo.TiposIncidente.GeneraOrdenCuadrilla`, T74, S34). El interruptor reemplaza la
+lista fija `CuadrillaOptions.CodigosTiposConOrden`, que ya no existe.
+
+- `ScriptDatabase/29_Tipos_Generan_Orden.sql` agrega la columna (`BIT NOT NULL`, por defecto 0)
+  y, solo al agregarla, la enciende en `SumideroTapado` (Sumidero tapado), `CanalDesbordado`
+  (Canal desbordado), `CalleAnegada` (Calle anegada) y `CalleBloqueada` (Calle bloqueada).
+  Repetir el script conserva lo que cambió Administración.
+- Una persona administradora lo cambia por tipo en «Tipos de incidente» de `/panel/admin`
+  (`PUT /api/admin/tipos-incidente/{id}` con `generaOrdenCuadrilla`; ver
+  `backend/docs/incidentes.md`). El cambio vale desde el siguiente pedido: el tipo se lee de la
+  base en cada `POST /api/cuadrillas/ordenes`.
+- Un tipo apagado responde 422 con los tipos encendidos, por `idTipo`: «Solo los incidentes de
+  tipo Calle anegada, Sumidero tapado, Canal desbordado o Calle bloqueada generan órdenes de
+  cuadrilla.» (con la siembra). Sin ninguno encendido: «Ningún tipo de incidente genera órdenes
+  de cuadrilla. Pedile a un administrador que lo habilite en «Tipos de incidente».».
+- La orden sigue asignada a una cuenta de cuadrilla (como antes).
+
+Un incidente `Pendiente`, `Derivado` (ya es de otra entidad) o cerrado no genera órdenes.
+Las órdenes `Preventiva` quedan reservadas para la alerta de lluvia (T26): el modelo las
+admite, pero `POST /api/cuadrillas/ordenes` las rechaza con 422. La lista priorizada de la
+alerta de lluvia (`GET /api/clima/alerta/prioridades`) sigue tomando solo incidentes abiertos
+de drenaje (`AlertaLluviaService.CodigosTiposDrenaje`: `SumideroTapado`, `CanalDesbordado`),
+sin importar el interruptor.
 
 ## Ejecución (`POST /api/cuadrillas/ordenes/{id}/ejecutar`)
 
@@ -134,7 +151,7 @@ del equipo esas órdenes muestran `cuadrilla: null`. Es idempotente.
 
 | Método y ruta | Acceso | Respuestas |
 |---|---|---|
-| `POST /api/cuadrillas/ordenes` | Validador o Administrador (`AlertaValidador`); límite `por-cuenta` | `{ idIncidente, idCuenta, prioridad, tipo?, indicaciones? }` → 201 la orden (`Location: /api/cuadrillas/ordenes/{id}`); 400 «Indicá el incidente (idIncidente).», «Indicá la cuenta de la cuadrilla (idCuenta).», «Indicá la prioridad: Alta, Media o Baja.», «Tipo de orden no válido: Correctiva o Preventiva.», «Las indicaciones pueden tener hasta 500 caracteres.»; 404 «El incidente no existe.»; 409 «Solo un incidente Validado genera una orden de cuadrilla; este está en estado <estado>.», «El incidente ya tiene una orden abierta. Reasignala o cancelala antes de crear otra.»; 422 «Solo los incidentes de tipo Sumidero tapado o Canal desbordado generan órdenes de cuadrilla.», «La cuenta elegida no es una cuadrilla activa.», «Las órdenes preventivas se crean con la alerta de lluvia, que todavía no está disponible. Creá una orden correctiva desde un incidente validado.» |
+| `POST /api/cuadrillas/ordenes` | Validador o Administrador (`AlertaValidador`); límite `por-cuenta` | `{ idIncidente, idCuenta, prioridad, tipo?, indicaciones? }` → 201 la orden (`Location: /api/cuadrillas/ordenes/{id}`); 400 «Indicá el incidente (idIncidente).», «Indicá la cuenta de la cuadrilla (idCuenta).», «Indicá la prioridad: Alta, Media o Baja.», «Tipo de orden no válido: Correctiva o Preventiva.», «Las indicaciones pueden tener hasta 500 caracteres.»; 404 «El incidente no existe.»; 409 «Solo un incidente Validado genera una orden de cuadrilla; este está en estado <estado>.», «El incidente ya tiene una orden abierta. Reasignala o cancelala antes de crear otra.»; 422 «Solo los incidentes de tipo <tipos con el interruptor encendido, «A, B o C»> generan órdenes de cuadrilla.» (o «Ningún tipo de incidente genera órdenes de cuadrilla. Pedile a un administrador que lo habilite en «Tipos de incidente».»), «La cuenta elegida no es una cuadrilla activa.», «Las órdenes preventivas se crean con la alerta de lluvia, que todavía no está disponible. Creá una orden correctiva desde un incidente validado.» |
 | `GET /api/cuadrillas/cuentas` | Validador o Administrador (`AlertaValidador`); Ciudadano y Cuadrilla: 403 | `{ items: [{ idCuenta, nombre, ordenesAbiertas }] }`: las cuentas **activas** con rol Cuadrilla, ordenadas por nombre, para elegir a quién asignar una orden (T23). `ordenesAbiertas` cuenta las `Asignada` y `Observada`. Una cuenta suspendida o eliminada, o a la que se le quitó el rol, no aparece. Sin correo ni otro dato personal: solo el nombre que el equipo ya ve en la orden (`nombre` puede ser `null`). |
 | `GET /api/cuadrillas/ordenes?estado=&cuenta=&desde=&hasta=&page=&pageSize=` | Validador o Administrador | `{ items, total, page, pageSize }`, la asignación más nueva primero. `estado` admite varios separados por coma (sin filtro: todos); `cuenta` es el `IdCuenta` de la cuadrilla; `desde` (incluido) y `hasta` (excluido) filtran `FechaAsignacion` en ISO 8601; `pageSize` de 1 a 200 (50). 400 «Estado no válido: <x>. Estados: Asignada, Observada, Completada, Cancelada.», «desde y hasta van en formato ISO 8601 (por ejemplo 2026-12-09T00:00:00Z).» |
 | `GET /api/cuadrillas/ordenes/{id}` | Equipo; una cuadrilla solo la propia | La orden con `ejecuciones` (de la más antigua a la más nueva); 404 «La orden no existe.» |
@@ -168,8 +185,9 @@ Este módulo **no agrega variables de entorno**. Usa las existentes:
 - `Retencion__IntervaloSegundos` y `Retencion__LoteMaximo`: el trabajo de retención.
 - `Fcm__CredentialsFile` y `Fcm__ProjectId`: el push de orden asignada.
 
-Los tipos que generan órdenes (`SumideroTapado`, `CanalDesbordado`) y los largos máximos
-(500) son fijos en `CuadrillaOptions`.
+Los largos máximos (500) son fijos en `CuadrillaOptions`. Los tipos que generan órdenes no
+son una clave de configuración: los decide el interruptor de cada tipo (ver «Qué incidentes
+generan órdenes»).
 
 ## Pruebas
 

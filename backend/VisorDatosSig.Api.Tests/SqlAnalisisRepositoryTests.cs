@@ -30,7 +30,7 @@ public sealed class SqlAnalisisRepositoryTests : IAsyncLifetime
         configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:MigrationDb"] = database }).Build();
         var scripts = DatabaseScriptPath.Find() ?? throw new InvalidOperationException("ScriptDatabase not found.");
         for (var run = 0; run < 2; run++)
-            foreach (var script in new[] { "11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql", "18_Analisis.sql", "22_Catalogo_Servicios_Y_Hexagonos.sql" })
+            foreach (var script in new[] { "11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql", "18_Analisis.sql", "22_Catalogo_Servicios_Y_Hexagonos.sql", "25_Prioridad_Tipos_Incidente.sql", "29_Tipos_Generan_Orden.sql" })
             {
                 var result = await new DatabaseScriptRunner(configuration).RunAsync(scripts, script);
                 Assert.True(result.Succeeded, result.Message);

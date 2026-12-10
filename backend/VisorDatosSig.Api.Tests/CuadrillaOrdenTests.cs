@@ -11,7 +11,7 @@ namespace VisorDatosSig.Api.Tests;
 /// </summary>
 public sealed class CuadrillaOrdenTests
 {
-    private const string NoGenera = "Solo los incidentes de tipo Sumidero tapado o Canal desbordado generan órdenes de cuadrilla.";
+    private const string NoGenera = "Solo los incidentes de tipo Calle anegada, Sumidero tapado, Canal desbordado o Calle bloqueada generan órdenes de cuadrilla.";
     private const string NoCuadrilla = "La cuenta elegida no es una cuadrilla activa.";
     private const string Preventiva = "Las órdenes preventivas se crean con la alerta de lluvia, que todavía no está disponible. Creá una orden correctiva desde un incidente validado.";
 
@@ -42,7 +42,6 @@ public sealed class CuadrillaOrdenTests
     }
 
     [Theory]
-    [InlineData(CuadrillasHost.CalleAnegada)]
     [InlineData(CuadrillasHost.FugaAgua)]
     [InlineData(CuadrillasHost.Bache)]
     public async Task Other_incident_types_do_not_generate_orders(int idTipo)

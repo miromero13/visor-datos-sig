@@ -10,7 +10,7 @@ namespace VisorDatosSig.Api;
 /// </summary>
 public sealed class SqlIncidenteRepository(IConfiguration configuration) : IIncidenteRepository
 {
-    private const string ColumnasTipo = "IdTipo, Codigo, Categoria, Nombre, RestriccionRuteo, FactorPenalizacion, RadioPenalizacionM, VigenciaPorDefectoHoras, VigenciaHastaResolver, IdEntidadSugerida, MuestraAvisoSeguridad, Prioridad";
+    private const string ColumnasTipo = "IdTipo, Codigo, Categoria, Nombre, RestriccionRuteo, FactorPenalizacion, RadioPenalizacionM, VigenciaPorDefectoHoras, VigenciaHastaResolver, IdEntidadSugerida, MuestraAvisoSeguridad, Prioridad, GeneraOrdenCuadrilla";
     private const string ColumnasEntidad = "IdEntidad, Nombre, CanalOficialUrl, CanalOficialTexto, Verificado, FuenteVerificacion, Activa";
     private const string ColumnasIncidente = """
         i.IdIncidente, i.CodigoSeguimiento, i.IdTipo, i.Estado, i.Geom.STY, i.Geom.STX, i.CeldaH3, i.Descripcion, i.FotoClave, i.FotoEliminadaEn,
@@ -50,12 +50,14 @@ public sealed class SqlIncidenteRepository(IConfiguration configuration) : IInci
                 RadioPenalizacionM = COALESCE(@radio, RadioPenalizacionM),
                 VigenciaPorDefectoHoras = COALESCE(@vigencia, VigenciaPorDefectoHoras),
                 Prioridad = CASE WHEN @cambiarPrioridad = 1 THEN @prioridad ELSE Prioridad END,
+                GeneraOrdenCuadrilla = COALESCE(@generaOrden, GeneraOrdenCuadrilla),
                 FechaActualizacion = @ahora
             OUTPUT {string.Join(", ", ColumnasTipo.Split(", ").Select(c => "INSERTED." + c))}
-            WHERE IdTipo = @id AND (@cambiarPrioridad = 0 OR EXISTS (
-                SELECT @prioridad, COALESCE(@factor, FactorPenalizacion), COALESCE(@radio, RadioPenalizacionM), COALESCE(@vigencia, VigenciaPorDefectoHoras)
+            WHERE IdTipo = @id AND ((@cambiarPrioridad = 0 AND @generaOrden IS NULL) OR EXISTS (
+                SELECT CASE WHEN @cambiarPrioridad = 1 THEN @prioridad ELSE Prioridad END, COALESCE(@generaOrden, GeneraOrdenCuadrilla),
+                       COALESCE(@factor, FactorPenalizacion), COALESCE(@radio, RadioPenalizacionM), COALESCE(@vigencia, VigenciaPorDefectoHoras)
                 EXCEPT
-                SELECT Prioridad, FactorPenalizacion, RadioPenalizacionM, VigenciaPorDefectoHoras
+                SELECT Prioridad, GeneraOrdenCuadrilla, FactorPenalizacion, RadioPenalizacionM, VigenciaPorDefectoHoras
             ));
             IF @@ROWCOUNT = 0
                 SELECT {ColumnasTipo} FROM dbo.TiposIncidente WHERE IdTipo = @id;
@@ -66,6 +68,7 @@ public sealed class SqlIncidenteRepository(IConfiguration configuration) : IInci
         command.Parameters.Add("@vigencia", SqlDbType.Int).Value = Db(cambio.VigenciaPorDefectoHoras);
         command.Parameters.Add("@cambiarPrioridad", SqlDbType.Bit).Value = cambio.CambiarPrioridad;
         command.Parameters.Add("@prioridad", SqlDbType.Int).Value = Db(cambio.Prioridad);
+        command.Parameters.Add("@generaOrden", SqlDbType.Bit).Value = Db(cambio.GeneraOrdenCuadrilla);
         command.Parameters.Add("@ahora", SqlDbType.DateTime2).Value = ahora.UtcDateTime;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (await reader.ReadAsync(cancellationToken)) return new(LeerTipo(reader), Modificado: true);
@@ -396,7 +399,7 @@ public sealed class SqlIncidenteRepository(IConfiguration configuration) : IInci
     private static TipoIncidente LeerTipo(SqlDataReader r) => new(
         r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),
         r.IsDBNull(5) ? null : r.GetInt32(5), r.IsDBNull(6) ? null : r.GetInt32(6), r.GetInt32(7), r.GetBoolean(8),
-        r.IsDBNull(9) ? null : r.GetInt32(9), r.GetBoolean(10), r.IsDBNull(11) ? null : r.GetInt32(11));
+        r.IsDBNull(9) ? null : r.GetInt32(9), r.GetBoolean(10), r.IsDBNull(11) ? null : r.GetInt32(11), r.GetBoolean(12));
 
     private static EntidadResponsable LeerEntidad(SqlDataReader r) => new(
         r.GetInt32(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3),

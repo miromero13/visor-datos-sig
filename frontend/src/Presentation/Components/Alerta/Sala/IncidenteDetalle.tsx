@@ -100,8 +100,9 @@ export function IncidenteDetalle({ id, roles, catalogo, candidatos, cambio, onHe
   const nombreCategoria = catalogo?.categorias.find((c) => c.categoria === incidente.categoria)?.nombre ?? incidente.categoria;
   const enlace = enlaceOficial(incidente.derivadoA?.canalOficialUrl);
   const seccion = "grid gap-2 border-t border-[var(--a-borde)] pt-3";
-  const codigoTipo = catalogo?.categorias.flatMap((c) => c.tipos).find((t) => t.idTipo === incidente.idTipo)?.codigo;
-  const ofreceOrden = revisa && ordenAbierta !== undefined && (!!ordenAbierta || (incidente.estado === "Validado" && generaOrden(codigoTipo)));
+  const tipoCatalogo = catalogo?.categorias.flatMap((c) => c.tipos).find((t) => t.idTipo === incidente.idTipo);
+  // T74: the type's «Genera orden de cuadrilla» switch decides; the API still answers 422 if it changed meanwhile.
+  const ofreceOrden = revisa && ordenAbierta !== undefined && (!!ordenAbierta || (incidente.estado === "Validado" && generaOrden(tipoCatalogo)));
 
   return (
     <article aria-label={`Incidente ${incidente.codigoSeguimiento}`} className="grid gap-3 text-sm">

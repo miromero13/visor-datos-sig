@@ -15,7 +15,7 @@ public sealed class CodigoCuadrillaScriptTests
     {
         var scripts = DatabaseScriptRunner.Scripts.ToList();
         Assert.Equal(scripts.IndexOf("26_Barrios_Osm.sql") + 1, scripts.IndexOf(Nombre));
-        Assert.Equal(Nombre, scripts[^2]);
+        Assert.Equal(Nombre, scripts[^3]);
         Assert.Equal(scripts.OrderBy(s => s, StringComparer.Ordinal), scripts);
         Assert.Contains(Nombre, DatabaseScriptRunner.ScriptsIdempotentes);
         Assert.True(File.Exists(Path.Combine(ScriptsDirectory, Nombre)));

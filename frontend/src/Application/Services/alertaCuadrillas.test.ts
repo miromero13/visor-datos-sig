@@ -79,11 +79,15 @@ describe("alertaCuadrillas", () => {
     ]);
   });
 
-  it("knows which incident types generate orders and the order states", () => {
+  it("follows each type's «Genera orden de cuadrilla» switch (T74), never its code, and knows the order states", () => {
     expect(ESTADOS_ORDEN).toEqual(["Asignada", "Observada", "Completada", "Cancelada"]);
-    expect(generaOrden("SumideroTapado")).toBe(true);
-    expect(generaOrden("CanalDesbordado")).toBe(true);
-    expect(generaOrden("CalleAnegada")).toBe(false);
+    const tipo = (codigo: string, generaOrdenCuadrilla?: boolean) => ({ codigo, generaOrdenCuadrilla });
+    expect(generaOrden(tipo("CalleAnegada", true))).toBe(true);
+    expect(generaOrden(tipo("Bache", true))).toBe(true);
+    expect(generaOrden(tipo("SumideroTapado", false))).toBe(false);
+    // An older API without the field offers no order; the API still decides with 422.
+    expect(generaOrden(tipo("SumideroTapado"))).toBe(false);
     expect(generaOrden(undefined)).toBe(false);
+    expect(generaOrden(null)).toBe(false);
   });
 });

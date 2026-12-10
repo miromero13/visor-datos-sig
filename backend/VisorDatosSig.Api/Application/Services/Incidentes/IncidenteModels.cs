@@ -190,7 +190,8 @@ public sealed record TipoIncidente(
     bool VigenciaHastaResolver,
     int? IdEntidadSugerida,
     bool MuestraAvisoSeguridad,
-    int? Prioridad = null);
+    int? Prioridad = null,
+    bool GeneraOrdenCuadrilla = false);
 
 /// <summary>Catalog of §3.1 (D23, D29, D31, D39, D41): the 15 types seeded by <c>14_Incidentes.sql</c>.</summary>
 public static class CatalogoIncidentes
@@ -231,9 +232,12 @@ public sealed record EntidadResponsable(
 /// <summary>Values written by <c>POST/PUT /api/admin/entidades</c>.</summary>
 public sealed record DatosEntidad(string Nombre, string? CanalOficialUrl, string? CanalOficialTexto, bool Verificado, string? FuenteVerificacion, bool Activa);
 
-/// <summary>Null preserves the routing defaults. For priority, <c>CambiarPrioridad</c> distinguishes preserve from clear.</summary>
+/// <summary>
+/// Null preserves the routing defaults and the crew-order switch. For priority, <c>CambiarPrioridad</c> distinguishes
+/// preserve from clear.
+/// </summary>
 public sealed record CambioTipoIncidente(int? FactorPenalizacion, int? RadioPenalizacionM, int? VigenciaPorDefectoHoras,
-    bool CambiarPrioridad = false, int? Prioridad = null);
+    bool CambiarPrioridad = false, int? Prioridad = null, bool? GeneraOrdenCuadrilla = null);
 
 public sealed record ActualizacionTipoIncidente(TipoIncidente Tipo, bool Modificado);
 

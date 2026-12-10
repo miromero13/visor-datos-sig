@@ -15,11 +15,12 @@ public sealed class ScriptsAplicadosScriptTests
     {
         var scripts = DatabaseScriptRunner.Scripts.ToList();
         Assert.Equal(scripts.IndexOf("20_Notificaciones_Outbox.sql") + 1, scripts.IndexOf(Nombre));
-        Assert.Equal("24_Cuadrillas_Posiciones.sql", scripts[^5]);
-        Assert.Equal("25_Prioridad_Tipos_Incidente.sql", scripts[^4]);
-        Assert.Equal("26_Barrios_Osm.sql", scripts[^3]);
-        Assert.Equal("27_Codigo_Cuadrilla.sql", scripts[^2]);
-        Assert.Equal("28_Rutas_Sin_Ruta_Segura.sql", scripts[^1]);
+        Assert.Equal("24_Cuadrillas_Posiciones.sql", scripts[^6]);
+        Assert.Equal("25_Prioridad_Tipos_Incidente.sql", scripts[^5]);
+        Assert.Equal("26_Barrios_Osm.sql", scripts[^4]);
+        Assert.Equal("27_Codigo_Cuadrilla.sql", scripts[^3]);
+        Assert.Equal("28_Rutas_Sin_Ruta_Segura.sql", scripts[^2]);
+        Assert.Equal("29_Tipos_Generan_Orden.sql", scripts[^1]);
         Assert.Equal(scripts.OrderBy(s => s, StringComparer.Ordinal), scripts);
         Assert.True(File.Exists(Path.Combine(ScriptsDirectory, Nombre)));
         Assert.Equal(Nombre, DatabaseScriptRunner.ScriptRegistro);

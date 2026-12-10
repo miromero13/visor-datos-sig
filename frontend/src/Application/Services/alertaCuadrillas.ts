@@ -2,7 +2,8 @@ import { alertaFetch, problem } from "./alertaAuth";
 import { ApiError } from "./alertaEquipo";
 
 /**
- * Crew orders from the Sala de situación (plan Etapa 7, T23): create an order from a validated drainage incident, list,
+ * Crew orders from the Sala de situación (plan Etapa 7, T23): create an order from a validated incident whose type has
+ * the «Genera orden de cuadrilla» switch on (T74), list,
  * read, cancel and reassign. Validador or Administrador only. Contracts: `backend/docs/cuadrillas.md`.
  */
 
@@ -56,14 +57,16 @@ export interface SolicitudOrden { idIncidente: string; idCuenta: string; priorid
 export const ESTADOS_ORDEN = ["Asignada", "Observada", "Completada", "Cancelada"] as const;
 export const ESTADOS_ORDEN_ABIERTA = ["Asignada", "Observada"];
 export const PRIORIDADES_ORDEN = ["Alta", "Media", "Baja"] as const;
-/** Codes of the incident types whose validated incidents generate orders (`CuadrillaOptions.CodigosTiposConOrden`). */
-export const CODIGOS_TIPOS_CON_ORDEN = ["SumideroTapado", "CanalDesbordado"];
 export const MAX_INDICACIONES = 500;
 export const ORDENES_PAGE_SIZE = 20;
 /** Page size used to load every open order for the map (the API maximum). */
 export const ORDENES_MAPA_PAGE_SIZE = 200;
 
-export const generaOrden = (codigoTipo: string | null | undefined) => !!codigoTipo && CODIGOS_TIPOS_CON_ORDEN.includes(codigoTipo);
+/**
+ * T74 / S34: a type generates crew orders when its «Genera orden de cuadrilla» switch (`generaOrdenCuadrilla` of
+ * `GET /api/public/tipos-incidente`, set in Administración) is on. Without the field (older API) no order is offered.
+ */
+export const generaOrden = (tipo: { generaOrdenCuadrilla?: boolean } | null | undefined) => tipo?.generaOrdenCuadrilla === true;
 export const nombreCuadrilla = (nombre: string | null | undefined) => nombre?.trim() || "Cuadrilla sin nombre";
 export const RESULTADO_TEXTO: Record<string, string> = { Resuelto: "Resuelto", NoResuelto: "No resuelto", Observado: "Observado" };
 

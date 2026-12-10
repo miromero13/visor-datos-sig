@@ -35,6 +35,8 @@ export interface TipoAdmin {
   muestraAvisoSeguridad: boolean;
   /** T63: lower ranks first; null is unassigned, older responses may omit it. */
   prioridad?: number | null;
+  /** T74: validated incidents of this type generate crew orders; older responses may omit it. */
+  generaOrdenCuadrilla?: boolean;
 }
 /** Only the fields sent change; an explicit null clears the priority. */
 export interface CambioTipo {
@@ -42,6 +44,7 @@ export interface CambioTipo {
   radioPenalizacionM?: number;
   vigenciaPorDefectoHoras?: number;
   prioridad?: number | null;
+  generaOrdenCuadrilla?: boolean;
 }
 export interface CuentaAdmin extends CuentaAlerta { fechaAlta: string; ultimoAcceso: string | null; codigoCuadrilla?: string | null }
 export interface PaginaCuentas { items: CuentaAdmin[]; total: number; page: number; pageSize: number }
@@ -71,7 +74,7 @@ export const CATEGORIAS_INCIDENTE = [
   { categoria: "Riesgo", nombre: "Riesgo" },
 ] as const;
 
-/** `GET /api/admin/tipos-incidente`: every type with its saved duration, factor, radius and priority (if returned). */
+/** `GET /api/admin/tipos-incidente`: every type with its saved duration, factor, radius, priority and crew-order switch (if returned). */
 export async function listarTipos(): Promise<TipoAdmin[]> {
   return (await leer<{ items: TipoAdmin[] }>("/api/admin/tipos-incidente")).items ?? [];
 }

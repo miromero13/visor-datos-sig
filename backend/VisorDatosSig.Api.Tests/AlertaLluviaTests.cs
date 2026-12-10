@@ -370,4 +370,42 @@ public sealed class AlertaLluviaTests
         var misOrdenes = (await (await host.Host.Send(HttpMethod.Get, "/api/cuadrillas/mis-ordenes", cuadrilla)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
         Assert.Single(misOrdenes.GetProperty("items").EnumerateArray());
     }
+
+    [Fact]
+    public async Task Rain_priorities_list_only_open_drainage_incidents_whatever_the_order_switch_says()
+    {
+        // T74 / S34: the per-type «Genera orden de cuadrilla» switch does not change the preventive rain list (sumidero and canal only).
+        var sus = new[] { new SusceptibilidadFila(60, "v1", 0.91m, "Muy alta", "AHP", new DateOnly(2026, 12, 1)) };
+        var (host, meteo, _) = await StartHostAsync(susceptibilidad: sus);
+        await using var _ = host;
+        var (admin, _) = await host.Incidentes.ConRoles(RolesAlerta.Administrador);
+        var validador = await host.Validador();
+        var sumidero = await host.IncidenteValidado(CuadrillasHost.SumideroTapado);
+        var canal = await host.IncidenteValidado(CuadrillasHost.CanalDesbordado);
+        await host.IncidenteValidado(CuadrillasHost.CalleAnegada);
+        await host.IncidenteValidado(5); // Calle bloqueada: generates orders, is not drainage.
+        await host.IncidenteValidado(CuadrillasHost.Bache);
+        Assert.Equal(HttpStatusCode.OK, (await host.Host.Send(HttpMethod.Put, "/api/admin/clima/umbrales", admin, new
+        {
+            umbrales = new[] { new { nivel = "Roja", umbralMm = 80m, fuente = "Histórico SCZ" } }
+        })).StatusCode);
+        meteo.Siguiente = new LecturaOpenMeteo(host.Reloj.Now, AlertaLluviaOptions.FuenteOpenMeteo, 30m, 95m, 30m);
+        Assert.Equal(HttpStatusCode.OK, (await host.Host.Send(HttpMethod.Post, "/api/admin/clima/sondear", admin)).StatusCode);
+
+        async Task<string[]> Incidentes()
+        {
+            var response = await host.Host.Send(HttpMethod.Get, "/api/clima/alerta/prioridades", validador);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var data = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+            Assert.True(data.GetProperty("alertaActiva").GetBoolean());
+            return data.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("origen").GetString() == "Incidente")
+                .Select(i => i.GetProperty("idElemento").GetString()!).Order().ToArray();
+        }
+
+        var esperados = new[] { sumidero.ToString(), canal.ToString() }.Order().ToArray();
+        Assert.Equal(esperados, await Incidentes());
+        Assert.Equal(HttpStatusCode.OK, (await host.Host.Send(HttpMethod.Put, "/api/admin/tipos-incidente/2", admin, new { generaOrdenCuadrilla = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Host.Send(HttpMethod.Put, "/api/admin/tipos-incidente/6", admin, new { generaOrdenCuadrilla = true })).StatusCode);
+        Assert.Equal(esperados, await Incidentes());
+    }
 }

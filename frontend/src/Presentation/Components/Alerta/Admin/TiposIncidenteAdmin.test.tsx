@@ -156,6 +156,50 @@ describe("TiposIncidenteAdmin", () => {
     ]);
   });
 
+  it("shows the saved «Genera orden de cuadrilla» switch next to the priority (T74)", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { data: { items: [{ ...tipos[0], prioridad: null, generaOrdenCuadrilla: true }, { ...tipos[2], prioridad: 1, generaOrdenCuadrilla: false }] } }));
+    render(<TiposIncidenteAdmin />);
+    const sumidero = within(await screen.findByRole("form", { name: "Tipo Sumidero tapado" }));
+    const interruptor = sumidero.getByRole("checkbox", { name: "Genera orden de cuadrilla" });
+    expect(interruptor).toBeChecked();
+    expect(interruptor).toHaveAccessibleDescription("Si está activado, la Sala ofrece «Crear orden de cuadrilla» en los incidentes validados de este tipo.");
+    expect(sumidero.getByText("Guardado: factor 3000 (×3), radio 150 m, vigencia 12 h, prioridad sin asignar, genera orden de cuadrilla.")).toBeInTheDocument();
+    const bloqueada = within(screen.getByRole("form", { name: "Tipo Calle bloqueada" }));
+    expect(bloqueada.getByRole("checkbox", { name: "Genera orden de cuadrilla" })).not.toBeChecked();
+    expect(bloqueada.getByText("Guardado: vigencia 24 h, prioridad 1, no genera orden de cuadrilla.")).toBeInTheDocument();
+    expect(puts()).toEqual([]);
+  });
+
+  it("sends the switch only when it changes, alone or with the priority (T74)", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { data: { items: [{ ...tipos[0], generaOrdenCuadrilla: true }] } }));
+    render(<TiposIncidenteAdmin />);
+    const sumidero = within(await screen.findByRole("form", { name: "Tipo Sumidero tapado" }));
+    const interruptor = sumidero.getByRole("checkbox", { name: "Genera orden de cuadrilla" });
+    const guardar = sumidero.getByRole("button", { name: "Guardar tipo" });
+    fireEvent.click(interruptor);
+    fireEvent.click(guardar);
+    expect(await sumidero.findByRole("status")).toHaveTextContent("Guardado: factor 3000 (×3), radio 150 m, vigencia 12 h, no genera orden de cuadrilla.");
+    expect(interruptor).not.toBeChecked();
+    expect(puts()).toEqual([["/api/admin/tipos-incidente/2", { generaOrdenCuadrilla: false }]]);
+
+    // Unchanged: nothing is sent.
+    fireEvent.click(guardar);
+    expect(sumidero.getByRole("alert")).toHaveTextContent("Indicá al menos un valor para cambiar.");
+    expect(puts()).toHaveLength(1);
+
+    fireEvent.click(interruptor);
+    fireEvent.change(sumidero.getByLabelText("Prioridad"), { target: { value: "2" } });
+    fireEvent.click(guardar);
+    expect(await sumidero.findByRole("status")).toHaveTextContent("Guardado: factor 3000 (×3), radio 150 m, vigencia 12 h, prioridad 2, genera orden de cuadrilla.");
+    expect(puts()[1]).toEqual(["/api/admin/tipos-incidente/2", { prioridad: 2, generaOrdenCuadrilla: true }]);
+  });
+
+  it("hides the switch when the API does not return it (T74)", async () => {
+    render(<TiposIncidenteAdmin />);
+    const sumidero = within(await screen.findByRole("form", { name: "Tipo Sumidero tapado" }));
+    expect(sumidero.queryByRole("checkbox", { name: "Genera orden de cuadrilla" })).not.toBeInTheDocument();
+  });
+
   it("shows the API message when the types cannot be read", async () => {
     fetchMock.mockImplementationOnce(async () => json(403, { detail: "Tu cuenta no tiene permiso para esta acción." }));
     render(<TiposIncidenteAdmin />);

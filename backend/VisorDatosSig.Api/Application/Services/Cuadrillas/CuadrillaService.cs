@@ -22,8 +22,8 @@ public enum EstadoEjecucion
 public sealed record ResultadoEjecucion(EstadoEjecucion Estado, EjecucionCuadrilla? Ejecucion, OrdenCuadrilla? Orden);
 
 /// <summary>
-/// Crew orders (plan Etapa 7, §7.4; T22): Correctiva orders from a Validado incident of a drainage type that generates
-/// orders (<see cref="CuadrillaOptions.CodigosTiposConOrden"/>), assigned to an active Cuadrilla account; cancellation,
+/// Crew orders (plan Etapa 7, §7.4; T22): Correctiva orders from a Validado incident whose type has the «Genera orden de
+/// cuadrilla» switch on (<see cref="TipoIncidente.GeneraOrdenCuadrilla"/>, T74), assigned to an active Cuadrilla account; cancellation,
 /// reassignment and the idempotent execution. A Resuelto execution resolves the incident and lifts its restrictions in the
 /// same transaction as the execution (<see cref="ICuadrillaRepository.RegistrarEjecucionAsync"/>) and then announces it
 /// through <see cref="IncidenteService.ResueltoPorCuadrillaAsync"/>. See <c>backend/docs/cuadrillas.md</c>.
@@ -46,6 +46,16 @@ public sealed class CuadrillaService(
     public const string NoCuadrilla = "La cuenta elegida no es una cuadrilla activa.";
     public const string Concurrente = "La orden cambió mientras la revisabas. Actualizá la lista y volvé a intentar.";
 
+    /// <summary>422 detail naming the types whose switch is on, by id: «A, B o C»; or that none is enabled.</summary>
+    public static string NoGeneraOrden(IEnumerable<TipoIncidente> tipos)
+    {
+        var nombres = tipos.Where(t => t.GeneraOrdenCuadrilla).OrderBy(t => t.IdTipo).Select(t => t.Nombre).ToList();
+        if (nombres.Count == 0)
+            return "Ningún tipo de incidente genera órdenes de cuadrilla. Pedile a un administrador que lo habilite en «Tipos de incidente».";
+        var lista = nombres.Count == 1 ? nombres[0] : $"{string.Join(", ", nombres.Take(nombres.Count - 1))} o {nombres[^1]}";
+        return $"Solo los incidentes de tipo {lista} generan órdenes de cuadrilla.";
+    }
+
     /// <summary>True for an active account that has the Cuadrilla role.</summary>
     public async Task<bool> EsCuadrillaActivaAsync(Guid idCuenta, CancellationToken cancellationToken) =>
         await cuentas.FindAsync(idCuenta, cancellationToken) is { Estado: EstadosCuenta.Activa } cuenta && cuenta.Roles.Contains(RolesAlerta.Cuadrilla);
@@ -56,11 +66,7 @@ public sealed class CuadrillaService(
         if (incidente is null) return ResultadoOrden.Falla(404, "El incidente no existe.");
         var tipos = await servicioIncidentes.TiposAsync(cancellationToken);
         var tipo = tipos.GetValueOrDefault(incidente.IdTipo);
-        if (tipo is null || !CuadrillaOptions.CodigosTiposConOrden.Contains(tipo.Codigo))
-        {
-            var nombres = tipos.Values.Where(t => CuadrillaOptions.CodigosTiposConOrden.Contains(t.Codigo)).OrderBy(t => t.IdTipo).Select(t => t.Nombre).ToList();
-            return ResultadoOrden.Falla(422, $"Solo los incidentes de tipo {string.Join(" o ", nombres)} generan órdenes de cuadrilla.");
-        }
+        if (tipo is not { GeneraOrdenCuadrilla: true }) return ResultadoOrden.Falla(422, NoGeneraOrden(tipos.Values));
         if (incidente.Estado != EstadosIncidente.Validado)
             return ResultadoOrden.Falla(409, $"Solo un incidente Validado genera una orden de cuadrilla; este está en estado {incidente.Estado}.");
         if (!await EsCuadrillaActivaAsync(idCuenta, cancellationToken)) return ResultadoOrden.Falla(422, NoCuadrilla);

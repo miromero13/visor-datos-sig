@@ -18,8 +18,13 @@ internal sealed class InMemoryIncidentes : IIncidenteRepository
 {
     private readonly object sync = new();
     private int nextEntidad = 1;
+    // Seeds of scripts 25 (priority) and 29 (types that generate crew orders).
     public Dictionary<int, TipoIncidente> Tipos { get; } = CatalogoIncidentes.Tipos.ToDictionary(t => t.IdTipo,
-        t => t.Codigo is "CalleBloqueada" or "CanalDesbordado" ? t with { Prioridad = 1 } : t);
+        t => t with
+        {
+            Prioridad = t.Codigo is "CalleBloqueada" or "CanalDesbordado" ? 1 : t.Prioridad,
+            GeneraOrdenCuadrilla = t.Codigo is "SumideroTapado" or "CanalDesbordado" or "CalleAnegada" or "CalleBloqueada"
+        });
     public Dictionary<int, EntidadResponsable> Entidades { get; } = new();
     public Dictionary<Guid, Incidente> Filas { get; } = new();
 
@@ -43,9 +48,10 @@ internal sealed class InMemoryIncidentes : IIncidenteRepository
                 FactorPenalizacion = cambio.FactorPenalizacion ?? tipo.FactorPenalizacion,
                 RadioPenalizacionM = cambio.RadioPenalizacionM ?? tipo.RadioPenalizacionM,
                 VigenciaPorDefectoHoras = cambio.VigenciaPorDefectoHoras ?? tipo.VigenciaPorDefectoHoras,
-                Prioridad = cambio.CambiarPrioridad ? cambio.Prioridad : tipo.Prioridad
+                Prioridad = cambio.CambiarPrioridad ? cambio.Prioridad : tipo.Prioridad,
+                GeneraOrdenCuadrilla = cambio.GeneraOrdenCuadrilla ?? tipo.GeneraOrdenCuadrilla
             };
-            var modificado = !cambio.CambiarPrioridad || actualizado != tipo;
+            var modificado = !(cambio.CambiarPrioridad || cambio.GeneraOrdenCuadrilla is not null) || actualizado != tipo;
             if (modificado) Tipos[idTipo] = actualizado;
             return Task.FromResult<ActualizacionTipoIncidente?>(new(actualizado, modificado));
         }

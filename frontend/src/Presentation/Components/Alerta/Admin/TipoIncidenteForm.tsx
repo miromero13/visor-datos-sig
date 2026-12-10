@@ -14,13 +14,15 @@ function textoGuardado(t: TipoAdmin, penaliza: boolean): string {
   }
   partes.push(t.vigenciaPorDefectoHoras != null ? `vigencia ${t.vigenciaPorDefectoHoras} h` : "sin vigencia por defecto");
   if (t.prioridad !== undefined) partes.push(t.prioridad === null ? "prioridad sin asignar" : `prioridad ${t.prioridad}`);
+  if (t.generaOrdenCuadrilla !== undefined) partes.push(t.generaOrdenCuadrilla ? "genera orden de cuadrilla" : "no genera orden de cuadrilla");
   return `Guardado: ${partes.join(", ")}.`;
 }
 
 const texto = (valor: number | null | undefined) => (valor == null ? "" : String(valor));
 
 /**
- * One incident type (`PUT /api/admin/tipos-incidente/{id}`). Priority is cleared by sending null; blank duration,
+ * One incident type (`PUT /api/admin/tipos-incidente/{id}`). Priority is cleared by sending null; the «Genera orden de
+ * cuadrilla» switch (T74) is shown only when the API returns it and sent only when it changes; blank duration,
  * penalty factor and radius still leave their saved values intact. The API validates those fields (factor ≥ 1000,
  * radius 1–5000 m, duration 1–8760 h) and its messages are shown as returned.
  */
@@ -29,6 +31,7 @@ export function TipoIncidenteForm({ tipo: inicial }: { tipo: TipoAdmin }) {
   const penaliza = guardado.restriccionRuteo === "Penalizacion";
   const [prioridad, setPrioridad] = useState(texto(inicial.prioridad));
   const [prioridadInvalida, setPrioridadInvalida] = useState(false);
+  const [generaOrden, setGeneraOrden] = useState(inicial.generaOrdenCuadrilla === true);
   const [vigencia, setVigencia] = useState(texto(inicial.vigenciaPorDefectoHoras));
   const [factor, setFactor] = useState(texto(inicial.factorPenalizacion));
   const [radio, setRadio] = useState(texto(inicial.radioPenalizacionM));
@@ -50,6 +53,7 @@ export function TipoIncidenteForm({ tipo: inicial }: { tipo: TipoAdmin }) {
     }
     const cambio: CambioTipo = {};
     if (nuevaPrioridad !== (guardado.prioridad ?? null)) cambio.prioridad = nuevaPrioridad;
+    if (guardado.generaOrdenCuadrilla !== undefined && generaOrden !== guardado.generaOrdenCuadrilla) cambio.generaOrdenCuadrilla = generaOrden;
     if (penaliza && cambiado(factor, guardado.factorPenalizacion)) cambio.factorPenalizacion = Number(factor);
     if (penaliza && cambiado(radio, guardado.radioPenalizacionM)) cambio.radioPenalizacionM = Number(radio);
     if (cambiado(vigencia, guardado.vigenciaPorDefectoHoras)) cambio.vigenciaPorDefectoHoras = Number(vigencia);
@@ -59,6 +63,7 @@ export function TipoIncidenteForm({ tipo: inicial }: { tipo: TipoAdmin }) {
       const nuevo = await actualizarTipo(guardado.idTipo, cambio);
       setGuardado(nuevo);
       setPrioridad(texto(nuevo.prioridad));
+      setGeneraOrden(nuevo.generaOrdenCuadrilla === true);
       setFactor(texto(nuevo.factorPenalizacion));
       setRadio(texto(nuevo.radioPenalizacionM));
       setVigencia(texto(nuevo.vigenciaPorDefectoHoras));
@@ -97,6 +102,23 @@ export function TipoIncidenteForm({ tipo: inicial }: { tipo: TipoAdmin }) {
           <p id={`${id}-prioridad-error`} role="alert" className={ui.error}>Indicá una prioridad entera del 1 al {PRIORIDAD_MAXIMA}.</p>
         )}
       </div>
+      {guardado.generaOrdenCuadrilla !== undefined && (
+        <div className="grid gap-1">
+          <label className="flex items-center gap-2 text-xs" htmlFor={`${id}-genera-orden`}>
+            <input
+              id={`${id}-genera-orden`}
+              type="checkbox"
+              checked={generaOrden}
+              aria-describedby={`${id}-genera-orden-ayuda`}
+              onChange={(event) => setGeneraOrden(event.target.checked)}
+            />
+            Genera orden de cuadrilla
+          </label>
+          <span id={`${id}-genera-orden-ayuda`} className={`text-xs ${ui.tenue}`}>
+            Si está activado, la Sala ofrece «Crear orden de cuadrilla» en los incidentes validados de este tipo.
+          </span>
+        </div>
+      )}
       <label className="grid gap-1" htmlFor={`${id}-vigencia`}>
         <span className="text-xs">Vigencia por defecto (horas)</span>
         <input id={`${id}-vigencia`} type="number" inputMode="numeric" step={1} className={ui.control} value={vigencia} onChange={(event) => setVigencia(event.target.value)} />

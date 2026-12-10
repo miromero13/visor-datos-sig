@@ -195,11 +195,12 @@ public interface IOrdenCuadrillaObservador
     Task OrdenAsignadaAsync(OrdenCuadrilla orden, Incidente? incidente, TipoIncidente? tipo, CancellationToken cancellationToken);
 }
 
-/// <summary>Fixed values of the crew module (no configuration keys).</summary>
+/// <summary>
+/// Fixed values of the crew module (no configuration keys). The incident types that generate orders are not fixed: each
+/// type's switch <see cref="TipoIncidente.GeneraOrdenCuadrilla"/> (T74, S34) decides.
+/// </summary>
 public static class CuadrillaOptions
 {
-    /// <summary>Codes of <c>dbo.TiposIncidente</c> whose validated incidents generate crew orders (Etapa 7: sumidero o canal).</summary>
-    public static readonly IReadOnlyList<string> CodigosTiposConOrden = ["SumideroTapado", "CanalDesbordado"];
     public const int MaxObservacion = 500;
     public const int MaxIndicaciones = 500;
 }

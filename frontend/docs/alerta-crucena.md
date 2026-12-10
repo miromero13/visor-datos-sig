@@ -339,8 +339,9 @@ una cuenta con rol Cuadrilla no pide `/api/cuadrillas/*`, no muestra «Cuadrilla
 el formulario). Contratos y mensajes: `backend/docs/cuadrillas.md`.
 
 - **Crear desde el incidente.** En el detalle de un incidente `Validado` cuyo tipo genera
-  órdenes (códigos `SumideroTapado` y `CanalDesbordado` del catálogo
-  `GET /api/public/tipos-incidente`; ningún otro tipo ni estado) aparece «Orden de cuadrilla»
+  órdenes (`generaOrdenCuadrilla: true` en el catálogo `GET /api/public/tipos-incidente`, el
+  interruptor «Genera orden de cuadrilla» de Administración, T74; sin el campo no se ofrece;
+  ningún otro estado) aparece «Orden de cuadrilla»
   con el formulario «Crear orden de cuadrilla»:
   - cuadrilla: `GET /api/cuadrillas/cuentas` (cuentas activas con rol Cuadrilla; cada opción
     dice cuántas órdenes abiertas tiene). Sin cuadrillas: «Todavía no hay cuentas activas con
@@ -423,6 +424,10 @@ izquierda/derecha para moverse entre ellas); todos los mensajes de error de la A
   Debajo del nombre, «Guardado: factor 3000 (×3), radio 150 m, vigencia 12 h.» (o «factor sin cargar»). Explica que
   canal desbordado y sumidero tapado no se validan hasta tener factor y radio. Solo se mandan los campos cambiados y no
   vacíos (vaciar un campo no borra el valor guardado); sin cambios: «Indicá al menos un valor para cambiar.».
+  Al lado de «Prioridad», la casilla «Genera orden de cuadrilla» (T74, S34; solo si la API devuelve
+  `generaOrdenCuadrilla`): «Si está activado, la Sala ofrece «Crear orden de cuadrilla» en los incidentes validados de
+  este tipo.». Se manda solo si cambió, y «Guardado: …» termina en «genera orden de cuadrilla» o «no genera orden de
+  cuadrilla».
 - **Cuentas y roles** (`/api/admin/cuentas*`): búsqueda, «Filtrar por rol» (Todas las cuentas,
   Cuadrillas, Validadores, Administradores, Ciudadanos; manda `rol`, T51) y páginas de 20; al abrir una
   cuenta, roles con casillas («Guardar roles»; el 409 de la última persona administradora se muestra tal

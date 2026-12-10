@@ -14,11 +14,11 @@ public sealed class RutasSinRutaSeguraScriptTests
     private static string Script => File.ReadAllText(Path.Combine(ScriptsDirectory, Nombre));
 
     [Fact]
-    public void It_runs_last_after_27_and_is_applied_to_existing_databases()
+    public void It_runs_after_27_and_before_29_and_is_applied_to_existing_databases()
     {
         var scripts = DatabaseScriptRunner.Scripts.ToList();
         Assert.Equal(scripts.IndexOf("27_Codigo_Cuadrilla.sql") + 1, scripts.IndexOf(Nombre));
-        Assert.Equal(Nombre, scripts[^1]);
+        Assert.Equal(Nombre, scripts[^2]);
         Assert.Equal(scripts.OrderBy(s => s, StringComparer.Ordinal), scripts);
         Assert.Contains(Nombre, DatabaseScriptRunner.ScriptsIdempotentes);
         Assert.True(File.Exists(Path.Combine(ScriptsDirectory, Nombre)));

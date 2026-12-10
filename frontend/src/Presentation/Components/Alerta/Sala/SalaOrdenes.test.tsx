@@ -16,11 +16,13 @@ vi.stubGlobal("ResizeObserver", class { observe = vi.fn(); disconnect = vi.fn();
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const tipo = (idTipo: number, codigo: string, nombre: string) =>
-  ({ idTipo, codigo, nombre, restriccionRuteo: "Penalizacion", vigenciaPorDefectoHoras: 12, vigenciaHastaResolver: false, muestraAvisoSeguridad: false });
-const catalogo = {
+  ({ idTipo, codigo, nombre, restriccionRuteo: "Penalizacion", vigenciaPorDefectoHoras: 12, vigenciaHastaResolver: false, muestraAvisoSeguridad: false, generaOrdenCuadrilla: generan[idTipo] ?? false });
+/** T74: «Genera orden de cuadrilla» per type id, as the public catalog returns it. */
+let generan: Record<number, boolean> = {};
+const catalogo = () => ({
   categorias: [{ categoria: "AguaDrenaje", nombre: "Agua y drenaje", tipos: [tipo(1, "CalleAnegada", "Calle anegada"), tipo(2, "SumideroTapado", "Sumidero tapado"), tipo(3, "CanalDesbordado", "Canal desbordado")] }],
   avisoSeguridad: { texto: "", numerosEmergencia: [], numerosVerificados: false },
-};
+});
 const incidente = (id: string, codigo: string, estado: string, idTipo: number, nombre: string, lon = -63.18) => ({
   id, codigoSeguimiento: codigo, idTipo, tipo: nombre, categoria: "AguaDrenaje", restriccionRuteo: "Penalizacion", estado, lat: -17.78, lon,
   descripcion: null, origen: "Ciudadano", tieneFoto: false, fotoUrl: null, fechaReporte: "2026-12-09T14:05:00Z", fechaValidacion: null,
@@ -60,7 +62,7 @@ const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
   if (url.startsWith("/api/sala/eventos")) return json(200, { data: { items: [] }, meta: {} });
   if (url === "/api/cuadrillas/en-turno") return json(200, { data: { items: [] }, meta: {} });
   if (url.startsWith("/api/sala/linea-tiempo")) return json(200, { data: { desde: "2026-12-09T08:00:00Z", hasta: "2026-12-09T14:00:00Z", cubetas: [], incidentes: [], restricciones: [], lluviaObservada: [] } });
-  if (url === "/api/public/tipos-incidente") return json(200, { data: catalogo });
+  if (url === "/api/public/tipos-incidente") return json(200, { data: catalogo() });
   if (url.startsWith("/api/incidentes?")) return json(200, { data: { items: incidentes, total: incidentes.length, page: 1, pageSize: 50, restriccionesSinRemapear: 0 } });
   if (url.startsWith("/api/restricciones/vigentes")) return json(200, { data: { restricciones: [] } });
   if (url === "/api/restricciones/sin-remapear") return json(200, { data: { restricciones: [] } });
@@ -118,6 +120,7 @@ beforeEach(() => {
   cuadrillas = { status: 200, items: [ana, beto] };
   postStatus = 200;
   postDetail = "";
+  generan = { 1: false, 2: true, 3: true };
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:foto-e1"), revokeObjectURL: vi.fn() }));
 });
@@ -164,6 +167,15 @@ describe("Sala de situación: órdenes de cuadrilla (T23)", () => {
       expect(within(detalle).queryByRole("form", { name: "Crear orden de cuadrilla" })).not.toBeInTheDocument();
     }
     expect(llamadas("/api/cuadrillas/cuentas")).toEqual([]);
+  });
+
+  it("offers the order by the type's switch, not by its code (T74)", async () => {
+    generan = { 1: true, 2: false, 3: true };
+    await abrirSala();
+    const anegada = await abrirIncidente("AC-ANEG1-00004");
+    expect(await within(anegada).findByRole("form", { name: "Crear orden de cuadrilla" })).toBeInTheDocument();
+    const sumidero = await abrirIncidente("AC-SUMI1-00001");
+    expect(within(sumidero).queryByRole("form", { name: "Crear orden de cuadrilla" })).not.toBeInTheDocument();
   });
 
   it("does not let a crew member list or create orders", async () => {

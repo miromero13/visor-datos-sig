@@ -7,7 +7,7 @@ using Xunit;
 namespace VisorDatosSig.Api.Tests;
 
 /// <summary>
-/// Incident scripts 14, 16 and 25 (after 11, 12 and 13, each run twice) with <see cref="SqlIncidenteRepository"/>,
+/// Incident scripts 14, 16, 25 and 29 (after 11, 12 and 13, each run twice) with <see cref="SqlIncidenteRepository"/>,
 /// the incident deletion step and the new restriction queries, against a real SQL Server. CI only
 /// (see <see cref="SqlServerContainerFactAttribute"/>); locally they are reported as skipped and need no Docker.
 /// </summary>
@@ -36,7 +36,7 @@ public sealed class SqlIncidenteRepositoryTests : IAsyncLifetime
         configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:MigrationDb"] = database }).Build();
         var scripts = DatabaseScriptPath.Find() ?? throw new InvalidOperationException("ScriptDatabase not found.");
         for (var run = 0; run < 2; run++)
-            foreach (var script in new[] { "11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql", "16_Idempotencia_Incidentes.sql", "25_Prioridad_Tipos_Incidente.sql" })
+            foreach (var script in new[] { "11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql", "16_Idempotencia_Incidentes.sql", "25_Prioridad_Tipos_Incidente.sql", "29_Tipos_Generan_Orden.sql" })
             {
                 var result = await new DatabaseScriptRunner(configuration).RunAsync(scripts, script);
                 Assert.True(result.Succeeded, result.Message);
@@ -83,7 +83,7 @@ public sealed class SqlIncidenteRepositoryTests : IAsyncLifetime
     public async Task The_catalog_is_seeded_once_and_entities_start_empty()
     {
         var repo = new SqlIncidenteRepository(configuration);
-        Assert.Equal(CatalogoIncidentes.Tipos.ToArray(), (await repo.ListarTiposAsync(default)).Select(t => t with { Prioridad = null }).ToArray());
+        Assert.Equal(CatalogoIncidentes.Tipos.ToArray(), (await repo.ListarTiposAsync(default)).Select(t => t with { Prioridad = null, GeneraOrdenCuadrilla = false }).ToArray());
         Assert.Empty(await repo.ListarEntidadesAsync(default));
         Assert.Equal(0, await Scalar("SELECT COUNT(*) FROM dbo.Incidentes"));
         Assert.Equal(0, await Scalar("SELECT COUNT(*) FROM dbo.AnegamientosHistoricos"));
@@ -123,6 +123,31 @@ public sealed class SqlIncidenteRepositoryTests : IAsyncLifetime
         Assert.True(result.Succeeded, result.Message);
         Assert.Equal(new[] { ("CanalDesbordado", (int?)int.MaxValue) },
             (await repo.ListarTiposAsync(default)).Where(t => t.Prioridad.HasValue).Select(t => (t.Codigo, t.Prioridad)));
+    }
+
+    [SqlServerContainerFact]
+    public async Task Order_switch_migration_seeds_four_types_and_never_resets_admin_changes()
+    {
+        var repo = new SqlIncidenteRepository(configuration);
+        Assert.Equal(["CalleAnegada", "SumideroTapado", "CanalDesbordado", "CalleBloqueada"],
+            (await repo.ListarTiposAsync(default)).Where(t => t.GeneraOrdenCuadrilla).Select(t => t.Codigo));
+
+        var apagar = new CambioTipoIncidente(null, null, null, GeneraOrdenCuadrilla: false);
+        var encender = new CambioTipoIncidente(null, null, null, GeneraOrdenCuadrilla: true);
+        var apagado = await repo.ActualizarTipoAsync(2, apagar, T0, default);
+        Assert.True(apagado!.Modificado);
+        Assert.False(apagado.Tipo.GeneraOrdenCuadrilla);
+        Assert.True((await repo.ActualizarTipoAsync(6, encender, T0, default))!.Modificado);
+        var repetido = await repo.ActualizarTipoAsync(2, apagar, T0.AddMinutes(1), default);
+        Assert.False(repetido!.Modificado);
+        Assert.Equal(T0.UtcDateTime, await Scalar("SELECT FechaActualizacion FROM dbo.TiposIncidente WHERE IdTipo = 2;"));
+        // A change of another field keeps the switch.
+        Assert.True((await repo.ActualizarTipoAsync(6, new CambioTipoIncidente(null, null, 48), T0, default))!.Tipo.GeneraOrdenCuadrilla);
+
+        var result = await new DatabaseScriptRunner(configuration).RunAsync(DatabaseScriptPath.Find()!, "29_Tipos_Generan_Orden.sql");
+        Assert.True(result.Succeeded, result.Message);
+        Assert.Equal(["CalleAnegada", "CanalDesbordado", "CalleBloqueada", "Bache"],
+            (await repo.ListarTiposAsync(default)).Where(t => t.GeneraOrdenCuadrilla).Select(t => t.Codigo));
     }
 
     [SqlServerContainerFact]

@@ -15,6 +15,9 @@ public sealed record TipoIncidenteRequest(int? FactorPenalizacion, int? RadioPen
 {
     // Undefined when omitted; null and an integer are distinct requests.
     public JsonElement Prioridad { get; init; }
+
+    /// <summary>T74 / S34: undefined when omitted (keeps the saved switch); only true or false are accepted.</summary>
+    public JsonElement GeneraOrdenCuadrilla { get; init; }
 }
 public sealed record RevalidarRestriccionRequest(string? Accion, long[]? Tramos);
 
@@ -267,7 +270,9 @@ public static class IncidenteEndpoints
                                 restriccionRuteo = t.RestriccionRuteo,
                                 vigenciaPorDefectoHoras = t.VigenciaPorDefectoHoras,
                                 vigenciaHastaResolver = t.VigenciaHastaResolver,
-                                muestraAvisoSeguridad = t.MuestraAvisoSeguridad
+                                muestraAvisoSeguridad = t.MuestraAvisoSeguridad,
+                                // T74 / S34: the Sala offers «Crear orden» only for types with the switch on.
+                                generaOrdenCuadrilla = t.GeneraOrdenCuadrilla
                             })
                         }),
                         // P13: emergency numbers are published only after verification with official sources.
@@ -566,7 +571,7 @@ public static class IncidenteEndpoints
             }))
             .RequireAuthorization(ApiAuthentication.AlertaAdministradorPolicy);
 
-        // T35: the saved defaults of every type (factor, radius, default duration), so the administration shows them.
+        // T35: the saved defaults of every type (factor, radius, default duration, priority, crew-order switch), so the administration shows them.
         app.MapGet("/api/admin/tipos-incidente", (IIncidenteRepository repositorio, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
             Seguro(logger, "los tipos de incidente", async () =>
                 Results.Ok(new { data = new { items = (await repositorio.ListarTiposAsync(cancellationToken)).OrderBy(t => t.IdTipo).Select(TipoDto) }, meta = new { } })))
@@ -590,8 +595,11 @@ public static class IncidenteEndpoints
                         return Problem(400, "La prioridad debe ser un entero de 1 a 2147483647 o null.");
                     prioridad = valor;
                 }
+                if (body.GeneraOrdenCuadrilla.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.True or JsonValueKind.False))
+                    return Problem(400, "Indicá generaOrdenCuadrilla con true o false.");
+                bool? generaOrden = body.GeneraOrdenCuadrilla.ValueKind == JsonValueKind.Undefined ? null : body.GeneraOrdenCuadrilla.GetBoolean();
 
-                var cambio = new CambioTipoIncidente(body.FactorPenalizacion, body.RadioPenalizacionM, body.VigenciaPorDefectoHoras, cambiarPrioridad, prioridad);
+                var cambio = new CambioTipoIncidente(body.FactorPenalizacion, body.RadioPenalizacionM, body.VigenciaPorDefectoHoras, cambiarPrioridad, prioridad, generaOrden);
                 var resultado = await repositorio.ActualizarTipoAsync(id, cambio, time.GetUtcNow(), cancellationToken);
                 if (resultado is null) return Problem(404, "El tipo de incidente no existe.");
                 var actualizado = resultado.Tipo;
@@ -601,8 +609,10 @@ public static class IncidenteEndpoints
                     var detallePrioridad = cambiarPrioridad
                         ? $";prioridad:{actualizado.Prioridad?.ToString(CultureInfo.InvariantCulture) ?? "null"}"
                         : "";
+                    // T74: the crew-order switch is recorded when the request sets it.
+                    var detalleOrden = generaOrden is { } genera ? $";generaOrden:{(genera ? "true" : "false")}" : "";
                     audit.Record("AlertaTipoIncidenteActualizado", login: "cuenta:" + JwtTokenService.CuentaIdFromPrincipal(principal),
-                        reason: $"tipo:{id};factor:{actualizado.FactorPenalizacion};radio:{actualizado.RadioPenalizacionM};vigenciaHoras:{actualizado.VigenciaPorDefectoHoras}{detallePrioridad}");
+                        reason: $"tipo:{id};factor:{actualizado.FactorPenalizacion};radio:{actualizado.RadioPenalizacionM};vigenciaHoras:{actualizado.VigenciaPorDefectoHoras}{detallePrioridad}{detalleOrden}");
                 }
                 return Results.Ok(new { data = TipoDto(actualizado), meta = new { } });
             }))
@@ -669,6 +679,7 @@ public static class IncidenteEndpoints
         vigenciaPorDefectoHoras = t.VigenciaPorDefectoHoras,
         vigenciaHastaResolver = t.VigenciaHastaResolver,
         muestraAvisoSeguridad = t.MuestraAvisoSeguridad,
-        prioridad = t.Prioridad
+        prioridad = t.Prioridad,
+        generaOrdenCuadrilla = t.GeneraOrdenCuadrilla
     };
 }
