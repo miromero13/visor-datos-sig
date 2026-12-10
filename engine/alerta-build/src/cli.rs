@@ -13,6 +13,8 @@ use clap::Parser;
 
 use crate::db::{self, CONNECTION_ENV, GraphFileRecord, LoadInput};
 use crate::manifest::{BBoxInfo, Counts, DatabaseInfo, GraphInfo, Manifest, OsrmInfo, SourceInfo};
+use crate::osm::import_with_places;
+use crate::places;
 use crate::time::{Gap, SnapshotDate, format_unix};
 use crate::{BBox, Config, SpeedTable, hex, import, read_snapshot, sha256_bytes};
 
@@ -37,6 +39,9 @@ pub struct Args {
     /// Manifiesto JSON (por defecto `<output>.manifest.json`).
     #[arg(long, value_name = "JSON")]
     pub manifest: Option<PathBuf>,
+    /// Escribe lugares OSM con nombre en `<output>.places.geojson`.
+    #[arg(long)]
+    pub places: bool,
     /// Rectángulo de recorte `sur,oeste,norte,este` en grados.
     #[arg(long, value_name = "S,O,N,E", default_value_t = BBox::default(), allow_hyphen_values = true)]
     pub bbox: BBox,
@@ -83,17 +88,54 @@ fn path_str(p: &Path) -> String {
     p.display().to_string()
 }
 
+fn suffixed(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
 /// Escribe `bytes` en `path` pasando por un temporal en el mismo directorio.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
+    let tmp = suffixed(path, ".tmp");
     {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
     }
     std::fs::rename(&tmp, path)
+}
+
+// Normaliza el directorio sin seguir un enlace en la entrada que se reemplazaría.
+fn file_slot(path: &Path) -> std::io::Result<PathBuf> {
+    let name = path.file_name().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "se esperaba una ruta de archivo")
+    })?;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    Ok(parent.canonicalize()?.join(name))
+}
+
+fn validate_places_path(
+    path: &Path,
+    args: &Args,
+    manifest: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let slots = [file_slot(path)?, file_slot(&suffixed(path, ".tmp"))?];
+    for other in [
+        file_slot(&args.input)?,
+        args.input.canonicalize()?,
+        file_slot(&args.output)?,
+        file_slot(&suffixed(&args.output, ".tmp"))?,
+        file_slot(manifest)?,
+        file_slot(&suffixed(manifest, ".tmp"))?,
+    ] {
+        if slots.contains(&other) {
+            return Err("--places no puede sobrescribir la entrada, el grafo ni el manifiesto".into());
+        }
+    }
+    Ok(())
 }
 
 /// Punto de entrada del binario: `alerta-build servicios …` corre el subcomando de
@@ -193,7 +235,21 @@ fn run_inner(args: &Args) -> Result<i32, Box<dyn std::error::Error>> {
         bbox: args.bbox,
         speeds,
     };
-    let imported = import(&args.input, &config)?;
+    let manifest_path = args
+        .manifest
+        .clone()
+        .unwrap_or_else(|| suffixed(&args.output, ".manifest.json"));
+    let (imported, places) = if args.places {
+        let path = suffixed(&args.output, ".places.geojson");
+        validate_places_path(&path, args, &manifest_path)?;
+        let (imported, places) = import_with_places(&args.input, &config)?;
+        if imported.source.snapshot_unix != header {
+            return Err("cambió el encabezado del .osm.pbf durante la importación".into());
+        }
+        (imported, Some((path, places)))
+    } else {
+        (import(&args.input, &config)?, None)
+    };
     let graph = imported.network.to_graph(imported.graph_meta(snapshot))?;
     let bytes = graph.to_bytes();
     let graph_sha = hex(&sha256_bytes(&bytes));
@@ -265,12 +321,11 @@ fn run_inner(args: &Args) -> Result<i32, Box<dyn std::error::Error>> {
         database: None,
         elapsed_seconds: (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
     };
-    let manifest_path = args.manifest.clone().unwrap_or_else(|| {
-        let mut p = args.output.as_os_str().to_owned();
-        p.push(".manifest.json");
-        PathBuf::from(p)
-    });
     write_atomic(&manifest_path, &serde_json::to_vec_pretty(&manifest)?)?;
+    if let Some((path, places)) = places {
+        let geojson = places::geojson(&places, &manifest.source, args.bbox);
+        write_atomic(&path, &serde_json::to_vec_pretty(&geojson)?)?;
+    }
 
     println!(
         "alerta-build: nodos={} aristas={} tramos={} servicios={} drenaje={} bytes={} sha256={} \

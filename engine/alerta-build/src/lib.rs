@@ -19,6 +19,7 @@ pub mod cli;
 pub mod db;
 pub mod manifest;
 pub mod osm;
+mod places;
 pub mod servicios;
 pub mod tags;
 pub mod time;
