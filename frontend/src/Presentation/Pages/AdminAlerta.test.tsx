@@ -43,7 +43,15 @@ const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
     const body = JSON.parse(String(init!.body));
     return json(200, { data: { ...tipo(2, "SumideroTapado", "Sumidero tapado", "Penalizacion", body.vigenciaPorDefectoHoras ?? 24), categoria: "AguaDrenaje", factorPenalizacion: body.factorPenalizacion ?? null, radioPenalizacionM: body.radioPenalizacionM ?? null } });
   }
-  if (url.startsWith("/api/admin/cuentas?")) return json(200, { data: { items: cuentas, total: cuentas.length, page: 1, pageSize: 20 } });
+  if (url.startsWith("/api/admin/cuentas?")) {
+    const rol = new URLSearchParams(url.split("?")[1]).get("rol");
+    const items = (cuentas as { roles: string[] }[]).filter((c) => !rol || c.roles.includes(rol));
+    return json(200, { data: { items, total: items.length, page: 1, pageSize: 20 } });
+  }
+  if (url === "/api/admin/cuentas/equipo" && method === "POST") {
+    const body = JSON.parse(String(init!.body));
+    return json(201, { data: { cuenta: { ...ana, id: "c-marta", email: body.email.toLowerCase(), nombre: body.nombre, roles: body.roles, vinculadaLocal: true } } });
+  }
   if (url === "/api/admin/cuentas/c-ana/historial-roles") return json(200, { data: { items: [{ rol: "Ciudadano", accion: "Asignado", asignadoPor: "sistema", fecha: "2026-12-01T14:00:00Z" }, { rol: "Validador", accion: "Asignado", asignadoPor: "c-admin", fecha: "2026-12-02T14:30:00Z" }] } });
   if (url === "/api/admin/cuentas/c-ana/roles") return json(200, { data: { cuenta: { ...ana, roles: JSON.parse(String(init!.body)).roles } } });
   if (url === "/api/admin/cuentas/c-ana/usuario-local") return json(200, { data: { cuenta: { ...ana, vinculadaLocal: true } } });
@@ -247,6 +255,58 @@ describe("Cuentas y roles", () => {
     fireEvent.click(within(crear).getByLabelText("Validador"));
     fireEvent.click(within(crear).getByRole("button", { name: "Crear cuenta local" }));
     expect(await within(crear).findByRole("alert")).toHaveTextContent("No existe un usuario local activo con ese nombre.");
+  });
+});
+
+describe("Nuevo integrante del equipo y filtro por rol (T51)", () => {
+  const beto = { ...ana, id: "c-beto", email: "beto@example.com", nombre: "Beto Cuadrilla", roles: ["Ciudadano", "Cuadrilla"] };
+
+  it("filters the accounts by role, «Cuadrillas» included", async () => {
+    cuentas = [ana, beto];
+    await abrirAdmin("Cuentas y roles");
+    const lista = await screen.findByRole("list", { name: "Cuentas" });
+    expect(within(lista).getAllByRole("button")).toHaveLength(2);
+    const filtro = screen.getByLabelText("Filtrar por rol");
+    expect(within(filtro).getAllByRole("option").map((o) => o.textContent)).toEqual(["Todas las cuentas", "Cuadrillas", "Validadores", "Administradores", "Ciudadanos"]);
+    fireEvent.change(filtro, { target: { value: "Cuadrilla" } });
+    await waitFor(() => expect(fetchMock.mock.calls.map(([u]) => String(u))).toContain("/api/admin/cuentas?rol=Cuadrilla&page=1&pageSize=20"));
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Cuentas" })).getAllByRole("button")).toHaveLength(1));
+    expect(within(screen.getByRole("list", { name: "Cuentas" })).getByRole("button", { name: /Beto Cuadrilla/ })).toBeInTheDocument();
+  });
+
+  it("creates a team member with Cuadrilla by default and tells how they enter", async () => {
+    await abrirAdmin("Cuentas y roles");
+    const form = await screen.findByRole("form", { name: "Nuevo integrante del equipo" });
+    expect(within(form).getByText(/con ese usuario y contraseña, o con Google usando el mismo correo/)).toBeInTheDocument();
+    expect(within(form).getByLabelText("Cuadrilla")).toBeChecked();
+    expect(within(form).getByLabelText("Validador")).not.toBeChecked();
+    expect(within(form).queryByLabelText("Ciudadano")).not.toBeInTheDocument();
+    expect(within(form).getByLabelText("Contraseña inicial")).toHaveAttribute("type", "password");
+    fireEvent.change(within(form).getByLabelText("Correo"), { target: { value: "Marta.Rios@example.com" } });
+    fireEvent.change(within(form).getByLabelText("Nombre y apellido"), { target: { value: "Marta Ríos" } });
+    fireEvent.change(within(form).getByLabelText("Contraseña inicial"), { target: { value: "Cuadrilla-Segura-2026!" } });
+    const listados = fetchMock.mock.calls.filter(([u]) => String(u).startsWith("/api/admin/cuentas?")).length;
+    fireEvent.click(within(form).getByRole("button", { name: "Crear integrante" }));
+    await waitFor(() => expect(enviados("POST")).toEqual([["/api/admin/cuentas/equipo", { email: "Marta.Rios@example.com", nombre: "Marta Ríos", password: "Cuadrilla-Segura-2026!", roles: ["Cuadrilla"] }]]));
+    expect(await screen.findByText("Listo: Marta Ríos (Cuadrilla) ya puede entrar con el usuario marta.rios@example.com y la contraseña inicial, o con Google usando marta.rios@example.com.")).toBeInTheDocument();
+    expect(within(form).getByLabelText("Contraseña inicial")).toHaveValue("");
+    expect(within(form).getByLabelText("Correo")).toHaveValue("");
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith("/api/admin/cuentas?")).length).toBe(listados + 1));
+  });
+
+  it("sends an explicit local user and roles, and shows the API refusal as returned", async () => {
+    respuestas["POST /api/admin/cuentas/equipo"] = { status: 409, body: { detail: "Ya existe un usuario local con ese nombre de usuario. Elegí otro o vinculá ese usuario a una cuenta existente." } };
+    await abrirAdmin("Cuentas y roles");
+    const form = await screen.findByRole("form", { name: "Nuevo integrante del equipo" });
+    fireEvent.change(within(form).getByLabelText("Correo"), { target: { value: "beto@example.com" } });
+    fireEvent.change(within(form).getByLabelText("Nombre y apellido"), { target: { value: "Beto" } });
+    fireEvent.change(within(form).getByLabelText("Usuario local (opcional)"), { target: { value: "beto.local" } });
+    fireEvent.change(within(form).getByLabelText("Contraseña inicial"), { target: { value: "Cuadrilla-Segura-2026!" } });
+    fireEvent.click(within(form).getByLabelText("Validador"));
+    fireEvent.click(within(form).getByRole("button", { name: "Crear integrante" }));
+    await waitFor(() => expect(enviados("POST")).toEqual([["/api/admin/cuentas/equipo", { email: "beto@example.com", nombre: "Beto", login: "beto.local", password: "Cuadrilla-Segura-2026!", roles: ["Validador", "Cuadrilla"] }]]));
+    expect(await within(form).findByRole("alert")).toHaveTextContent("Ya existe un usuario local con ese nombre de usuario. Elegí otro o vinculá ese usuario a una cuenta existente.");
+    expect(within(form).getByLabelText("Contraseña inicial")).toHaveValue("Cuadrilla-Segura-2026!");
   });
 });
 

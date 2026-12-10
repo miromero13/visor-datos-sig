@@ -80,8 +80,11 @@ public static class AdministradorEntorno
         return (email!.ToLowerInvariant(), clave, null);
     }
 
-    private static bool EmailValido(string email) =>
-        email.Length <= MaxEmail && !email.Any(char.IsWhiteSpace) &&
+    private static bool EmailValido(string email) => EmailValido(email, MaxEmail);
+
+    /// <summary>One plain address (no display name, no spaces) of up to <paramref name="max"/> characters with a dotted host.</summary>
+    internal static bool EmailValido(string email, int max) =>
+        email.Length <= max && !email.Any(char.IsWhiteSpace) &&
         MailAddress.TryCreate(email, out var direccion) && direccion.Address == email && direccion.Host.Contains('.');
 
     /// <summary>

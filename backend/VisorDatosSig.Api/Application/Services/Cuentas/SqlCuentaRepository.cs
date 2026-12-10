@@ -130,15 +130,19 @@ public sealed class SqlCuentaRepository(IConfiguration configuration) : ICuentaR
         };
     }
 
-    public async Task<PaginaCuentas> ListAsync(string? buscar, int page, int pageSize, CancellationToken cancellationToken)
+    public async Task<PaginaCuentas> ListAsync(string? buscar, string? rol, int page, int pageSize, CancellationToken cancellationToken)
     {
         await using var connection = Open(configuration);
         await connection.OpenAsync(cancellationToken);
-        const string filter = "c.Estado <> 'Eliminada' AND (@buscar IS NULL OR c.Email LIKE @patron ESCAPE '\\' OR c.Nombre LIKE @patron ESCAPE '\\')";
+        const string filter = """
+            c.Estado <> 'Eliminada' AND (@buscar IS NULL OR c.Email LIKE @patron ESCAPE '\' OR c.Nombre LIKE @patron ESCAPE '\')
+            AND (@rol IS NULL OR EXISTS (SELECT 1 FROM dbo.CuentaRoles fr WHERE fr.IdCuenta = c.IdCuenta AND fr.Rol = @rol))
+            """;
         void Parameters(SqlParameterCollection p)
         {
             p.Add("@buscar", SqlDbType.NVarChar, 200).Value = (object?)buscar ?? DBNull.Value;
             p.Add("@patron", SqlDbType.NVarChar, 210).Value = buscar is null ? DBNull.Value : "%" + EscapeLike(buscar) + "%";
+            p.Add("@rol", SqlDbType.VarChar, 20).Value = (object?)rol ?? DBNull.Value;
         }
 
         await using var count = connection.CreateCommand();
@@ -314,6 +318,76 @@ public sealed class SqlCuentaRepository(IConfiguration configuration) : ICuentaR
         command.Parameters.Add("@now", SqlDbType.DateTime2).Value = now.UtcDateTime;
         if (await command.ExecuteScalarAsync(cancellationToken) is not Guid id) return (VinculoLocalResultado.LocalVinculadaAOtraCuenta, null);
         return (VinculoLocalResultado.Vinculada, await FindAsync(connection, "c.IdCuenta = @id", p => p.Add("@id", SqlDbType.UniqueIdentifier).Value = id, cancellationToken));
+    }
+
+    /// <summary>
+    /// One transaction: the duplicate checks (UPDLOCK, HOLDLOCK) hold their ranges until the inserts commit, so two concurrent
+    /// requests cannot both create the login or the email. Hash from <see cref="UserManagementService.HashPassword"/>, the
+    /// same as every local user; no water-module role or menu (the person only needs the Alerta account).
+    /// </summary>
+    public async Task<(ResultadoIntegrante Resultado, Cuenta? Cuenta, int? IdUsuario)> CrearIntegranteAsync(NuevoIntegrante integrante, IReadOnlyCollection<string> roles, Guid asignadoPor, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var (hash, salt, iteraciones) = UserManagementService.HashPassword(integrante.Clave);
+        await using var connection = Open(configuration);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            IF EXISTS (SELECT 1 FROM dbo.Usuarios WITH (UPDLOCK, HOLDLOCK) WHERE LOWER(Login) = LOWER(@login))
+            BEGIN
+                COMMIT TRANSACTION;
+                SELECT 1, CAST(NULL AS UNIQUEIDENTIFIER), CAST(NULL AS INT);
+                RETURN;
+            END;
+            IF EXISTS (SELECT 1 FROM dbo.Cuentas WITH (UPDLOCK, HOLDLOCK) WHERE Estado <> 'Eliminada' AND LOWER(Email) = LOWER(@email))
+            BEGIN
+                COMMIT TRANSACTION;
+                SELECT 2, CAST(NULL AS UNIQUEIDENTIFIER), CAST(NULL AS INT);
+                RETURN;
+            END;
+            DECLARE @usuario TABLE (Id INT);
+            INSERT dbo.Usuarios (Login, Nombre, PasswordHash, PasswordSalt, Iteraciones, Activo)
+            OUTPUT INSERTED.IdUsuario INTO @usuario
+            VALUES (@login, @nombre, @hash, @salt, @iteraciones, 1);
+            DECLARE @local INT = (SELECT Id FROM @usuario);
+            DECLARE @id UNIQUEIDENTIFIER = NEWID();
+            DECLARE @porTexto VARCHAR(36) = LOWER(CONVERT(VARCHAR(36), @por));
+            DECLARE @roles TABLE (Rol VARCHAR(20) PRIMARY KEY);
+            INSERT @roles (Rol) SELECT DISTINCT value FROM STRING_SPLIT(@lista, ',') WHERE value <> '';
+            INSERT dbo.Cuentas (IdCuenta, GoogleSub, IdUsuarioLocal, Email, EmailVerificado, Nombre, Estado, FechaAlta)
+            VALUES (@id, NULL, @local, @email, 0, @nombre, 'Activa', @now);
+            INSERT dbo.CuentaRoles (IdCuenta, Rol, AsignadoPor, FechaAsignacion) SELECT @id, Rol, @por, @now FROM @roles;
+            INSERT dbo.CuentaRolesHistorial (IdCuenta, Rol, Accion, AsignadoPor, Fecha)
+            SELECT @id, Rol, 'Asignado', @porTexto, @now FROM @roles
+            ORDER BY CHARINDEX(',' + Rol + ',', ',Ciudadano,Validador,Cuadrilla,Administrador,');
+            COMMIT TRANSACTION;
+            SELECT 0, @id, @local;
+            """;
+        command.Parameters.Add("@login", SqlDbType.NVarChar, 50).Value = integrante.Login;
+        command.Parameters.Add("@email", SqlDbType.NVarChar, 320).Value = integrante.Email.ToLowerInvariant();
+        command.Parameters.Add("@nombre", SqlDbType.NVarChar, 120).Value = integrante.Nombre;
+        command.Parameters.Add("@hash", SqlDbType.VarBinary, 32).Value = hash;
+        command.Parameters.Add("@salt", SqlDbType.VarBinary, 32).Value = salt;
+        command.Parameters.Add("@iteraciones", SqlDbType.Int).Value = iteraciones;
+        command.Parameters.Add("@lista", SqlDbType.VarChar, 200).Value = string.Join(',', roles);
+        command.Parameters.Add("@por", SqlDbType.UniqueIdentifier).Value = asignadoPor;
+        command.Parameters.Add("@now", SqlDbType.DateTime2).Value = now.UtcDateTime;
+        int resultado;
+        Guid id = default;
+        int idUsuario = default;
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+        {
+            if (!await reader.ReadAsync(cancellationToken)) throw new InvalidOperationException("Team member creation returned no row.");
+            resultado = reader.GetInt32(0);
+            if (resultado == 0) { id = reader.GetGuid(1); idUsuario = reader.GetInt32(2); }
+        }
+        return resultado switch
+        {
+            1 => (ResultadoIntegrante.LoginExistente, null, null),
+            2 => (ResultadoIntegrante.EmailExistente, null, null),
+            _ => (ResultadoIntegrante.Creado, await FindAsync(connection, "c.IdCuenta = @id", p => p.Add("@id", SqlDbType.UniqueIdentifier).Value = id, cancellationToken), idUsuario)
+        };
     }
 
     public async Task<IReadOnlyList<CambioRol>?> HistorialRolesAsync(Guid id, CancellationToken cancellationToken)

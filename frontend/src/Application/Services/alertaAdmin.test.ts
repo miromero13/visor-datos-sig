@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  actualizarEntidad, actualizarTipo, asignarRoles, crearCuentaLocal, crearEntidad, historialRoles, listarCuentas, listarEntidades, listarTipos, obtenerMetricas,
+  actualizarEntidad, actualizarTipo, asignarRoles, crearCuentaLocal, crearEntidad, crearIntegrante, historialRoles, listarCuentas, listarEntidades, listarTipos, obtenerMetricas,
   vincularUsuarioLocal,
 } from "./alertaAdmin";
 
@@ -78,6 +78,25 @@ describe("alertaAdmin", () => {
       { url: "/api/admin/cuentas/c1/historial-roles", method: "GET", body: undefined },
       { url: "/api/admin/cuentas/c1/usuario-local", method: "PUT", body: { login: "ana.local" } },
       { url: "/api/admin/cuentas/local", method: "POST", body: { login: "beto.local", roles: ["Cuadrilla"] } },
+    ]);
+  });
+
+  it("filters accounts by role and creates a team member in one step (T51)", async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(200, { data: { items: [cuenta], total: 1, page: 1, pageSize: 20 } }))
+      .mockResolvedValueOnce(json(201, { data: { cuenta: { ...cuenta, id: "c3", email: "marta@example.com", roles: ["Cuadrilla"], vinculadaLocal: true } } }))
+      .mockResolvedValueOnce(json(201, { data: { cuenta: { ...cuenta, id: "c4" } } }))
+      .mockResolvedValueOnce(json(409, { detail: "Ya existe una cuenta de Alerta Cruceña con ese correo. Buscala en la lista y asignale los roles desde ahí." }));
+    expect((await listarCuentas({ rol: "Cuadrilla" })).total).toBe(1);
+    expect((await crearIntegrante({ email: " Marta@Example.com ", nombre: " Marta Ríos ", login: "  ", password: " Clave-Segura-2026! ", roles: ["Cuadrilla"] })).id).toBe("c3");
+    await crearIntegrante({ email: "beto@example.com", nombre: "Beto", login: " beto.local ", password: "Clave-Segura-2026!", roles: ["Validador", "Cuadrilla"] });
+    await expect(crearIntegrante({ email: "ana@example.com", nombre: "Ana", login: "", password: "Clave-Segura-2026!", roles: ["Cuadrilla"] }))
+      .rejects.toThrow("Ya existe una cuenta de Alerta Cruceña con ese correo. Buscala en la lista y asignale los roles desde ahí.");
+    expect([0, 1, 2].map(llamada)).toEqual([
+      { url: "/api/admin/cuentas?rol=Cuadrilla&page=1&pageSize=20", method: "GET", body: undefined },
+      // The password goes as typed; a blank local user is left out (the API uses the email).
+      { url: "/api/admin/cuentas/equipo", method: "POST", body: { email: "Marta@Example.com", nombre: "Marta Ríos", password: " Clave-Segura-2026! ", roles: ["Cuadrilla"] } },
+      { url: "/api/admin/cuentas/equipo", method: "POST", body: { email: "beto@example.com", nombre: "Beto", login: "beto.local", password: "Clave-Segura-2026!", roles: ["Validador", "Cuadrilla"] } },
     ]);
   });
 });

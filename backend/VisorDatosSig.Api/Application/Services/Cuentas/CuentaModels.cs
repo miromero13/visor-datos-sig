@@ -84,6 +84,21 @@ public sealed record PaginaCuentas(IReadOnlyList<Cuenta> Items, int Total, int P
 /// <summary>The change would leave no active account with the role Administrador (T10b last-administrator guard).</summary>
 public sealed class UltimoAdministradorException() : Exception("The change would leave no active Administrador account.");
 
+/// <summary>
+/// A new team member created by an administrator (T51, S27): the local user (<c>dbo.Usuarios</c>, login and initial
+/// password) and the Alerta account linked to it with <paramref name="Email"/> and <paramref name="Nombre"/>.
+/// </summary>
+public sealed record NuevoIntegrante(string Email, string Nombre, string Login, string Clave);
+
+public enum ResultadoIntegrante
+{
+    Creado,
+    /// <summary>A local user with that login already exists (any letter case).</summary>
+    LoginExistente,
+    /// <summary>A non-deleted Alerta account with that email already exists (any letter case).</summary>
+    EmailExistente
+}
+
 public enum VinculoLocalResultado
 {
     Vinculada,
@@ -111,8 +126,11 @@ public interface ICuentaRepository
     /// <summary>Links an account to a local user. Linking the same pair again succeeds without changes.</summary>
     Task<VinculoLocalResultado> VincularLocalAsync(Guid id, int idUsuarioLocal, CancellationToken cancellationToken);
 
-    /// <summary>Accounts that are not deleted, newest first; <paramref name="buscar"/> filters by email or name.</summary>
-    Task<PaginaCuentas> ListAsync(string? buscar, int page, int pageSize, CancellationToken cancellationToken);
+    /// <summary>
+    /// Accounts that are not deleted, newest first; <paramref name="buscar"/> filters by email or name and
+    /// <paramref name="rol"/> (canonical spelling) keeps only the accounts with that role.
+    /// </summary>
+    Task<PaginaCuentas> ListAsync(string? buscar, string? rol, int page, int pageSize, CancellationToken cancellationToken);
 
     /// <summary>
     /// Replaces the roles of a non-deleted account. Roles kept keep their original assigner and date; added roles record
@@ -144,6 +162,16 @@ public interface ICuentaRepository
     /// <see cref="VinculoLocalResultado.LocalVinculadaAOtraCuenta"/> and no account when the local user is already linked.
     /// </summary>
     Task<(VinculoLocalResultado Resultado, Cuenta? Cuenta)> CrearCuentaLocalAsync(AuthUser usuarioLocal, IReadOnlyCollection<string> roles, Guid asignadoPor, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Creates, in one transaction, the local user of <paramref name="integrante"/> (active, no water-module role, password
+    /// hashed like every local user) and the active Alerta account linked to it, with its email (lower case, not
+    /// verified), its name and <paramref name="roles"/> assigned by <paramref name="asignadoPor"/> (role history
+    /// included). It has no Google identity: a later Google sign-in with the same verified email takes this account
+    /// because it is linked to a local user (rule of <see cref="UpsertGoogleAsync"/>). Changes nothing and returns
+    /// <see cref="ResultadoIntegrante.LoginExistente"/> or <see cref="ResultadoIntegrante.EmailExistente"/> on a duplicate.
+    /// </summary>
+    Task<(ResultadoIntegrante Resultado, Cuenta? Cuenta, int? IdUsuario)> CrearIntegranteAsync(NuevoIntegrante integrante, IReadOnlyCollection<string> roles, Guid asignadoPor, DateTimeOffset now, CancellationToken cancellationToken);
 
     /// <summary>Role history of the account, oldest first; null when the account never existed (deleted accounts keep it).</summary>
     Task<IReadOnlyList<CambioRol>?> HistorialRolesAsync(Guid id, CancellationToken cancellationToken);

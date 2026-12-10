@@ -105,9 +105,11 @@ export function obtenerMetricas(periodo: { desde?: string; hasta?: string } = {}
   return leer<Metricas>(`/api/admin/metricas${query ? `?${query}` : ""}`);
 }
 
-export function listarCuentas({ q = "", page = 1, pageSize = CUENTAS_PAGE_SIZE }: { q?: string; page?: number; pageSize?: number } = {}): Promise<PaginaCuentas> {
+/** `rol` (T51) keeps only the accounts with that role, e.g. `Cuadrilla`. */
+export function listarCuentas({ q = "", rol = "", page = 1, pageSize = CUENTAS_PAGE_SIZE }: { q?: string; rol?: string; page?: number; pageSize?: number } = {}): Promise<PaginaCuentas> {
   const params = new URLSearchParams();
   if (q.trim()) params.set("q", q.trim());
+  if (rol) params.set("rol", rol);
   params.set("page", String(page));
   params.set("pageSize", String(pageSize));
   return leer<PaginaCuentas>(`/api/admin/cuentas?${params}`);
@@ -120,3 +122,14 @@ export const vincularUsuarioLocal = async (id: string, login: string) =>
   (await leer<{ cuenta: CuentaAdmin }>(`${cuenta(id)}/usuario-local`, json("PUT", { login: login.trim() }))).cuenta;
 export const crearCuentaLocal = async (login: string, roles: string[]) =>
   (await leer<{ cuenta: CuentaAdmin }>("/api/admin/cuentas/local", json("POST", { login: login.trim(), roles }))).cuenta;
+
+/** A new team member (T51): `login` blank means the email is the local user; the password goes as typed. */
+export interface NuevoIntegrante { email: string; nombre: string; login: string; password: string; roles: string[] }
+/**
+ * `POST /api/admin/cuentas/equipo` (T51): creates the local user with its initial password and the linked Alerta account
+ * (email, name, roles) in one step. The person enters with that user and password, or with Google using the same email.
+ */
+export async function crearIntegrante({ email, nombre, login, password, roles }: NuevoIntegrante): Promise<CuentaAdmin> {
+  const body = { email: email.trim(), nombre: nombre.trim(), ...(login.trim() ? { login: login.trim() } : {}), password, roles };
+  return (await leer<{ cuenta: CuentaAdmin }>("/api/admin/cuentas/equipo", json("POST", body))).cuenta;
+}

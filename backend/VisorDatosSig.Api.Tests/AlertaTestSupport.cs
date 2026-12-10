@@ -81,6 +81,8 @@ internal sealed class InMemoryCuentas : ICuentaRepository
     public List<(long Id, Guid? Cuenta)> Notificaciones { get; } = new();
     /// <summary>dbo.CuentaRolesHistorial, oldest first.</summary>
     public List<(Guid Cuenta, CambioRol Cambio)> Historial { get; } = new();
+    /// <summary>The local users (dbo.Usuarios) that <see cref="CrearIntegranteAsync"/> writes to, like the SQL transaction.</summary>
+    public FakeLocalCredentials? Local { get; set; }
 
     public CambioRol[] HistorialDe(Guid cuenta)
     {
@@ -182,11 +184,11 @@ internal sealed class InMemoryCuentas : ICuentaRepository
         }
     }
 
-    public Task<PaginaCuentas> ListAsync(string? buscar, int page, int pageSize, CancellationToken cancellationToken)
+    public Task<PaginaCuentas> ListAsync(string? buscar, string? rol, int page, int pageSize, CancellationToken cancellationToken)
     {
         lock (sync)
         {
-            var query = Cuentas.Values.Where(c => c.Estado != EstadosCuenta.Eliminada);
+            var query = Cuentas.Values.Where(c => c.Estado != EstadosCuenta.Eliminada && (rol is null || c.Roles.Contains(rol)));
             if (!string.IsNullOrWhiteSpace(buscar))
                 query = query.Where(c => (c.Email?.Contains(buscar, StringComparison.OrdinalIgnoreCase) ?? false) || (c.Nombre?.Contains(buscar, StringComparison.OrdinalIgnoreCase) ?? false));
             var all = query.OrderByDescending(c => c.FechaAlta).ToList();
@@ -252,6 +254,24 @@ internal sealed class InMemoryCuentas : ICuentaRepository
             Cuentas[cuenta.Id] = cuenta;
             foreach (var rol in cuenta.Roles) { Asignaciones[(cuenta.Id, rol)] = (asignadoPor, now); Registrar(cuenta.Id, rol, AccionesRol.Asignado, asignadoPor.ToString(), now); }
             return Task.FromResult<(VinculoLocalResultado, Cuenta?)>((VinculoLocalResultado.Vinculada, cuenta));
+        }
+    }
+
+    public Task<(ResultadoIntegrante Resultado, Cuenta? Cuenta, int? IdUsuario)> CrearIntegranteAsync(NuevoIntegrante integrante, IReadOnlyCollection<string> roles, Guid asignadoPor, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var local = Local ?? throw new InvalidOperationException("InMemoryCuentas.Local is not set.");
+        lock (sync)
+        {
+            if (local.Users.Keys.Any(k => string.Equals(k, integrante.Login, StringComparison.OrdinalIgnoreCase)))
+                return Task.FromResult<(ResultadoIntegrante, Cuenta?, int?)>((ResultadoIntegrante.LoginExistente, null, null));
+            if (Cuentas.Values.Any(c => c.Estado != EstadosCuenta.Eliminada && string.Equals(c.Email, integrante.Email, StringComparison.OrdinalIgnoreCase)))
+                return Task.FromResult<(ResultadoIntegrante, Cuenta?, int?)>((ResultadoIntegrante.EmailExistente, null, null));
+            var idUsuario = local.Users.Values.Select(u => u.User.Id).DefaultIfEmpty(1000).Max() + 1;
+            local.Users[integrante.Login] = (integrante.Clave, new AuthUser(idUsuario, integrante.Login, integrante.Nombre, []));
+            var cuenta = new Cuenta(Guid.NewGuid(), null, idUsuario, integrante.Email.ToLowerInvariant(), false, integrante.Nombre, EstadosCuenta.Activa, now, null, null, RolesAlerta.Todos.Where(roles.Contains).ToArray());
+            Cuentas[cuenta.Id] = cuenta;
+            foreach (var rol in cuenta.Roles) { Asignaciones[(cuenta.Id, rol)] = (asignadoPor, now); Registrar(cuenta.Id, rol, AccionesRol.Asignado, asignadoPor.ToString(), now); }
+            return Task.FromResult<(ResultadoIntegrante, Cuenta?, int?)>((ResultadoIntegrante.Creado, cuenta, idUsuario));
         }
     }
 
@@ -331,9 +351,9 @@ internal sealed class AlertaHost : IAsyncDisposable
 
     public static async Task<AlertaHost> StartAsync(Action<Microsoft.Extensions.Configuration.IConfiguration>? configure = null, string clientIds = FakeGoogle.AndroidClient + ", " + FakeGoogle.WebClient, Action<IServiceCollection>? services = null, Action<WebApplication>? map = null)
     {
-        var store = new InMemoryCuentas();
-        var google = new FakeGoogle();
         var local = new FakeLocalCredentials();
+        var store = new InMemoryCuentas { Local = local };
+        var google = new FakeGoogle();
         var spy = new SpyDeletionStep();
         var (app, client) = await SecurityTestHost.StartAsync(builder =>
         {

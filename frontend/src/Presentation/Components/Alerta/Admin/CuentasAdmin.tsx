@@ -4,14 +4,25 @@ import { CUENTAS_PAGE_SIZE, listarCuentas, nombreCuenta, type CuentaAdmin, type 
 import { sala } from "@/Presentation/Components/Alerta/Sala/salaStyles";
 import { CuentaDetalle } from "./CuentaDetalle";
 import { CuentaLocalForm } from "./CuentaLocalForm";
+import { IntegranteEquipoForm } from "./IntegranteEquipoForm";
+
+/** Role filter of the list (T51): value sent as `rol`, label shown. */
+const FILTROS_ROL = [
+  { rol: "", nombre: "Todas las cuentas" },
+  { rol: "Cuadrilla", nombre: "Cuadrillas" },
+  { rol: "Validador", nombre: "Validadores" },
+  { rol: "Administrador", nombre: "Administradores" },
+  { rol: "Ciudadano", nombre: "Ciudadanos" },
+] as const;
 
 /**
- * «Cuentas y roles» of the administration (T34): search and page the accounts (`GET /api/admin/cuentas`), open one to
- * change its roles, read its history and link a local user, and create a local team account.
+ * «Cuentas y roles» of the administration (T34, T51): search, filter by role («Cuadrillas») and page the accounts
+ * (`GET /api/admin/cuentas`), open one to change its roles, read its history and link a local user, create a new team
+ * member in one step («Nuevo integrante del equipo») and create a team account for an existing local user.
  */
 export function CuentasAdmin({ yo }: { yo: CuentaAlerta }) {
   const [texto, setTexto] = useState("");
-  const [consulta, setConsulta] = useState({ q: "", page: 1, n: 0 });
+  const [consulta, setConsulta] = useState({ q: "", rol: "", page: 1, n: 0 });
   const [pagina, setPagina] = useState<PaginaCuentas | null>(null);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
@@ -20,7 +31,7 @@ export function CuentasAdmin({ yo }: { yo: CuentaAlerta }) {
   useEffect(() => {
     let activo = true;
     setError("");
-    listarCuentas({ q: consulta.q, page: consulta.page })
+    listarCuentas({ q: consulta.q, rol: consulta.rol, page: consulta.page })
       .then((resultado) => { if (activo) setPagina(resultado); })
       .catch((cause) => { if (activo) setError(cause instanceof Error ? cause.message : "No pudimos cargar las cuentas."); });
     return () => { activo = false; };
@@ -28,7 +39,7 @@ export function CuentasAdmin({ yo }: { yo: CuentaAlerta }) {
 
   function buscar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setConsulta((c) => ({ q: texto.trim(), page: 1, n: c.n + 1 }));
+    setConsulta((c) => ({ ...c, q: texto.trim(), page: 1, n: c.n + 1 }));
   }
 
   const actualizada = (cuenta: CuentaAdmin) => {
@@ -48,11 +59,17 @@ export function CuentasAdmin({ yo }: { yo: CuentaAlerta }) {
           <input id="buscar-cuentas" type="search" className={sala.control} value={texto} onChange={(event) => setTexto(event.target.value)} />
         </label>
         <button type="submit" className={sala.secondary}>Buscar</button>
+        <label className="grid gap-1" htmlFor="filtrar-cuentas-rol">
+          <span className="text-xs">Filtrar por rol</span>
+          <select id="filtrar-cuentas-rol" className={sala.control} value={consulta.rol} onChange={(event) => { const rol = event.target.value; setConsulta((c) => ({ ...c, rol, page: 1, n: c.n + 1 })); }}>
+            {FILTROS_ROL.map((f) => <option key={f.rol} value={f.rol}>{f.nombre}</option>)}
+          </select>
+        </label>
       </form>
       <p role="status" aria-live="polite" className="m-0 text-sm text-[#5fd4e6] empty:hidden">{aviso}</p>
       {error && <p role="alert" className={sala.error}>{error}</p>}
       {!pagina && !error && <p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando cuentas…</p>}
-      {pagina && items.length === 0 && <p className={`m-0 text-sm ${sala.muted}`}>{consulta.q ? "No hay cuentas que coincidan con la búsqueda." : "Todavía no hay cuentas."}</p>}
+      {pagina && items.length === 0 && <p className={`m-0 text-sm ${sala.muted}`}>{consulta.q || consulta.rol ? "No hay cuentas que coincidan con la búsqueda." : "Todavía no hay cuentas."}</p>}
       {items.length > 0 && (
         <ul aria-label="Cuentas" className="m-0 grid list-none gap-1.5 p-0">
           {items.map((c) => (
@@ -78,6 +95,7 @@ export function CuentasAdmin({ yo }: { yo: CuentaAlerta }) {
         </div>
       )}
       {seleccionada && <CuentaDetalle key={seleccionada.id} cuenta={seleccionada} yo={yo} conocidas={items} onActualizada={actualizada} />}
+      <IntegranteEquipoForm onCreado={(_cuenta, mensaje) => { setAviso(mensaje); setConsulta((c) => ({ ...c, n: c.n + 1 })); }} />
       <CuentaLocalForm onCreada={(_cuenta, mensaje) => { setAviso(mensaje); setConsulta((c) => ({ ...c, n: c.n + 1 })); }} />
     </div>
   );

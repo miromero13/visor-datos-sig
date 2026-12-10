@@ -268,11 +268,19 @@ izquierda/derecha para moverse entre ellas); todos los mensajes de error de la A
   Debajo del nombre, «Guardado: factor 3000 (×3), radio 150 m, vigencia 12 h.» (o «factor sin cargar»). Explica que
   canal desbordado y sumidero tapado no se validan hasta tener factor y radio. Solo se mandan los campos cambiados y no
   vacíos (vaciar un campo no borra el valor guardado); sin cambios: «Indicá al menos un valor para cambiar.».
-- **Cuentas y roles** (`/api/admin/cuentas*`): búsqueda y páginas de 20; al abrir una cuenta, roles
-  con casillas («Guardar roles»; el 409 de la última persona administradora se muestra tal cual),
-  historial de roles (quién: «la configuración inicial», «el sistema», vos u otra persona
-  administradora) y «Vincular usuario local». Abajo, «Crear cuenta local del equipo» (usuario local y
-  al menos un rol del equipo).
+- **Cuentas y roles** (`/api/admin/cuentas*`): búsqueda, «Filtrar por rol» (Todas las cuentas,
+  Cuadrillas, Validadores, Administradores, Ciudadanos; manda `rol`, T51) y páginas de 20; al abrir una
+  cuenta, roles con casillas («Guardar roles»; el 409 de la última persona administradora se muestra tal
+  cual), historial de roles (quién: «la configuración inicial», «el sistema», vos u otra persona
+  administradora) y «Vincular usuario local». Abajo, «Nuevo integrante del equipo» (T51, S27;
+  `POST /api/admin/cuentas/equipo`): correo, nombre y apellido, usuario local opcional (vacío: el correo),
+  contraseña inicial (al menos 16 caracteres con mayúscula, minúscula, número y símbolo) y roles del equipo,
+  con Cuadrilla marcada. Explica que la persona entra al panel o a la app con ese usuario y contraseña, o con
+  Google usando el mismo correo (la misma cuenta y roles), y que a quien ya entró con Google se le asigna el
+  rol desde su cuenta. Al crear: «Listo: &lt;nombre&gt; (&lt;roles&gt;) ya puede entrar con el usuario &lt;usuario&gt; y
+  la contraseña inicial, o con Google usando &lt;correo&gt;.», vacía el formulario y recarga la lista; un rechazo
+  de la API (400/409) se muestra tal cual y conserva lo escrito. Al final, «Crear cuenta local del equipo»
+  (un usuario local que ya existe y al menos un rol del equipo).
 - **Umbrales de lluvia** (`GET/PUT /api/admin/clima/umbrales`, `POST /api/admin/clima/sondear`):
   Amarilla, Naranja y Roja con umbral (mm), ventana (horas), fuente histórica y fecha de calibración;
   se guardan los tres juntos y un umbral vacío deja ese nivel sin calibrar. La API exige la fuente y el

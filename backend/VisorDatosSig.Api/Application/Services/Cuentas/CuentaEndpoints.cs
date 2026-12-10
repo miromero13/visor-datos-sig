@@ -14,6 +14,8 @@ public sealed record VincularLocalRequest(string? Login, string? Password);
 public sealed record AsignarRolesRequest(string[]? Roles);
 public sealed record VincularUsuarioLocalRequest(string? Login);
 public sealed record CrearCuentaLocalRequest(string? Login, string[]? Roles);
+/// <summary><c>POST /api/admin/cuentas/equipo</c> (T51): without <c>Login</c> the email is the local user; without roles, Cuadrilla.</summary>
+public sealed record CrearIntegranteRequest(string? Email, string? Nombre, string? Login, string? Password, string[]? Roles);
 
 /// <summary>
 /// Alerta Cruceña accounts (plan §5.3, §8, Etapa 3): Google sign-in, sessions, the team link to a local account (D30),
@@ -29,6 +31,17 @@ public static class CuentaEndpoints
     private const string LocalLinkedElsewhere = "Esa cuenta local ya está vinculada a otra cuenta de Alerta Cruceña.";
     internal const string LocalNotLinked = "Tu cuenta local todavía no está vinculada a Alerta Cruceña. Ingresá con Google y vinculala desde tu cuenta, o pedile a una persona administradora que la vincule.";
     private static readonly string[] RolesDelEquipo = [RolesAlerta.Validador, RolesAlerta.Cuadrilla, RolesAlerta.Administrador];
+    private const string SinRolDelEquipo = "Una cuenta local del equipo necesita un rol del equipo: Validador, Cuadrilla o Administrador.";
+    internal const string EmailInvalido = "Indicá un correo válido.";
+    internal const string NombreInvalido = "Indicá el nombre de la persona (hasta 120 caracteres).";
+    internal const string LoginInvalido = "El usuario local debe tener de 1 a 50 caracteres y no puede ser admin, Juan ni Pedro. Si lo dejás vacío se usa el correo.";
+    internal const string ClaveInvalida = "La contraseña inicial necesita al menos 16 caracteres, con mayúscula, minúscula, número y símbolo.";
+    internal const string LoginExistente = "Ya existe un usuario local con ese nombre de usuario. Elegí otro o vinculá ese usuario a una cuenta existente.";
+    internal const string EmailExistente = "Ya existe una cuenta de Alerta Cruceña con ese correo. Buscala en la lista y asignale los roles desde ahí.";
+    /// <summary><c>dbo.Cuentas.Email</c> is NVARCHAR(320).</summary>
+    private const int MaxEmailCuenta = 320;
+    /// <summary><c>dbo.Usuarios.Nombre</c> is NVARCHAR(120).</summary>
+    private const int MaxNombreIntegrante = 120;
 
     public static IServiceCollection AddAlertaCuentas(this IServiceCollection services, IConfiguration configuration)
     {
@@ -295,13 +308,20 @@ public static class CuentaEndpoints
             catch (SqlException) { return Problem(503, Unavailable); }
         }).RequireAuthorization(ApiAuthentication.AlertaEquipoPolicy).RequireRateLimiting(AccountRateLimits.PorCuenta);
 
-        app.MapGet("/api/admin/cuentas", async (string? q, int? page, int? pageSize, ICuentaRepository cuentas, CancellationToken cancellationToken) =>
+        app.MapGet("/api/admin/cuentas", async (string? q, string? rol, int? page, int? pageSize, ICuentaRepository cuentas, CancellationToken cancellationToken) =>
         {
             var currentPage = Math.Max(page ?? 1, 1);
             var size = Math.Clamp(pageSize ?? 50, 1, 200);
+            string? filtroRol = null;
+            if (!string.IsNullOrWhiteSpace(rol))
+            {
+                var (roles, invalid) = ParseRoles([rol]);
+                if (invalid is not null) return invalid;
+                filtroRol = roles![0];
+            }
             try
             {
-                var result = await cuentas.ListAsync(string.IsNullOrWhiteSpace(q) ? null : q.Trim(), currentPage, size, cancellationToken);
+                var result = await cuentas.ListAsync(string.IsNullOrWhiteSpace(q) ? null : q.Trim(), filtroRol, currentPage, size, cancellationToken);
                 return Results.Ok(new { data = new { items = result.Items.Select(CuentaDto), total = result.Total, page = result.Page, pageSize = result.PageSize }, meta = new { } });
             }
             catch (SqlException) { return Problem(503, Unavailable); }
@@ -369,7 +389,7 @@ public static class CuentaEndpoints
             var (roles, invalid) = ParseRoles(request.Roles);
             if (invalid is not null) return invalid;
             if (!roles!.Any(RolesDelEquipo.Contains))
-                return Problem(400, "Una cuenta local del equipo necesita un rol del equipo: Validador, Cuadrilla o Administrador.");
+                return Problem(400, SinRolDelEquipo);
             try
             {
                 var user = await directory.FindActiveByLoginAsync(request.Login.Trim(), cancellationToken);
@@ -381,6 +401,45 @@ public static class CuentaEndpoints
             }
             catch (AuthenticationInfrastructureException) { return Problem(503, Unavailable); }
             catch (SqlException) { return Problem(503, Unavailable); }
+        }).RequireAuthorization(ApiAuthentication.AlertaAdministradorPolicy);
+
+        // T51 (S27): a new team member in one step: the local user with its initial password and the Alerta account
+        // linked to it, with email, name and roles. The person enters with that user and password, or with Google using
+        // the same verified email (Google takes an account by email only when it is linked to a local user).
+        app.MapPost("/api/admin/cuentas/equipo", async (CrearIntegranteRequest request, ClaimsPrincipal principal, ICuentaRepository cuentas, AuthAuditService audit, TimeProvider time, ILogger<GoogleIdTokenValidator> logger, CancellationToken cancellationToken) =>
+        {
+            var admin = JwtTokenService.CuentaIdFromPrincipal(principal);
+            var email = request.Email?.Trim().ToLowerInvariant() ?? "";
+            if (email.Length == 0 || !AdministradorEntorno.EmailValido(email, MaxEmailCuenta)) return Problem(400, EmailInvalido);
+            var nombre = request.Nombre?.Trim() ?? "";
+            if (nombre.Length is 0 or > MaxNombreIntegrante) return Problem(400, NombreInvalido);
+            var login = string.IsNullOrWhiteSpace(request.Login) ? email : request.Login.Trim();
+            if (!AdministradorInicial.LoginValido(login)) return Problem(400, LoginInvalido);
+            if (!AdministradorInicial.ClaveRobusta(request.Password)) return Problem(400, ClaveInvalida);
+            string[]? roles = [RolesAlerta.Cuadrilla];
+            if (request.Roles is { Length: > 0 })
+            {
+                (roles, var invalid) = ParseRoles(request.Roles);
+                if (invalid is not null) return invalid;
+            }
+            if (!roles!.Any(RolesDelEquipo.Contains)) return Problem(400, SinRolDelEquipo);
+            try
+            {
+                var (resultado, cuenta, idUsuario) = await cuentas.CrearIntegranteAsync(new NuevoIntegrante(email, nombre, login, request.Password!), roles, admin, time.GetUtcNow(), cancellationToken);
+                switch (resultado)
+                {
+                    case ResultadoIntegrante.LoginExistente: return Problem(409, LoginExistente);
+                    case ResultadoIntegrante.EmailExistente: return Problem(409, EmailExistente);
+                }
+                audit.Record("AlertaTeamMemberCreated", idUsuario, login, reason: $"admin:{admin};cuenta:{cuenta!.Id};roles:{string.Join(',', cuenta.Roles)}");
+                return Results.Json(Envelope(cuenta), statusCode: StatusCodes.Status201Created);
+            }
+            catch (SqlException exception)
+            {
+                // The exception type only: nothing may carry the password.
+                logger.LogError("Team member creation failed in SQL Server ({Tipo}).", exception.GetType().Name);
+                return Problem(503, Unavailable);
+            }
         }).RequireAuthorization(ApiAuthentication.AlertaAdministradorPolicy);
 
         return app;

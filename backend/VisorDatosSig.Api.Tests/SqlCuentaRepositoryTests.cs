@@ -128,7 +128,7 @@ public sealed class SqlCuentaRepositoryTests : IAsyncLifetime
         Assert.Equal(VinculoLocalResultado.LocalVinculadaAOtraCuenta, await repository.VincularLocalAsync(otra.Id, 1, default));
         Assert.Equal(luis.Id, (await repository.FindByUsuarioLocalAsync(1, default))!.Id);
 
-        var page = await repository.ListAsync("luis", 1, 10, default);
+        var page = await repository.ListAsync("luis", null, 1, 10, default);
         Assert.Equal(1, page.Total);
         Assert.Equal(luis.Id, Assert.Single(page.Items).Id);
     }
@@ -187,6 +187,36 @@ public sealed class SqlCuentaRepositoryTests : IAsyncLifetime
         Assert.Equal(VinculoLocalResultado.LocalVinculadaAOtraCuenta, again);
         Assert.Null(none);
         Assert.Equal(cuenta.Id, (await repository.FindByUsuarioLocalAsync(2, default))!.Id);
+    }
+
+    [SqlServerContainerFact]
+    public async Task An_administrator_creates_a_team_member_with_local_user_and_account_in_one_step_and_google_claims_it_by_email()
+    {
+        var repository = new SqlCuentaRepository(configuration);
+        var now = DateTimeOffset.UtcNow;
+        var admin = await repository.UpsertGoogleAsync(new GoogleIdentity("sub-i-admin", "i-admin@example.com", true, "Admin"), now, default);
+        var integrante = new NuevoIntegrante("marta.rios@example.com", "Marta Ríos", "marta.rios@example.com", "Cuadrilla-Segura-2026!");
+
+        var (resultado, cuenta, idUsuario) = await repository.CrearIntegranteAsync(integrante, [RolesAlerta.Cuadrilla], admin.Id, now, default);
+
+        Assert.Equal(ResultadoIntegrante.Creado, resultado);
+        Assert.Equal(("marta.rios@example.com", "Marta Ríos", (int?)idUsuario, (string?)null), (cuenta!.Email, cuenta.Nombre, cuenta.IdUsuarioLocal, cuenta.GoogleSub));
+        Assert.Equal([RolesAlerta.Cuadrilla], cuenta.Roles);
+        Assert.Equal(1, await Count($"SELECT COUNT(*) FROM dbo.CuentaRolesHistorial WHERE IdCuenta = @id AND Rol = 'Cuadrilla' AND Accion = 'Asignado' AND AsignadoPor = '{admin.Id.ToString().ToLowerInvariant()}'", cuenta.Id));
+        Assert.Equal("1", await Scalar($"SELECT COUNT(*) FROM dbo.Usuarios WHERE IdUsuario = {idUsuario} AND Login = N'marta.rios@example.com' AND Nombre = N'Marta Ríos' AND Activo = 1 AND Iteraciones = {UserManagementService.PasswordIterations}"));
+
+        // Duplicates change nothing.
+        var usuarios = await Scalar("SELECT COUNT(*) FROM dbo.Usuarios");
+        Assert.Equal(ResultadoIntegrante.LoginExistente, (await repository.CrearIntegranteAsync(integrante with { Email = "otra@example.com", Login = "MARTA.RIOS@example.com" }, [RolesAlerta.Cuadrilla], admin.Id, now, default)).Resultado);
+        Assert.Equal(ResultadoIntegrante.EmailExistente, (await repository.CrearIntegranteAsync(integrante with { Email = "I-ADMIN@example.com", Login = "otro.login" }, [RolesAlerta.Cuadrilla], admin.Id, now, default)).Resultado);
+        Assert.Equal(usuarios, await Scalar("SELECT COUNT(*) FROM dbo.Usuarios"));
+
+        var cuadrillas = await repository.ListAsync(null, RolesAlerta.Cuadrilla, 1, 10, default);
+        Assert.Equal(cuenta.Id, Assert.Single(cuadrillas.Items).Id);
+
+        var google = await repository.UpsertGoogleAsync(new GoogleIdentity("sub-marta", "Marta.Rios@example.com", true, "Marta"), now, default);
+        Assert.Equal(cuenta.Id, google.Id);
+        Assert.Equal([RolesAlerta.Cuadrilla], google.Roles);
     }
 
     [SqlServerContainerFact]

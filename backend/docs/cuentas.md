@@ -124,7 +124,7 @@ aplicar la misma regla.
 
 ## Equipo: Google o cuenta local (D30, V31)
 
-"El equipo entra al panel con Google o con su cuenta local." Tres caminos al vínculo:
+"El equipo entra al panel con Google o con su cuenta local." Cuatro caminos al vínculo:
 
 1. **La propia persona (con Google):** entra con Google, una administradora le
    asigna un rol del equipo y ella llama `POST /api/cuentas/yo/vincular-local` con
@@ -137,6 +137,31 @@ aplicar la misma regla.
    Crea una cuenta sin `GoogleSub` ni correo, con el nombre del usuario local,
    vinculada y con esos roles (al menos uno del equipo). Si esa persona entra
    después con Google obtiene otra cuenta (ciudadana); no se fusionan.
+4. **Una administradora crea un integrante nuevo en un paso (T51, S27):**
+   `POST /api/admin/cuentas/equipo` con
+   `{ "email": "...", "nombre": "...", "login": "...", "password": "...", "roles": ["Cuadrilla"] }`.
+   En una sola transacción crea el usuario local (`dbo.Usuarios`, activo, sin roles ni
+   menús del módulo de agua, contraseña con el mismo hash PBKDF2 de todo usuario local) y
+   la cuenta de Alerta vinculada a él, con el correo en minúsculas (no verificado), el
+   nombre y los roles, asignados por la administradora (`CuentaRoles.AsignadoPor`,
+   `CuentaRolesHistorial` y el log `AlertaTeamMemberCreated`, que nunca lleva la
+   contraseña). Sin `login`, el usuario local es el correo; sin `roles`, `Cuadrilla`.
+   La persona entra con ese usuario y contraseña (`POST /api/auth/alerta/local`) o con
+   Google usando el mismo correo verificado: Google toma una cuenta por correo **solo**
+   si está vinculada a un usuario local y todavía no tiene identidad de Google (la regla
+   de a7ea17d, sin cambios), y esta lo está. Al entrar con Google, el correo y el nombre
+   pasan a ser los de su cuenta de Google.
+   Validación (400, mensaje exacto): «Indicá un correo válido.»; «Indicá el nombre de la
+   persona (hasta 120 caracteres).»; «El usuario local debe tener de 1 a 50 caracteres y
+   no puede ser admin, Juan ni Pedro. Si lo dejás vacío se usa el correo.» (un correo de
+   más de 50 caracteres necesita un `login`); «La contraseña inicial necesita al menos 16
+   caracteres, con mayúscula, minúscula, número y símbolo.» (la misma política que
+   `ADMIN_PASSWORD` y `--create-admin`); rol inválido o sin rol del equipo, como en
+   `POST /api/admin/cuentas/local`. Duplicados (409, no cambia nada): «Ya existe un
+   usuario local con ese nombre de usuario. Elegí otro o vinculá ese usuario a una cuenta
+   existente.» y «Ya existe una cuenta de Alerta Cruceña con ese correo. Buscala en la
+   lista y asignale los roles desde ahí.» (sin distinguir mayúsculas). Para alguien que ya
+   entró con Google, el camino es asignarle el rol con `PUT /api/admin/cuentas/{id}/roles`.
 
 Una cuenta local solo se vincula a una cuenta (`409` si ya está vinculada a otra).
 Desde entonces `POST /api/auth/alerta/local` con las credenciales locales abre la
@@ -182,10 +207,11 @@ endpoints que verifican credenciales locales.
 | `GET /api/cuentas/yo` | Cuenta | Datos propios y roles (nunca el `sub` de Google). |
 | `DELETE /api/cuentas/yo` | Cuenta | 204; 409 si es la última administradora activa; 503 si falla un paso (la cuenta sigue activa y se puede reintentar). |
 | `POST /api/cuentas/yo/vincular-local` | Validador, Cuadrilla o Administrador; límite por cuenta | 200; 400 credenciales; 409 ya vinculada; 429 demasiados intentos fallidos. |
-| `GET /api/admin/cuentas?q=&page=&pageSize=` | Administrador | Cuentas no eliminadas, más nuevas primero. |
+| `GET /api/admin/cuentas?q=&rol=&page=&pageSize=` | Administrador | Cuentas no eliminadas, más nuevas primero. `rol` (T51; `Cuadrilla`, `Validador`, `Administrador` o `Ciudadano`, sin distinguir mayúsculas) deja solo las cuentas con ese rol; un rol inválido responde 400. |
 | `PUT /api/admin/cuentas/{id}/roles` | Administrador | `{ "roles": [...] }` reemplaza los roles; 400 rol inválido o lista vacía; 404 cuenta inexistente o eliminada; 409 si la persona se quita a sí misma `Administrador` o si no quedaría ninguna administradora activa. Queda registrado quién asignó (`AsignadoPor`, `CuentaRolesHistorial` y el log `AlertaRolesAssigned`). |
 | `GET /api/admin/cuentas/{id}/historial-roles` | Administrador | `{ items: [{ rol, accion, asignadoPor, fecha }] }`, del más antiguo al más nuevo (también de cuentas eliminadas); 404 cuenta inexistente. |
 | `PUT /api/admin/cuentas/{id}/usuario-local` | Administrador | `{ "login": "..." }` vincula un usuario local activo; 200; 400 sin usuario; 404 usuario local o cuenta inexistente; 409 la cuenta no tiene rol del equipo, ya está vinculada a otro usuario, o el usuario ya está vinculado a otra cuenta. |
+| `POST /api/admin/cuentas/equipo` | Administrador | `{ "email", "nombre", "login"?, "password", "roles"? }` crea el usuario local y la cuenta vinculada en una transacción (camino 4 de arriba); 201 con la cuenta; 400 validación; 409 usuario local o correo ya usados. |
 | `POST /api/admin/cuentas/local` | Administrador | `{ "login": "...", "roles": [...] }` crea una cuenta del equipo sin Google; 201; 400 sin usuario, rol inválido o sin rol del equipo; 404 usuario local inexistente; 409 el usuario ya está vinculado. |
 
 ## Eliminación de cuenta (D19, §14, V21)
@@ -236,7 +262,7 @@ después de `UseAuthorization()`. No limita solicitudes sin cuenta.
 ## Pruebas
 
 - Sin SQL Server: `GoogleAuthEndpointTests`, `CuentaEndpointTests`,
-  `AdministradoresInicialesTests`, `AdministradorEntornoTests`, `AdminCuentaLocalTests`, `UltimoAdministradorTests`,
+  `AdministradoresInicialesTests`, `AdministradorEntornoTests`, `AdminCuentaLocalTests`, `AdminIntegranteEquipoTests`, `UltimoAdministradorTests`,
   `LogoutDispositivoTests`,
   `LoginThrottleTests`, `LocalLoginRegressionTests`, `GoogleSigningKeysTests`,
   `CuentasScriptTests` (JWKS falso y repositorio en memoria).
