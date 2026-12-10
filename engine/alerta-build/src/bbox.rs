@@ -22,6 +22,14 @@ impl BBox {
         ne: Coord::new(-177_200_000, -631_000_000),
     };
 
+    /// Gran Santa Cruz 2026–2027 (anillos exteriores, Plan 3000, Villa 1.º de Mayo,
+    /// Pampa de la Isla, Virgen de Luján, Cotoca, Warnes, La Guardia norte, Paurito y
+    /// Urubó/Porongo): sur −17,98, oeste −63,36, norte −17,50, este −63,00.
+    pub const GRAN_SANTA_CRUZ: Self = Self {
+        sw: Coord::new(-179_800_000, -633_600_000),
+        ne: Coord::new(-175_000_000, -630_000_000),
+    };
+
     /// Crea el rectángulo desde grados. `None` si algún valor no es válido o
     /// sur > norte u oeste > este.
     pub fn from_degrees(south: f64, west: f64, north: f64, east: f64) -> Option<Self> {
@@ -78,8 +86,14 @@ impl fmt::Display for BBox {
 impl FromStr for BBox {
     type Err = String;
 
-    /// `sur,oeste,norte,este` en grados decimales.
+    /// `sur,oeste,norte,este` en grados decimales, o los alias `santa-cruz` y
+    /// `gran-santa-cruz`.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "santa-cruz" | "santa_cruz" => return Ok(Self::SANTA_CRUZ),
+            "gran-santa-cruz" | "gran_santa_cruz" => return Ok(Self::GRAN_SANTA_CRUZ),
+            _ => {}
+        }
         let parts: Vec<f64> = s
             .split(',')
             .map(|p| p.trim().parse::<f64>())

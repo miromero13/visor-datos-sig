@@ -40,6 +40,10 @@ namespace AlertaCore.Native
         /// </summary>
         public const uint ALERTA_H3_GRID_DISK_MAX_K = 10;
         /// <summary>
+        ///  Cantidad máxima de celdas devueltas por [`alerta_h3_cells_in_bbox`].
+        /// </summary>
+        public const nuint ALERTA_H3_BBOX_MAX_CELLS = 50000;
+        /// <summary>
         ///  Máximo de vértices del contorno de una celda H3 ([`alerta_h3_cell_boundary`]).
         /// </summary>
         public const nuint ALERTA_H3_MAX_BOUNDARY = 10;
@@ -288,6 +292,25 @@ namespace AlertaCore.Native
         /// </summary>
         [DllImport(__DllName, EntryPoint = "alerta_h3_cell_boundary", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern AlertaStatus alerta_h3_cell_boundary(ulong cell, AlertaCoord* out_center, AlertaCoord* out_vertices, nuint cap, nuint* out_len);
+
+        /// <summary>
+        ///  Celdas H3 de `resolution` (0..=15) cuyo centro cae dentro del rectángulo WGS84
+        ///  `[south, north] × [west, east]` (grados × 10⁷), en orden ascendente de índice.
+        ///  Si el rectángulo es más chico que una celda y no encierra ningún centro, devuelve la
+        ///  celda que contiene el centro del rectángulo. Limita el resultado a `max_cells`
+        ///  (1..=[`ALERTA_H3_BBOX_MAX_CELLS`]).
+        ///
+        ///  Usa el mismo patrón de dimensionado que [`alerta_h3_grid_disk`]: llamar primero con
+        ///  `cap = 0` devuelve `BufferTooSmall` y escribe en `*out_len` la cantidad necesaria.
+        ///
+        ///  # Safety
+        ///
+        ///  `out_len` debe ser nulo o válido para escribir un `usize` alineado; `out_buf` debe
+        ///  ser nulo o apuntar a `cap` `u64` escribibles y alineados que no se solapen con
+        ///  `out_len`.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "alerta_h3_cells_in_bbox", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern AlertaStatus alerta_h3_cells_in_bbox(int south_e7, int west_e7, int north_e7, int east_e7, byte resolution, nuint max_cells, ulong* out_buf, nuint cap, nuint* out_len);
 
         /// <summary>
         ///  Getis-Ord Gi* (`alerta_core::stats::gi_star`) sobre `len` celdas H3 de la misma

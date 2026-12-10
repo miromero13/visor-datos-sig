@@ -31,7 +31,8 @@ public sealed class DatabaseScriptRunner(IConfiguration configuration)
         "18_Analisis.sql",
         "19_Alerta_Lluvia.sql",
         "20_Notificaciones_Outbox.sql",
-        "21_Scripts_Aplicados.sql"
+        "21_Scripts_Aplicados.sql",
+        "22_Catalogo_Servicios_Y_Hexagonos.sql"
     ];
 
     internal static IReadOnlyList<string> Scripts => ScriptFiles;

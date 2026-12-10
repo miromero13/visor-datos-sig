@@ -97,6 +97,59 @@ public static unsafe class AlertaH3
         return (new Coord(center.lat_e7, center.lon_e7), vertices);
     }
 
+    /// <summary>Cantidad máxima de celdas H3 permitida por <see cref="CellsInBBox"/>.</summary>
+    public const int BBoxMaxCells = (int)N.NativeMethods.ALERTA_H3_BBOX_MAX_CELLS;
+
+    /// <summary>
+    /// Celdas H3 de <paramref name="resolution"/> (0..15) cuyo centro cae dentro del rectángulo
+    /// WGS84 <c>[south, north] × [west, east]</c>, ordenadas ascendentemente.
+    /// </summary>
+    public static IReadOnlyList<ulong> CellsInBBox(
+        double south,
+        double west,
+        double north,
+        double east,
+        byte resolution,
+        int maxCells = 10_000)
+    {
+        if (maxCells <= 0 || maxCells > BBoxMaxCells)
+        {
+            throw new AlertaException(
+                AlertaErrorCode.InvalidArgument,
+                $"maxCells inválido: {maxCells} (rango 1..{BBoxMaxCells})");
+        }
+
+        var southE7 = ToE7(south, MaxLatE7, "sur");
+        var westE7 = ToE7(west, MaxLonE7, "oeste");
+        var northE7 = ToE7(north, MaxLatE7, "norte");
+        var eastE7 = ToE7(east, MaxLonE7, "este");
+
+        nuint len;
+        var status = N.NativeMethods.alerta_h3_cells_in_bbox(
+            southE7, westE7, northE7, eastE7, resolution, (nuint)maxCells, null, 0, &len);
+        if (status != N.AlertaStatus.BufferTooSmall)
+        {
+            Interop.Check(status);
+        }
+
+        var cells = new ulong[checked((int)len)];
+        nuint written;
+        fixed (ulong* buf = cells)
+        {
+            Interop.Check(N.NativeMethods.alerta_h3_cells_in_bbox(
+                southE7, westE7, northE7, eastE7, resolution, (nuint)maxCells, buf, (nuint)cells.Length, &written));
+        }
+
+        if (written != len)
+        {
+            throw new AlertaException(
+                AlertaErrorCode.Panic,
+                $"alerta_h3_cells_in_bbox: {written} celdas, se esperaban {len}");
+        }
+
+        return cells.AsReadOnly();
+    }
+
     private static int ToE7(double degrees, double maxE7, string name)
     {
         if (!double.IsFinite(degrees))

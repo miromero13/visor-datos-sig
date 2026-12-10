@@ -390,10 +390,19 @@ async fn load_tx(c: &mut DbClient, input: &LoadInput<'_>) -> Result<LoadResult, 
         q.execute(c).await?;
     }
 
-    c.simple_query("DELETE FROM dbo.Servicios; DELETE FROM dbo.RedDrenaje;")
-        .await?
-        .into_results()
-        .await?;
+    // Si el script 22 ya corrió, solo reemplazamos filas cargadas desde `.osm.pbf` sin
+    // verificación manual; las cargas manuales y sincronizadas/verificadas se preservan.
+    c.simple_query(
+        "IF COL_LENGTH(N'dbo.Servicios', N'Origen') IS NOT NULL \
+            AND COL_LENGTH(N'dbo.Servicios', N'VerificadoManual') IS NOT NULL \
+            EXEC(N'DELETE FROM dbo.Servicios WHERE Origen = ''OsmPbf'' AND VerificadoManual = 0;'); \
+         ELSE \
+            DELETE FROM dbo.Servicios; \
+         DELETE FROM dbo.RedDrenaje;",
+    )
+    .await?
+    .into_results()
+    .await?;
     // Las tablas temporales se crean en la sesión (no dentro de sp_executesql) para que
     // las consultas parametrizadas las vean.
     c.simple_query(TEMP_TABLES).await?.into_results().await?;
@@ -444,9 +453,20 @@ async fn load_tx(c: &mut DbClient, input: &LoadInput<'_>) -> Result<LoadResult, 
         .await?
         .into_results()
         .await?;
+    c.simple_query(
+        "CREATE TABLE #CargaServicios (\
+            OsmId BIGINT NOT NULL, \
+            OsmTipo CHAR(1) NOT NULL, \
+            Tipo VARCHAR(32) NOT NULL, \
+            Nombre NVARCHAR(255) NULL, \
+            Geom GEOMETRY NOT NULL);",
+    )
+    .await?
+    .into_results()
+    .await?;
     insert_rows(
         c,
-        "dbo.Servicios (OsmId, OsmTipo, Tipo, Nombre, Geom)",
+        "#CargaServicios (OsmId, OsmTipo, Tipo, Nombre, Geom)",
         "(@{}, @{}, @{}, @{}, geometry::STGeomFromText(@{}, 4326))",
         5,
         n.services.iter(),
@@ -459,13 +479,35 @@ async fn load_tx(c: &mut DbClient, input: &LoadInput<'_>) -> Result<LoadResult, 
         },
     )
     .await?;
-    // Fuente y fecha de los servicios (D8) si el script 18 ya agregó las columnas; SQL
-    // dinámico porque el lote no compila si la columna todavía no existe.
+    c.simple_query(
+        "INSERT INTO dbo.Servicios (OsmId, OsmTipo, Tipo, Nombre, Geom) \
+         SELECT c.OsmId, c.OsmTipo, c.Tipo, c.Nombre, c.Geom \
+         FROM #CargaServicios c \
+         WHERE NOT EXISTS (\
+             SELECT 1 FROM dbo.Servicios s \
+             WHERE s.OsmTipo = c.OsmTipo AND s.OsmId = c.OsmId\
+         ); \
+         DROP TABLE #CargaServicios;",
+    )
+    .await?
+    .into_results()
+    .await?;
+    // Fuente y fecha de los servicios (D8) solo para registros `OsmPbf` no verificados
+    // manualmente (cuando existe el esquema 22); SQL dinámico por compatibilidad previa.
     let mut q = Query::new(
         "IF COL_LENGTH(N'dbo.Servicios', N'Fuente') IS NOT NULL \
-         EXEC sp_executesql N'UPDATE dbo.Servicios SET Fuente = @f, \
-         FechaFuente = CONVERT(datetime2(0), @d, 120)', \
-         N'@f NVARCHAR(300), @d VARCHAR(19)', @f = @P1, @d = @P2;",
+         BEGIN \
+             IF COL_LENGTH(N'dbo.Servicios', N'Origen') IS NOT NULL \
+                AND COL_LENGTH(N'dbo.Servicios', N'VerificadoManual') IS NOT NULL \
+                 EXEC sp_executesql N'UPDATE dbo.Servicios SET Fuente = @f, \
+                 FechaFuente = CONVERT(datetime2(0), @d, 120) \
+                 WHERE Origen = ''OsmPbf'' AND VerificadoManual = 0', \
+                 N'@f NVARCHAR(300), @d VARCHAR(19)', @f = @P1, @d = @P2; \
+             ELSE \
+                 EXEC sp_executesql N'UPDATE dbo.Servicios SET Fuente = @f, \
+                 FechaFuente = CONVERT(datetime2(0), @d, 120)', \
+                 N'@f NVARCHAR(300), @d VARCHAR(19)', @f = @P1, @d = @P2; \
+         END;",
     );
     q.bind(crate::servicios::source_text(&input.source_name));
     q.bind(date.clone());
@@ -596,13 +638,27 @@ pub fn load_services(
             .await?;
         let date = sql_datetime(snapshot_unix);
         let result = async {
-            c.simple_query("DELETE FROM dbo.Servicios WHERE Tipo IN ('Hospital', 'Bomberos');")
-                .await?
-                .into_results()
-                .await?;
+            c.simple_query(
+                "IF COL_LENGTH(N'dbo.Servicios', N'Origen') IS NOT NULL \
+                    AND COL_LENGTH(N'dbo.Servicios', N'VerificadoManual') IS NOT NULL \
+                    EXEC(N'DELETE FROM dbo.Servicios WHERE Tipo IN (''Hospital'', ''Bomberos'') AND Origen = ''OsmPbf'' AND VerificadoManual = 0;'); \
+                 ELSE \
+                    DELETE FROM dbo.Servicios WHERE Tipo IN ('Hospital', 'Bomberos'); \
+                 CREATE TABLE #CargaServicios (\
+                    OsmId BIGINT NOT NULL, \
+                    OsmTipo CHAR(1) NOT NULL, \
+                    Tipo VARCHAR(32) NOT NULL, \
+                    Nombre NVARCHAR(255) NULL, \
+                    Geom GEOMETRY NOT NULL, \
+                    Fuente NVARCHAR(300) NULL, \
+                    FechaFuente DATETIME2(0) NULL);",
+            )
+            .await?
+            .into_results()
+            .await?;
             insert_rows(
                 &mut c,
-                "dbo.Servicios (OsmId, OsmTipo, Tipo, Nombre, Geom, Fuente, FechaFuente)",
+                "#CargaServicios (OsmId, OsmTipo, Tipo, Nombre, Geom, Fuente, FechaFuente)",
                 "(@{}, @{}, @{}, @{}, geometry::STGeomFromText(@{}, 4326), @{}, \
                  CONVERT(datetime2(0), @{}, 120))",
                 7,
@@ -617,7 +673,21 @@ pub fn load_services(
                     q.bind(date.clone());
                 },
             )
-            .await
+            .await?;
+            c.simple_query(
+                "INSERT INTO dbo.Servicios (OsmId, OsmTipo, Tipo, Nombre, Geom, Fuente, FechaFuente) \
+                 SELECT c.OsmId, c.OsmTipo, c.Tipo, c.Nombre, c.Geom, c.Fuente, c.FechaFuente \
+                 FROM #CargaServicios c \
+                 WHERE NOT EXISTS (\
+                     SELECT 1 FROM dbo.Servicios s \
+                     WHERE s.OsmTipo = c.OsmTipo AND s.OsmId = c.OsmId\
+                 ); \
+                 DROP TABLE #CargaServicios;",
+            )
+            .await?
+            .into_results()
+            .await?;
+            Ok::<(), DbError>(())
         }
         .await;
         match result {

@@ -50,6 +50,8 @@ pub const ALERTA_ACCESS_H3_RESOLUTION: u8 = 9;
 pub const ALERTA_DBSCAN_NOISE: i64 = -1;
 /// `k` máximo de [`alerta_h3_grid_disk`] (331 celdas como mucho).
 pub const ALERTA_H3_GRID_DISK_MAX_K: u32 = 10;
+/// Cantidad máxima de celdas devueltas por [`alerta_h3_cells_in_bbox`].
+pub const ALERTA_H3_BBOX_MAX_CELLS: usize = 50_000;
 /// Máximo de vértices del contorno de una celda H3 ([`alerta_h3_cell_boundary`]).
 pub const ALERTA_H3_MAX_BOUNDARY: usize = 10;
 /// Máximo de anillos de vecindad de [`alerta_gi_star`].
@@ -1271,6 +1273,159 @@ pub unsafe extern "C" fn alerta_h3_cell_boundary(
     })
 }
 
+/// Celdas H3 de `resolution` (0..=15) cuyo centro cae dentro del rectángulo WGS84
+/// `[south, north] × [west, east]` (grados × 10⁷), en orden ascendente de índice.
+/// Si el rectángulo es más chico que una celda y no encierra ningún centro, devuelve la
+/// celda que contiene el centro del rectángulo. Limita el resultado a `max_cells`
+/// (1..=[`ALERTA_H3_BBOX_MAX_CELLS`]).
+///
+/// Usa el mismo patrón de dimensionado que [`alerta_h3_grid_disk`]: llamar primero con
+/// `cap = 0` devuelve `BufferTooSmall` y escribe en `*out_len` la cantidad necesaria.
+///
+/// # Safety
+///
+/// `out_len` debe ser nulo o válido para escribir un `usize` alineado; `out_buf` debe
+/// ser nulo o apuntar a `cap` `u64` escribibles y alineados que no se solapen con
+/// `out_len`.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn alerta_h3_cells_in_bbox(
+    south_e7: i32,
+    west_e7: i32,
+    north_e7: i32,
+    east_e7: i32,
+    resolution: u8,
+    max_cells: usize,
+    out_buf: *mut u64,
+    cap: usize,
+    out_len: *mut usize,
+) -> AlertaStatus {
+    guard(|| {
+        if out_len.is_null() {
+            return fail(AlertaStatus::NullArgument, "out_len es nulo");
+        }
+        if cap > 0 && out_buf.is_null() {
+            return fail(AlertaStatus::NullArgument, "out_buf es nulo con cap > 0");
+        }
+        let sw = Coord::new(south_e7, west_e7);
+        let ne = Coord::new(north_e7, east_e7);
+        if !sw.is_valid() || !ne.is_valid() || south_e7 > north_e7 || west_e7 > east_e7 {
+            return fail(
+                AlertaStatus::InvalidCoord,
+                "rectángulo inválido: coordenadas fuera de rango o sur > norte / oeste > este",
+            );
+        }
+        let Ok(res) = h3o::Resolution::try_from(resolution) else {
+            return fail(
+                AlertaStatus::InvalidArgument,
+                format!("resolución H3 inválida: {resolution}"),
+            );
+        };
+        if max_cells == 0 || max_cells > ALERTA_H3_BBOX_MAX_CELLS {
+            return fail(
+                AlertaStatus::InvalidArgument,
+                format!(
+                    "max_cells inválido: {max_cells} (rango 1..={ALERTA_H3_BBOX_MAX_CELLS})"
+                ),
+            );
+        }
+
+        let south = sw.lat_deg();
+        let west = sw.lon_deg();
+        let north = ne.lat_deg();
+        let east = ne.lon_deg();
+        let mid_lat = (south + north) * 0.5;
+        let mid_lon = (west + east) * 0.5;
+
+        // Margen de exploración de ~1 celda para no cortar BFS en bordes diagonales.
+        let edge_deg = (res.edge_length_km() / 111.0).max(0.002);
+        let pad_lat = edge_deg * 2.5;
+        let pad_lon = (edge_deg * 2.5) / mid_lat.to_radians().cos().abs().max(0.2);
+
+        let seeds = [
+            (mid_lat, mid_lon),
+            (south, west),
+            (south, east),
+            (north, west),
+            (north, east),
+            (south, mid_lon),
+            (north, mid_lon),
+            (mid_lat, west),
+            (mid_lat, east),
+        ];
+
+        let mut visited = std::collections::HashSet::<h3o::CellIndex>::new();
+        let mut queue = std::collections::VecDeque::<h3o::CellIndex>::new();
+        for (lat, lon) in seeds {
+            if let Ok(ll) = h3o::LatLng::new(lat, lon) {
+                let cell = ll.to_cell(res);
+                if visited.insert(cell) {
+                    queue.push_back(cell);
+                }
+            }
+        }
+
+        let max_visited = max_cells.saturating_mul(4).saturating_add(256);
+        let mut cells = Vec::<u64>::new();
+        while let Some(cell) = queue.pop_front() {
+            let ll = h3o::LatLng::from(cell);
+            let lat = ll.lat();
+            let lon = ll.lng();
+            if lat >= south && lat <= north && lon >= west && lon <= east {
+                cells.push(u64::from(cell));
+                if cells.len() > max_cells {
+                    return fail(
+                        AlertaStatus::InvalidArgument,
+                        format!("el rectángulo supera el máximo de {max_cells} celdas H3"),
+                    );
+                }
+            }
+            for neighbor in cell.grid_disk::<Vec<_>>(1) {
+                if !visited.insert(neighbor) {
+                    continue;
+                }
+                if visited.len() > max_visited {
+                    return fail(
+                        AlertaStatus::InvalidArgument,
+                        format!("el rectángulo supera el máximo de {max_cells} celdas H3"),
+                    );
+                }
+                let nll = h3o::LatLng::from(neighbor);
+                if nll.lat() >= south - pad_lat
+                    && nll.lat() <= north + pad_lat
+                    && nll.lng() >= west - pad_lon
+                    && nll.lng() <= east + pad_lon
+                {
+                    queue.push_back(neighbor);
+                }
+            }
+        }
+
+        if cells.is_empty()
+            && let Ok(ll) = h3o::LatLng::new(mid_lat, mid_lon)
+        {
+            cells.push(u64::from(ll.to_cell(res)));
+        }
+
+        cells.sort_unstable();
+        cells.dedup();
+        let len = cells.len();
+        // SAFETY: `out_len` no es nulo (se comprobó) y por contrato es válido.
+        unsafe { write_out(out_len, len, "out_len") }?;
+        if cap < len {
+            return fail(
+                AlertaStatus::BufferTooSmall,
+                format!("búfer chico: hacen falta {len} celdas, cap = {cap}"),
+            );
+        }
+        // SAFETY: `cap >= len >= 1`, así que `out_buf` no es nulo y tiene `cap` `u64`
+        // escribibles que no se solapan con `cells` ni con `out_len`.
+        let out = unsafe { std::slice::from_raw_parts_mut(out_buf, len) };
+        out.copy_from_slice(&cells);
+        Ok(AlertaStatus::Ok)
+    })
+}
+
 /// Getis-Ord Gi* (`alerta_core::stats::gi_star`) sobre `len` celdas H3 de la misma
 /// resolución con sus valores (conteos), con vecindad de `rings` anillos
 /// (0..=[`ALERTA_GI_STAR_MAX_RINGS`]). Escribe en `out` (de `len` elementos,
@@ -1865,5 +2020,65 @@ mod tests {
         unsafe { alerta_route_free(route) };
         // SAFETY: `g` viene de esta biblioteca y no se liberó.
         unsafe { alerta_graph_free(g) };
+    }
+
+    #[test]
+    fn h3_cells_in_bbox_matches_santa_cruz_and_enforces_limits() {
+        let mut len = 0usize;
+        // BBox chico en Santa Cruz centro (~2 km × 2 km).
+        // SAFETY: `len` es una variable local válida; `out_buf` nulo con `cap = 0` es válido.
+        let status = unsafe {
+            alerta_h3_cells_in_bbox(
+                -177_900_000,
+                -631_900_000,
+                -177_700_000,
+                -631_700_000,
+                9,
+                1_000,
+                ptr::null_mut(),
+                0,
+                &mut len,
+            )
+        };
+        assert_eq!(status, AlertaStatus::BufferTooSmall);
+        assert!((30..=80).contains(&len), "cantidad esperada ~45, obtenida {len}");
+
+        let mut buf = vec![0u64; len];
+        let mut written = 0usize;
+        // SAFETY: `buf` tiene `len` elementos escribibles y `written` es local.
+        let status = unsafe {
+            alerta_h3_cells_in_bbox(
+                -177_900_000,
+                -631_900_000,
+                -177_700_000,
+                -631_700_000,
+                9,
+                1_000,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut written,
+            )
+        };
+        assert_eq!(status, AlertaStatus::Ok);
+        assert_eq!(written, len);
+        assert!(buf.windows(2).all(|w| w[0] < w[1]));
+
+        // Límite superado devuelve InvalidArgument.
+        let mut over = 0usize;
+        // SAFETY: `over` es una variable local válida.
+        let status = unsafe {
+            alerta_h3_cells_in_bbox(
+                -178_600_000,
+                -632_400_000,
+                -177_200_000,
+                -631_000_000,
+                9,
+                100,
+                ptr::null_mut(),
+                0,
+                &mut over,
+            )
+        };
+        assert_eq!(status, AlertaStatus::InvalidArgument);
     }
 }

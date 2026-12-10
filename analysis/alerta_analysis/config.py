@@ -8,6 +8,10 @@ from dataclasses import dataclass, field
 # Fuente: docs/fair/etapa-0/contrato-red-vial.md (rectángulo de docs/fair/mapas-osm/ciudad.json).
 SANTA_CRUZ_BBOX = (-63.24, -17.86, -63.10, -17.72)
 
+# Gran Santa Cruz 2026–2027 (anillos exteriores, Plan 3000, Villa 1.º de Mayo, Pampa de la Isla,
+# Virgen de Luján, Cotoca, Warnes, La Guardia norte, Paurito y Urubó/Porongo), EPSG:4326.
+GRAN_SANTA_CRUZ_BBOX = (-63.36, -17.98, -63.00, -17.50)
+
 # Cuadrícula de análisis: UTM 20S (EPSG:32720), la proyección de medición del proyecto (§12), a 20 m.
 # 20 m es la resolución nativa de B11 (SWIR, la banda que define el NDBI) y de la máscara SCL, así que
 # el NDBI no gana detalle real a 10 m; en Sentinel-1 (RTC de 10 m) el promedio a 20 m reduce el moteado

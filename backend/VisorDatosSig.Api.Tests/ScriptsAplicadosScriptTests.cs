@@ -11,11 +11,11 @@ public sealed class ScriptsAplicadosScriptTests
     private static string Script => File.ReadAllText(Path.Combine(ScriptsDirectory, Nombre));
 
     [Fact]
-    public void The_registry_script_runs_last_after_20_Notificaciones_Outbox()
+    public void The_registry_script_runs_after_20_Notificaciones_Outbox_in_order()
     {
         var scripts = DatabaseScriptRunner.Scripts.ToList();
-        Assert.Equal(Nombre, scripts[^1]);
         Assert.Equal(scripts.IndexOf("20_Notificaciones_Outbox.sql") + 1, scripts.IndexOf(Nombre));
+        Assert.Equal("22_Catalogo_Servicios_Y_Hexagonos.sql", scripts[^1]);
         Assert.Equal(scripts.OrderBy(s => s, StringComparer.Ordinal), scripts);
         Assert.True(File.Exists(Path.Combine(ScriptsDirectory, Nombre)));
         Assert.Equal(Nombre, DatabaseScriptRunner.ScriptRegistro);
