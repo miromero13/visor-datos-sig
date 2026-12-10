@@ -1,13 +1,14 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Map as GLMap } from "maplibre-gl";
-import { Crosshair, Minus, Plus, Smartphone } from "lucide-react";
+import { Smartphone } from "lucide-react";
 import { getCatalogo, type CatalogoIncidentes } from "@/Application/Services/alertaPublic";
 import type { ResultadoRuta } from "@/Application/Services/alertaRutas";
 import { AlertaLluviaAviso } from "@/Presentation/Components/Alerta/AlertaLluviaAviso";
 import { AlertaLluviaCompacta } from "@/Presentation/Components/Alerta/AlertaLluviaCompacta";
 import { useAlertaLluvia } from "@/Presentation/Hooks/useAlertaLluvia";
 import { BotonTema } from "@/Presentation/Components/Alerta/BotonTema";
+import { ControlesMapaAlerta } from "@/Presentation/Components/Alerta/ControlesMapaAlerta";
 import { CategoryChips } from "@/Presentation/Components/Alerta/CategoryChips";
 import { PublicIncidentList } from "@/Presentation/Components/Alerta/PublicIncidentList";
 import { RoutePlanner, type Extremo, type PuntoElegido } from "@/Presentation/Components/Alerta/RoutePlanner";
@@ -25,14 +26,13 @@ const COLOR_RUTA = "#2563EB";
 /** Camera padding so `easeTo` centres in the map area the floating chrome leaves visible (Sala design language). */
 const PADDING_ESCRITORIO = { left: 432, right: 0, top: 84, bottom: 0 };
 const ESCRITORIO = "(min-width: 1024px)";
-const BOTON_MAPA = "grid size-9 place-items-center rounded-lg text-[var(--a-texto)] hover:bg-[var(--a-hover)] disabled:opacity-40";
 const PublicAccessibilityPanel = lazy(() => import("@/Presentation/Components/Alerta/PublicAccessibilityPanel"));
 
 /**
  * Public read-only map of Alerta Cruceña at the web root (D24, PT-43): validated and derived incidents of the visible
  * area, category filter, the rain alert (E9.4, T34) and routes only with Google (D40, PT-50). No reporting on the web.
  * Full-bleed map on the map server style of the light/dark theme (T43c), bounded to Bolivia, with floating glass chrome:
- * top bar, one side panel (a bottom sheet below lg) and zoom buttons.
+ * top bar, one side panel (a bottom sheet below lg) and the shared map controls.
  */
 export function AlertaMapPage() {
   const { tema } = useTemaAlerta();
@@ -46,13 +46,14 @@ export function AlertaMapPage() {
   const [destino, setDestino] = useState<PuntoElegido | null>(null);
   const [eligiendo, setEligiendo] = useState<Extremo | null>(null);
   const [resultado, setResultado] = useState<ResultadoRuta | null>(null);
+  const [avisoMapa, setAvisoMapa] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<GLMap | null>(null);
   const eligiendoRef = useRef(eligiendo);
   eligiendoRef.current = eligiendo;
   useEffect(() => { void precargarMapa(estiloMapa); }, [estiloMapa]);
 
-  const { map, error: mapError, styleVersion } = useBaseMap(containerRef, {
+  const { map, lib, error: mapError, styleVersion } = useBaseMap(containerRef, {
     center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat],
     zoom: 12,
     theme: estiloMapa,
@@ -123,8 +124,10 @@ export function AlertaMapPage() {
       style={estiloTema(tema)}
       className={
         `relative h-[100dvh] overflow-hidden ${ui.pagina} ` +
-        // Floating zoom buttons replace MapLibre's; the mandatory attribution stays visible above the bottom sheet.
-        "[&_.maplibregl-ctrl-top-left]:hidden [&_.maplibregl-ctrl-bottom-right]:bottom-[calc(50dvh+0.75rem)] lg:[&_.maplibregl-ctrl-bottom-right]:bottom-0"
+        // Floating map controls replace MapLibre's; the mandatory attribution stays visible above the bottom sheet and,
+        // below lg, clear of the two-column controls at the right (no overlap on phones).
+        "[&_.maplibregl-ctrl-top-left]:hidden [&_.maplibregl-ctrl-bottom-right]:bottom-[calc(50dvh+0.75rem)] max-lg:[&_.maplibregl-ctrl-bottom-right]:right-[108px] " +
+        "lg:[&_.maplibregl-ctrl-bottom-right]:bottom-0"
       }
     >
       <div ref={containerRef} className="absolute inset-0" role="region" aria-label="Mapa de incidentes" />
@@ -209,26 +212,16 @@ export function AlertaMapPage() {
         </div>
       </aside>
 
-      <div role="group" aria-label="Controles del mapa" className={`${ui.vidrio} absolute bottom-[calc(50dvh+2.75rem)] right-2 z-10 flex flex-col gap-1 p-1 lg:bottom-[52px] lg:right-4`}>
-        <button type="button" aria-label="Acercar" className={BOTON_MAPA} disabled={!map} onClick={() => map?.zoomIn()}>
-          <Plus size={16} aria-hidden="true" />
-        </button>
-        <button type="button" aria-label="Alejar" className={BOTON_MAPA} disabled={!map} onClick={() => map?.zoomOut()}>
-          <Minus size={16} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          aria-label="Volver a Santa Cruz"
-          className={BOTON_MAPA}
-          disabled={!map}
-          onClick={() => map?.easeTo({ center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 12 })}
-        >
-          <Crosshair size={16} aria-hidden="true" />
-        </button>
-      </div>
+      <ControlesMapaAlerta map={map} lib={lib} zoomInicio={12} onAviso={setAvisoMapa} className="absolute bottom-[calc(50dvh+1rem)] right-2 z-10 lg:bottom-[52px] lg:right-4" />
 
       <div className="pointer-events-none absolute inset-x-2 top-[124px] z-10 grid justify-items-center gap-2 lg:left-[432px] lg:right-4 lg:top-[84px] [&>*]:pointer-events-auto">
         {eligiendo && <p role="status" className={`${ui.vidrio} m-0 px-4 py-2 text-sm ${ui.acento}`}>Tocá el mapa para elegir el {eligiendo}.</p>}
+        {avisoMapa && (
+          <p role="status" aria-live="polite" className={`${ui.vidrio} m-0 flex items-center gap-3 px-4 py-2 text-sm ${ui.acento}`}>
+            <span>{avisoMapa}</span>
+            <button type="button" className={`${ui.tenue} underline`} onClick={() => setAvisoMapa("")}>Cerrar</button>
+          </p>
+        )}
         {mapError && <p role="alert" className={`${ui.vidrio} m-0 p-3 text-sm text-[var(--a-tinta-peligro)]`}>{mapError}</p>}
       </div>
     </div>

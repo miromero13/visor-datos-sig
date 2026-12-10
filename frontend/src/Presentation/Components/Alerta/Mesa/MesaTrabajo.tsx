@@ -13,7 +13,7 @@ import { LIMITES_BOLIVIA, ZOOM_MINIMO_BOLIVIA } from "@/Infrastructure/Maps/mapS
 import { useBaseMap } from "@/Presentation/Hooks/useBaseMap";
 import { estiloMapaDe, type TemaAlerta } from "@/Presentation/Components/Alerta/temaAlerta";
 import type { RestriccionesMesa } from "@/Presentation/Hooks/useMesaEscenarios";
-import { ControlesMapaMesa, ZOOM_MESA } from "./ControlesMapaMesa";
+import { ControlesMapaAlerta } from "@/Presentation/Components/Alerta/ControlesMapaAlerta";
 import { AccesibilidadServicios, type CapaAccesibilidadMesa } from "./AccesibilidadServicios";
 import { EscenariosGuardados } from "./EscenariosGuardados";
 import { TramosEscenario } from "./TramosEscenario";
@@ -30,6 +30,8 @@ const herramientas: Array<{ id: Herramienta; nombre: string; ayuda: string }> = 
 /** Camera padding so the map centres in the area the floating panels leave visible (tools left, results right). */
 const PADDING_ESCRITORIO = { left: 272, right: 432, top: 84, bottom: 16 };
 const ESCRITORIO = "(min-width: 1024px)";
+/** Zoom of the Mesa when it opens and when you go back to Santa Cruz. */
+const ZOOM_MESA = 13;
 const FACTOR_INVALIDO = "El factor tiene que ser un número de 1 o más (por ejemplo 2 o 1,5).";
 
 interface Props {
@@ -116,7 +118,7 @@ export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, 
   };
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const { map, error: mapError, styleVersion } = useBaseMap(containerRef, {
+  const { map, lib, error: mapError, styleVersion } = useBaseMap(containerRef, {
     center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat],
     zoom: ZOOM_MESA,
     theme: estiloMapaDe(tema),
@@ -215,7 +217,8 @@ export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, 
 
   return (
     <>
-      <div ref={containerRef} className="absolute inset-0" role="region" aria-label="Mapa del escenario" />
+      {/* Below lg the attribution keeps clear of the two-column map controls at the right (no overlap on phones). */}
+      <div ref={containerRef} className="absolute inset-0 max-lg:[&_.maplibregl-ctrl-bottom-right]:right-[108px]" role="region" aria-label="Mapa del escenario" />
 
       <div role="group" aria-label="Vista de la Mesa" className={`${mesa.glass} absolute bottom-[calc(55dvh+0.75rem)] left-2 z-20 flex gap-1 p-1 lg:hidden`}>
         <button type="button" aria-pressed={movil === "herramientas"} className={segmento} onClick={() => setMovil("herramientas")}>Herramientas</button>
@@ -331,7 +334,7 @@ export function MesaTrabajo({ motor, meta, desdeCache, restricciones, instante, 
         <li className="flex items-center gap-2"><span aria-hidden="true" className="h-1 w-4 rounded" style={{ background: COLOR_RUTA }} />Ruta calculada</li>
       </ul>
 
-      <ControlesMapaMesa map={map} className="absolute bottom-[calc(55dvh+5rem)] right-2 z-10 lg:bottom-12 lg:right-[432px]" />
+      <ControlesMapaAlerta map={map} lib={lib} zoomInicio={ZOOM_MESA} onAviso={setAviso} className="absolute bottom-[calc(55dvh+1rem)] right-2 z-10 lg:bottom-12 lg:right-[432px]" />
 
       {mapError && (
         <p role="alert" className={`${mesa.glass} absolute inset-x-2 top-[136px] z-10 m-0 mx-auto w-max max-w-[calc(100%-1rem)] p-3 text-sm text-[var(--a-tinta-peligro)] lg:left-[272px] lg:right-[432px] lg:top-[84px]`}>{mapError}</p>

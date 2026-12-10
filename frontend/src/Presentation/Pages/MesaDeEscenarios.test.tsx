@@ -401,4 +401,18 @@ describe("diseño flotante y temas (T43b, S18-S20)", () => {
     expect(map.zoomOut).toHaveBeenCalledTimes(1);
     expect(map.easeTo).toHaveBeenCalledWith(expect.objectContaining({ zoom: 13 }));
   });
+
+  it("shows the location problems of the map controls in the Mesa notice", async () => {
+    await abrir();
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: { getCurrentPosition: (_ok: unknown, error: (e: { code: number }) => void) => error({ code: 1 }) },
+    });
+    try {
+      fireEvent.click(within(screen.getByRole("group", { name: "Controles del mapa" })).getByRole("button", { name: "Mi ubicación" }));
+    } finally {
+      Reflect.deleteProperty(navigator, "geolocation");
+    }
+    expect(await screen.findByRole("status", { name: "Aviso de la Mesa" })).toHaveTextContent("Permití la ubicación en tu navegador para usar este botón.");
+  });
 });

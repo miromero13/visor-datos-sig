@@ -26,7 +26,7 @@ import { EventosEnVivo } from "./EventosEnVivo";
 import { PaletaComandos, type AccionPaleta } from "./PaletaComandos";
 import { BandejaFiltros } from "./BandejaFiltros";
 import { BandejaLista } from "./BandejaLista";
-import { ControlesMapa } from "./ControlesMapa";
+import { ControlesMapaAlerta } from "@/Presentation/Components/Alerta/ControlesMapaAlerta";
 import { IncidenteDetalle } from "./IncidenteDetalle";
 import { LluviaIsla } from "./LluviaIsla";
 import { LluviaPanel } from "./LluviaPanel";
@@ -93,7 +93,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
   const motor = useMotorSala(deps);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<GLMap | null>(null);
-  const { map, error: mapError, styleVersion } = useBaseMap(containerRef, {
+  const { map, lib, error: mapError, styleVersion } = useBaseMap(containerRef, {
     center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat],
     zoom: 12,
     // Both styles come from the self-hosted map server; the overlays are drawn again on every `styleVersion`.
@@ -241,6 +241,8 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
         "relative h-[100dvh] overflow-hidden bg-[var(--a-fondo)] text-[var(--a-texto)] " +
         // Floating controls replace MapLibre's; the mandatory attribution moves to the visible map area.
         "[&_.maplibregl-ctrl-top-left]:hidden [&_.maplibregl-ctrl-bottom-right]:bottom-[calc(55dvh+3rem)] " +
+        // Below lg the attribution keeps clear of the two-column map controls at the right (no overlap on phones).
+        "max-lg:[&_.maplibregl-ctrl-bottom-right]:right-[108px] " +
         // The attribution sits on glass of the active theme so it stays readable on dark.json and bright.json.
         "[&_.maplibregl-ctrl-attrib]:!bg-[var(--a-vidrio)] [&_.maplibregl-ctrl-attrib]:!text-[var(--a-tenue)] [&_.maplibregl-ctrl-attrib_a]:!text-[var(--a-tenue)] " +
         "[&_.maplibregl-ctrl-attrib]:rounded-md [&_.maplibregl-ctrl-attrib]:border [&_.maplibregl-ctrl-attrib]:border-[var(--a-borde)] " +
@@ -432,7 +434,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor }: { cuent
       />
       <AtajosSala abierta={ayudaAbierta} onCerrar={() => setAyudaAbierta(false)} />
 
-      <ControlesMapa map={map} className="absolute bottom-[calc(55dvh+5rem)] right-2 z-10 lg:bottom-[76px] lg:right-[352px]" />
+      <ControlesMapaAlerta map={map} lib={lib} zoomInicio={12} onAviso={s.setAnuncio} className="absolute bottom-[calc(55dvh+1rem)] right-2 z-10 lg:bottom-[88px] lg:right-[352px]" />
 
       <ul aria-label="Leyenda del mapa" className={`${sala.glass} absolute bottom-4 left-[392px] right-[352px] z-10 m-0 hidden list-none flex-wrap gap-x-4 gap-y-1 px-3 py-2 text-xs lg:flex`}>
         <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: COLOR_ESTADO.Pendiente }} />Pendiente</li>

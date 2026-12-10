@@ -453,6 +453,20 @@ describe("Sala de situación: mapa a pantalla completa y paneles flotantes (T41a
     expect(map.easeTo).toHaveBeenCalledWith({ center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 12 });
   });
 
+  it("announces the location problems of the map controls in the Sala live status", async () => {
+    await abrirSala();
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: { getCurrentPosition: (_ok: unknown, error: (e: { code: number }) => void) => error({ code: 1 }) },
+    });
+    try {
+      fireEvent.click(within(screen.getByRole("group", { name: "Controles del mapa" })).getByRole("button", { name: "Mi ubicación" }));
+    } finally {
+      Reflect.deleteProperty(navigator, "geolocation");
+    }
+    expect(await screen.findByText("Permití la ubicación en tu navegador para usar este botón.")).toHaveAttribute("role", "status");
+  });
+
   it("keeps the map controls disabled until the map exists", async () => {
     render(<MemoryRouter><SalaDeSituacion cuenta={cuenta(["Validador"])} dependenciasMotor={dependenciasMotor()} /></MemoryRouter>);
     await waitFor(() => expect(engine.maps).toHaveLength(1));

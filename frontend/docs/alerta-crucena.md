@@ -114,6 +114,11 @@ En `/`, debajo de los incidentes:
   (`prefers-color-scheme`); la elección se guarda en `localStorage` (`alerta-crucena.tema`) y vale
   para todas las páginas de Alerta. Los colores salen de variables CSS (`temaAlerta.ts`) y el
   mapa cambia entre `bright.json` y `dark.json` del servidor de mapas propio.
+- Controles del mapa (T44): un solo grupo flotante (`ControlesMapaAlerta`) en el mapa público, la
+  Sala y la Mesa: «Acercar», «Alejar», «Orientar al norte» (brújula que gira con el mapa y lo
+  vuelve al norte y plano), «Vista inclinada (3D)», «Mi ubicación» (GPS del navegador; avisa si
+  no hay permiso, si falla o si la ubicación está fuera de Bolivia), «Pantalla completa» (solo si
+  el navegador la permite) y «Volver a Santa Cruz».
 - Límites del mapa (T42): los mapas de Alerta (público, Sala, Mesa) no salen de la extensión de
   `bolivia.pmtiles` del servidor de mapas (`LIMITES_BOLIVIA`, leída de su cabecera PMTiles) ni se
   alejan más que el país entero (`ZOOM_MINIMO_BOLIVIA` = 5). Los mapas del módulo de agua no

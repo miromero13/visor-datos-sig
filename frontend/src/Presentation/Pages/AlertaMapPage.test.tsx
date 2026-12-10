@@ -307,6 +307,22 @@ describe("diseño flotante y temas (T43c, S18-S20)", () => {
     expect(map.easeTo).toHaveBeenCalledWith({ center: [-63.1821, -17.7833], zoom: 12 });
   });
 
+  it("shows the location problems of the map controls in the map status area", async () => {
+    await openMap();
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: { getCurrentPosition: (_ok: unknown, error: (e: { code: number }) => void) => error({ code: 1 }) },
+    });
+    try {
+      fireEvent.click(within(screen.getByRole("group", { name: "Controles del mapa" })).getByRole("button", { name: "Mi ubicación" }));
+    } finally {
+      Reflect.deleteProperty(navigator, "geolocation");
+    }
+    expect(await screen.findByText("Permití la ubicación en tu navegador para usar este botón.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
+    expect(screen.queryByText("Permití la ubicación en tu navegador para usar este botón.")).not.toBeInTheDocument();
+  });
+
   it("puts brand, rain level, theme button and the panel link on the glass top bar and the rest in one floating panel", async () => {
     await openMap();
     const barra = screen.getByRole("banner");
