@@ -183,6 +183,8 @@ export Notificaciones__Outbox__DiasConservacion=7
 export Retencion__IntervaloSegundos=3600
 # Fotos por lote de borrado (1 a 10000). Opcional; por defecto 200. No es secreto.
 export Retencion__LoteMaximo=200
+# Horas que se conservan las posiciones GPS de las cuadrillas antes de borrarlas (entero de 1 a 720; dato personal, C7). Opcional; por defecto 24. No es secreto.
+export Cuadrillas__RetencionPosicionesHoras=24
 
 # --- Variables del host que interpola compose.yaml: api, Firebase Cloud Messaging ---
 # Ruta, dentro del contenedor, del JSON de la cuenta de servicio de Firebase copiado al volumen alerta-fcm-data
