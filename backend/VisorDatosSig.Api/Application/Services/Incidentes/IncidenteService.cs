@@ -199,14 +199,17 @@ public sealed class IncidenteService(
 
     private static readonly double Cos20 = Math.Cos(20.0 * Math.PI / 180.0);
     private const double RadioCalzadaGemelaM = 25.0;
+    private const double RadioInmediatoBloqueoM = 10.0;
 
     private IReadOnlyList<long> Ajustar(GrafoCargado grafo, double lat, double lon)
     {
         var maxCm = (uint)Math.Clamp(Math.Round(options.MaxAjusteMetros * 100), 0, uint.MaxValue);
         var snap = grafo.Grafo.Snap(new Coord((int)Math.Round(lat * 1e7), (int)Math.Round(lon * 1e7)), maxCm);
-        return snap is { Status: SnapStatus.Ok, Snap: { } s }
-            ? ConCalzadasGemelas(grafo.Geometria, s.SegmentId, lat, lon, RadioCalzadaGemelaM)
-            : [];
+        if (snap is not { Status: SnapStatus.Ok, Snap: { } s }) return [];
+        var gemelas = ConCalzadasGemelas(grafo.Geometria, s.SegmentId, lat, lon, RadioCalzadaGemelaM);
+        var inmediatos = DentroDelRadio(grafo, lat, lon, RadioInmediatoBloqueoM);
+        if (inmediatos.Count == 0) return gemelas;
+        return gemelas.Concat(inmediatos).Distinct().Order().ToList();
     }
 
     /// <summary>

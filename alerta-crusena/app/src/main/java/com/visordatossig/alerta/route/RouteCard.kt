@@ -31,14 +31,15 @@ data class RouteCard(
                 eta = RouteFormat.duration(outcome.durationS),
                 distance = RouteFormat.distance(outcome.distanceM),
                 badge = when {
+                    outcome.partialCoverage -> RouteMessages.PARTIAL_COVERAGE_BADGE
                     outcome.withoutIncidentCoverage -> RouteMessages.NO_COVERAGE_BADGE
                     outcome.motor == "grafo" -> "Ruta alternativa · evita los tramos afectados"
                     outcome.motor == "osrm" -> "Ruta habitual · sin tramos afectados"
                     else -> null
                 },
-                detail = RouteFormat.motor(outcome.motor, outcome.withoutIncidentCoverage),
+                detail = RouteFormat.motor(outcome.motor, outcome.withoutIncidentCoverage, outcome.partialCoverage),
                 warning = if (outcome.withoutIncidentCoverage) {
-                    outcome.coverageWarning ?: RouteMessages.outsideCoverage(null)
+                    outcome.coverageWarning ?: if (outcome.partialCoverage) RouteMessages.partialCoverage(null) else RouteMessages.outsideCoverage(null)
                 } else null,
             )
             is RouteOutcome.NoRoute -> RouteCard(Kind.NoRoute, RouteMessages.NO_ROUTE, badge = "Sin ruta", detail = NO_ROUTE_DETAIL)

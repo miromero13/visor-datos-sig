@@ -99,10 +99,15 @@ restricción se guarda contra la instantánea del grafo cargado. `ExpirarAsync` 
   están dentro de la cobertura del grafo, calcula directo con `alerta-core` aunque se
   haya enviado `osrm` (que queda como respaldo fuera de cobertura).
 - Cobertura: primero se ajusta origen y destino contra el grafo a `Ruteo__MaxAjusteMetros`
-  (250) o menos. Si alguno queda fuera de cobertura y el cliente envió `osrm`, responde
-  `motor: "osrm"`, `resultado: "Ruta"`, `sinCoberturaIncidentes: true`, `punto` y
-  `nearest_cm` para que el viaje siga disponible avisando que no hay datos de cortes;
-  sin `osrm` responde `FueraDeRed`.
+  (250) o menos. Si alguno queda fuera de cobertura y el cliente envió `osrm`, `RuteoHibrido`
+  verifica si la geometría de OSRM entra a la red vial de Santa Cruz:
+  - Si entra, calcula con Rust `alerta-core` todo el tramo dentro de cobertura (evitando todos
+    los cortes y bloqueos vigentes) y cose el prefijo/sufijo de OSRM afuera, respondiendo
+    `motor: "grafo"`, `resultado: "Ruta"`, `sinCoberturaIncidentes: true` y `coberturaParcial: true`
+    (o `SinRuta` si el corredor dentro de Santa Cruz está completamente bloqueado).
+  - Si nunca entra al grafo, responde `motor: "osrm"`, `resultado: "Ruta"`,
+    `sinCoberturaIncidentes: true`, `coberturaParcial: false`, `punto` y `nearest_cm`.
+  - Sin `osrm` responde `FueraDeRed`.
 - Dentro de cobertura y con `osrm`: si `preferirGrafo` no es `true` y la geometría
   **no cruza ni recorre** ningún tramo con restricción vigente responde `motor: "osrm"`
   con `sinCoberturaIncidentes: false`. Se mide en UTM 20S: un tramo cuenta como afectado

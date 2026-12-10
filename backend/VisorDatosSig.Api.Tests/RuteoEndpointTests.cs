@@ -437,28 +437,37 @@ public sealed class RuteoEndpointTests
     }
 
     [Fact]
-    public async Task Out_of_coverage_points_with_osrm_return_osrm_route_flagged_sinCoberturaIncidentes()
+    public async Task Out_of_coverage_points_with_osrm_stitch_rust_detour_inside_graph_and_keep_pure_osrm_far_away()
     {
         await using var host = await RuteoHost.StartAsync(seed: r => r.Add(10, 60, RestrictionKind.Bloqueo, Ahora.AddHours(-1), Ahora.AddHours(1)));
         var token = await host.Ciudadano();
-        var fuera = (-17.7900, -63.1799); // > 250 m outside dos_caminos
 
-        // Origin outside graph, OSRM does not cross any restriction -> OSRM route kept with sinCoberturaIncidentes=true.
-        var osrmLejos = RuteoHost.Linea(fuera, Destino);
-        var origenFuera = await RuteoHost.Data(await host.Ruta(token, Cuerpo(fuera, Destino, osrmLejos)));
-        Assert.Equal("osrm", origenFuera.GetProperty("motor").GetString());
-        Assert.Equal("Ruta", origenFuera.GetProperty("resultado").GetString());
-        Assert.True(origenFuera.GetProperty("sinCoberturaIncidentes").GetBoolean());
-        Assert.Equal("origen", origenFuera.GetProperty("punto").GetString());
-        Assert.InRange(origenFuera.GetProperty("nearest_cm").GetInt64(), 25_001, 120_000);
+        // 1. Completely outside graph (never enters dos_caminos): pure OSRM with sinCoberturaIncidentes=true, coberturaParcial=false.
+        var lejosA = (-17.7950, -63.1900);
+        var lejosB = (-17.7950, -63.1700);
+        var soloOsrm = await RuteoHost.Data(await host.Ruta(token, Cuerpo(lejosA, lejosB, RuteoHost.Linea(lejosA, lejosB))));
+        Assert.Equal("osrm", soloOsrm.GetProperty("motor").GetString());
+        Assert.Equal("Ruta", soloOsrm.GetProperty("resultado").GetString());
+        Assert.True(soloOsrm.GetProperty("sinCoberturaIncidentes").GetBoolean());
+        Assert.False(soloOsrm.GetProperty("coberturaParcial").GetBoolean());
+        Assert.Equal("origen", soloOsrm.GetProperty("punto").GetString());
+        Assert.InRange(soloOsrm.GetProperty("nearest_cm").GetInt64(), 25_001, 300_000);
 
-        // Destination outside graph, even when OSRM crosses a restriction inside the graph -> falls back to OSRM instead of FueraDeRed.
-        var osrmPor60YFuera = RuteoHost.Linea(Origen, Nodo50, Nodo51, (-17.7900, -63.1781));
-        var destinoFuera = await RuteoHost.Data(await host.Ruta(token, Cuerpo(Origen, (-17.7900, -63.1781), osrmPor60YFuera)));
-        Assert.Equal("osrm", destinoFuera.GetProperty("motor").GetString());
-        Assert.Equal("Ruta", destinoFuera.GetProperty("resultado").GetString());
-        Assert.True(destinoFuera.GetProperty("sinCoberturaIncidentes").GetBoolean());
-        Assert.Equal("destino", destinoFuera.GetProperty("punto").GetString());
+        // 2. Origin inside graph, destination outside graph (east of node 51), OSRM passes over blocked segment 60:
+        //    MUST stitch Rust alerta-core detour (segments 61 -> 62, avoiding 60) + OSRM outer leg!
+        var destinoFuera = (-17.7800, -63.1700);
+        var osrmPor60YFuera = RuteoHost.Linea(Origen, Nodo50, Nodo51, destinoFuera);
+        var cosida = await RuteoHost.Data(await host.Ruta(token, Cuerpo(Origen, destinoFuera, osrmPor60YFuera)));
+        Assert.Equal("grafo", cosida.GetProperty("motor").GetString());
+        Assert.Equal("Ruta", cosida.GetProperty("resultado").GetString());
+        Assert.True(cosida.GetProperty("sinCoberturaIncidentes").GetBoolean());
+        Assert.True(cosida.GetProperty("coberturaParcial").GetBoolean());
+        Assert.Equal("destino", cosida.GetProperty("punto").GetString());
+        Assert.Equal([61L, 62L], RuteoHost.Tramos(cosida));
+        var coords = cosida.GetProperty("ruta").GetProperty("geometria").GetProperty("coordinates").EnumerateArray()
+            .Select(c => (Lon: c[0].GetDouble(), Lat: c[1].GetDouble())).ToArray();
+        Assert.Contains((-63.179, -17.781), coords); // passes through node 52 (avoiding blocked 60)
+        Assert.InRange(Math.Abs(coords[^1].Lat - destinoFuera.Item1) + Math.Abs(coords[^1].Lon - destinoFuera.Item2), 0, 1e-6);
     }
 
     [Fact]
@@ -480,18 +489,21 @@ public sealed class RuteoEndpointTests
         Assert.Equal("Ruta", conGrafo.GetProperty("resultado").GetString());
         Assert.False(conGrafo.GetProperty("sinCoberturaIncidentes").GetBoolean());
 
-        var fuera = (-17.7900, -63.1799);
+        // Completely outside graph -> falls back to pure OSRM with sinCoberturaIncidentes=true.
+        var lejosA = (-17.7950, -63.1900);
+        var lejosB = (-17.7950, -63.1700);
         var fueraConOsrm = await RuteoHost.Data(await host.Ruta(token, new
         {
-            origen = RuteoHost.Punto(fuera.Item1, fuera.Item2),
-            destino = RuteoHost.Punto(Destino.Lat, Destino.Lon),
-            osrm = RuteoHost.Linea(fuera, Destino),
+            origen = RuteoHost.Punto(lejosA.Item1, lejosA.Item2),
+            destino = RuteoHost.Punto(lejosB.Item1, lejosB.Item2),
+            osrm = RuteoHost.Linea(lejosA, lejosB),
             canal = "App",
             preferirGrafo = true
         }));
         Assert.Equal("osrm", fueraConOsrm.GetProperty("motor").GetString());
         Assert.Equal("Ruta", fueraConOsrm.GetProperty("resultado").GetString());
         Assert.True(fueraConOsrm.GetProperty("sinCoberturaIncidentes").GetBoolean());
+        Assert.False(fueraConOsrm.GetProperty("coberturaParcial").GetBoolean());
     }
 
     [Fact]

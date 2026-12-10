@@ -60,6 +60,7 @@ class RouteRepositoryStepsTest {
     fun anOutOfCoverageOsrmFallbackCarriesItsSteps() = runTest {
         api.enqueue(rutaJson("""{"motor":"grafo","resultado":"FueraDeRed","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"punto":"destino","nearest_cm":41000}"""))
         maps.enqueue(MockResponse().setBody(NavFixtures.osrmText("centro_a_sur")))
+        api.enqueue(rutaJson("""{"motor":"osrm","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"sinCoberturaIncidentes":true,"coberturaParcial":false,"punto":"destino","nearest_cm":41000}"""))
 
         val found = repository.route(origin, destination, steps = true) as RouteOutcome.Found
 

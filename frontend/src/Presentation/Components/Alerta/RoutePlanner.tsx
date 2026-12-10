@@ -82,11 +82,13 @@ export function RoutePlanner({ origen, destino, eligiendo, onElegirEnMapa, onPun
             <>
               <p className="m-0 font-semibold">{formatoDistancia(resultado.ruta.distanciaM)} · {formatoDuracion(resultado.ruta.duracionS)}</p>
               <p className="m-0">
-                {resultado.sinCoberturaIncidentes
-                  ? `${resultado.puntoFuera === "origen" ? "El origen" : resultado.puntoFuera === "destino" ? "El destino" : "El origen o destino"} queda fuera de la zona con monitoreo de incidentes. La ruta se calculó sin datos de calles bloqueadas.`
-                  : resultado.motor === "osrm"
-                    ? "La ruta no pasa por ningún corte validado."
-                    : "Ruta recalculada para evitar los cortes validados."}
+                {resultado.coberturaParcial
+                  ? `${resultado.puntoFuera === "origen" ? "El origen" : resultado.puntoFuera === "destino" ? "El destino" : "El origen o destino"} queda fuera de la zona monitoreada: evitamos los cortes dentro de Santa Cruz, pero afuera no hay datos de calles bloqueadas.`
+                  : resultado.sinCoberturaIncidentes
+                    ? `${resultado.puntoFuera === "origen" ? "El origen" : resultado.puntoFuera === "destino" ? "El destino" : "El origen o destino"} queda fuera de la zona con monitoreo de incidentes. La ruta se calculó sin datos de calles bloqueadas.`
+                    : resultado.motor === "osrm"
+                      ? "La ruta no pasa por ningún corte validado."
+                      : "Ruta recalculada para evitar los cortes validados."}
               </p>
             </>
           )}

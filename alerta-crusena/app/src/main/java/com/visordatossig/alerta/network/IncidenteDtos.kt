@@ -195,6 +195,7 @@ data class RutaData(
     val fechaInstantaneaOsm: String? = null,
     val ruta: RutaGrafo? = null,
     val sinCoberturaIncidentes: Boolean = false,
+    val coberturaParcial: Boolean = false,
     val punto: String? = null,
     @SerialName("nearest_cm") val nearestCm: Long? = null,
 )

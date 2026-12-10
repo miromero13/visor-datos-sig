@@ -166,17 +166,77 @@ public static class RuteoEndpoints
             {
                 if (osrm is not null)
                 {
-                    (motor, resultado) = (MotoresRuta.Osrm, ResultadosRuta.Ruta);
-                    data = new
+                    ResultadoRuteoParcial parcial;
+                    try
                     {
-                        motor,
-                        resultado,
-                        fechaInstantaneaOsm = fechaOsm,
-                        ruta = (object?)null,
-                        sinCoberturaIncidentes = true,
-                        punto = fueraPunto,
-                        nearest_cm = fueraNearestCm
-                    };
+                        parcial = RuteoHibrido.CalcularParcial(
+                            grafo,
+                            (request.Origen!.Lat!.Value, request.Origen.Lon!.Value),
+                            (request.Destino!.Lat!.Value, request.Destino.Lon!.Value),
+                            snapOrigen.Status == SnapStatus.Ok,
+                            snapDestino.Status == SnapStatus.Ok,
+                            osrm,
+                            estado.Restricciones,
+                            ahora,
+                            options.MaxAjusteCm);
+                    }
+                    catch (AlertaException exception)
+                    {
+                        logger.LogError(exception, "AlertaRuta: el motor falló en ruteo parcial. Codigo={Codigo}", exception.Code);
+                        return Problem(503, MotorFallo);
+                    }
+
+                    switch (parcial.Estado)
+                    {
+                        case EstadoRuteoParcial.Cosida:
+                            (motor, resultado) = (MotoresRuta.Grafo, ResultadosRuta.Ruta);
+                            data = new
+                            {
+                                motor,
+                                resultado,
+                                fechaInstantaneaOsm = fechaOsm,
+                                ruta = new
+                                {
+                                    geometria = new { type = "LineString", coordinates = parcial.Geometria.Select(p => new[] { p.Lon, p.Lat }).ToList() },
+                                    distanciaM = parcial.DistanciaM,
+                                    duracionS = parcial.DuracionS,
+                                    tramos = parcial.Tramos.Select(t => new { idTramo = t.SegmentId, desdeNodo = t.FromOsm, hastaNodo = t.ToOsm })
+                                },
+                                sinCoberturaIncidentes = true,
+                                coberturaParcial = true,
+                                punto = fueraPunto,
+                                nearest_cm = fueraNearestCm
+                            };
+                            break;
+                        case EstadoRuteoParcial.SinRuta:
+                            (motor, resultado) = (MotoresRuta.Grafo, ResultadosRuta.SinRuta);
+                            data = new
+                            {
+                                motor,
+                                resultado,
+                                fechaInstantaneaOsm = fechaOsm,
+                                ruta = (object?)null,
+                                sinCoberturaIncidentes = true,
+                                coberturaParcial = true,
+                                punto = fueraPunto,
+                                nearest_cm = fueraNearestCm
+                            };
+                            break;
+                        default:
+                            (motor, resultado) = (MotoresRuta.Osrm, ResultadosRuta.Ruta);
+                            data = new
+                            {
+                                motor,
+                                resultado,
+                                fechaInstantaneaOsm = fechaOsm,
+                                ruta = (object?)null,
+                                sinCoberturaIncidentes = true,
+                                coberturaParcial = false,
+                                punto = fueraPunto,
+                                nearest_cm = fueraNearestCm
+                            };
+                            break;
+                    }
                 }
                 else
                 {

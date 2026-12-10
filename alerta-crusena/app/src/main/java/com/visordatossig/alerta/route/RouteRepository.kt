@@ -62,6 +62,8 @@ sealed interface RouteOutcome {
         val maneuverSource: ManeuverSource? = null,
         /** True cuando origen o destino está fuera de la red monitoreada (o la API no respondió) y la ruta no tiene datos de cortes. */
         val withoutIncidentCoverage: Boolean = false,
+        /** True cuando el tramo dentro de Santa Cruz se calculó con Rust `alerta-core` y solo el tramo exterior usó OSRM. */
+        val partialCoverage: Boolean = false,
         /** Aviso en voseo explicando por qué la ruta no incluye cortes ni bloqueos. */
         val coverageWarning: String? = null,
     ) : RouteOutcome
@@ -131,7 +133,14 @@ object RouteMessages {
     const val OFFLINE = "Sin conexión: la calculó este teléfono con la copia guardada."
     const val OFFLINE_DETAIL = "Puede haber cambios después de esa hora. Con señal se actualiza sola."
     const val NO_COVERAGE_BADGE = "Sin cobertura de incidentes"
+    const val PARTIAL_COVERAGE_BADGE = "Cobertura parcial · evita cortes en Santa Cruz"
     const val NO_COVERAGE_API = "No pudimos consultar los cortes vigentes. La ruta se calculó sin datos de calles bloqueadas."
+
+    fun partialCoverage(point: String?): String = when (point) {
+        "origen" -> "Tu ubicación queda fuera de la zona monitoreada: evitamos los cortes dentro de Santa Cruz, pero afuera no hay datos de calles bloqueadas."
+        "destino" -> "El destino queda fuera de la zona monitoreada: evitamos los cortes dentro de Santa Cruz, pero afuera no hay datos de calles bloqueadas."
+        else -> "El origen o el destino quedan fuera de la zona monitoreada: evitamos los cortes dentro de Santa Cruz, pero afuera no hay datos de calles bloqueadas."
+    }
 
     fun outsideCoverage(point: String?): String = when (point) {
         "origen" -> "Tu ubicación queda fuera de la zona con monitoreo de incidentes. La ruta se calculó sin datos de calles bloqueadas."
@@ -251,16 +260,60 @@ class RouteRepository(
                     "SinRuta" -> RouteOutcome.NoRoute(data.fechaInstantaneaOsm, osrmUnavailable = false)
                     "FueraDeRed" -> {
                         val osrm = osrmRoute(origin, destination, steps)
-                        if (osrm != null) {
-                            buildOsrmFound(
+                            ?: return RouteOutcome.OutsideNetwork(data.punto, data.nearestCm, data.fechaInstantaneaOsm, osrmUnavailable = true)
+                        // Reenviamos la geometría de OSRM a la API para que el tramo que entra a Santa Cruz
+                        // se calcule con Rust alerta-core evitando todos los cortes validados.
+                        val stitched = apiCall {
+                            api.ruta(
+                                RutaRequest(
+                                    origen = PuntoLatLon(origin.lat, origin.lon),
+                                    destino = PuntoLatLon(destination.lat, destination.lon),
+                                    osrm = osrm.geometry,
+                                    osrmPrecision = 6,
+                                    canal = "App",
+                                    preferirGrafo = true,
+                                )
+                            )
+                        }
+                        when (stitched) {
+                            is ApiResult.Ok -> {
+                                val data2 = stitched.data
+                                when {
+                                    data2.resultado == "SinRuta" -> RouteOutcome.NoRoute(data2.fechaInstantaneaOsm ?: data.fechaInstantaneaOsm, osrmUnavailable = false)
+                                    data2.resultado == "Ruta" && data2.ruta != null -> {
+                                        val geometry = data2.ruta.geometria.coordinates.mapNotNull { c -> if (c.size >= 2) LatLon(c[1], c[0]) else null }
+                                        val found = RouteOutcome.Found(
+                                            geometry = geometry,
+                                            motor = data2.motor,
+                                            distanceM = data2.ruta.distanciaM,
+                                            durationS = data2.ruta.duracionS,
+                                            osmSnapshot = data2.fechaInstantaneaOsm ?: data.fechaInstantaneaOsm,
+                                            osrmUnavailable = false,
+                                            tramos = data2.ruta.tramos.map { RouteSegment(it.idTramo, it.desdeNodo, it.hastaNodo) },
+                                            withoutIncidentCoverage = data2.sinCoberturaIncidentes,
+                                            partialCoverage = data2.coberturaParcial,
+                                            coverageWarning = if (data2.coberturaParcial) RouteMessages.partialCoverage(data2.punto ?: data.punto)
+                                            else if (data2.sinCoberturaIncidentes) RouteMessages.outsideCoverage(data2.punto ?: data.punto)
+                                            else null,
+                                        )
+                                        if (!steps) found else withManeuvers(found)
+                                    }
+                                    else -> buildOsrmFound(
+                                        osrm = osrm,
+                                        osmSnapshot = data2.fechaInstantaneaOsm ?: data.fechaInstantaneaOsm,
+                                        steps = steps,
+                                        withoutIncidentCoverage = true,
+                                        coverageWarning = RouteMessages.outsideCoverage(data2.punto ?: data.punto),
+                                    )
+                                }
+                            }
+                            else -> buildOsrmFound(
                                 osrm = osrm,
                                 osmSnapshot = data.fechaInstantaneaOsm,
                                 steps = steps,
                                 withoutIncidentCoverage = true,
                                 coverageWarning = RouteMessages.outsideCoverage(data.punto),
                             )
-                        } else {
-                            RouteOutcome.OutsideNetwork(data.punto, data.nearestCm, data.fechaInstantaneaOsm, osrmUnavailable = true)
                         }
                     }
                     else -> RouteOutcome.Error(RouteMessages.NO_ROUTE, data.fechaInstantaneaOsm, osrmUnavailable = false)

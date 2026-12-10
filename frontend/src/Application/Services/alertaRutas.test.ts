@@ -41,21 +41,25 @@ describe("pedirRuta (motor Rust unificado + respaldo OSRM fuera de cobertura)", 
     await expect(pedirRuta(origen, destino)).resolves.toEqual({ resultado: "FueraDeRed", motor: "grafo", osrmRespondio: false, fechaInstantaneaOsm: null, punto: "destino", nearestCm: 41250 });
   });
 
-  it("falls back to OSRM and flags sinCoberturaIncidentes when outside graph coverage", async () => {
+  it("stitches Rust detour inside Santa Cruz when outside graph coverage enters the network, and falls back to pure OSRM far away", async () => {
+    const stitchedLine = { type: "LineString", coordinates: [[-63.1821, -17.7834], [-63.16, -17.80], [-63.126, -17.832]] };
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(json(200, { data: { motor: "grafo", resultado: "FueraDeRed", fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", ruta: null, punto: "destino", nearest_cm: 41250 } }))
-      .mockResolvedValueOnce(osrmOk());
+      .mockResolvedValueOnce(osrmOk())
+      .mockResolvedValueOnce(json(200, { data: { motor: "grafo", resultado: "Ruta", fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", sinCoberturaIncidentes: true, coberturaParcial: true, punto: "destino", ruta: { geometria: stitchedLine, distanciaM: 11200, duracionS: 990, tramos: [] } } }));
     vi.stubGlobal("fetch", fetchMock);
     await expect(pedirRuta(origen, destino)).resolves.toEqual({
       resultado: "Ruta",
-      motor: "osrm",
+      motor: "grafo",
       osrmRespondio: true,
       fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00",
-      ruta: { geometria: osrmLine, distanciaM: 9860, duracionS: 855 },
+      ruta: { geometria: stitchedLine, distanciaM: 11200, duracionS: 990 },
       sinCoberturaIncidentes: true,
+      coberturaParcial: true,
       puntoFuera: "destino",
     });
     expect(fetchMock.mock.calls[1][0]).toBe("https://maps.devhooh.com/osrm/route/v1/driving/-63.1821,-17.7834;-63.126,-17.832?overview=full&geometries=geojson");
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ origen, destino, osrm: osrmLine, canal: "Web", preferirGrafo: true });
   });
 
   it("renews the session once on 401 and explains a lost session", async () => {

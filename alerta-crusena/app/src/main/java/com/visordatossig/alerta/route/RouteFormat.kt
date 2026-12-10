@@ -35,7 +35,8 @@ object RouteFormat {
         durationS?.takeIf { it.isFinite() && it >= 0 }?.let { s -> "${maxOf(1, (s / 60).roundToInt())} min" }
 
     /** Qué motor atendió la ruta (plan §5.2). */
-    fun motor(motor: String, withoutIncidentCoverage: Boolean = false): String = when {
+    fun motor(motor: String, withoutIncidentCoverage: Boolean = false, partialCoverage: Boolean = false): String = when {
+        partialCoverage -> "Ruta combinada: Alerta Cruceña dentro de Santa Cruz y OSRM afuera."
         withoutIncidentCoverage && motor == "osrm" -> "Ruta calculada por OSRM (sin verificación de incidentes)."
         motor == "osrm" -> "Ruta habitual: no pasa por ningún tramo afectado."
         motor == "grafo" -> "Ruta que evita los tramos afectados, calculada por Alerta Cruceña."

@@ -11,7 +11,7 @@ export interface Punto { lat: number; lon: number }
 export interface RutaDibujada { geometria: GeoJSON.LineString; distanciaM: number; duracionS: number }
 interface Comun { motor: "osrm" | "grafo"; fechaInstantaneaOsm: string | null; osrmRespondio: boolean }
 export type ResultadoRuta =
-  | (Comun & { resultado: "Ruta"; ruta: RutaDibujada; sinCoberturaIncidentes?: boolean; puntoFuera?: "origen" | "destino" })
+  | (Comun & { resultado: "Ruta"; ruta: RutaDibujada; sinCoberturaIncidentes?: boolean; coberturaParcial?: boolean; puntoFuera?: "origen" | "destino" })
   | (Comun & { resultado: "SinRuta" })
   | (Comun & { resultado: "FueraDeRed"; punto: "origen" | "destino"; nearestCm: number | null });
 
@@ -21,6 +21,7 @@ interface RutaApi {
   fechaInstantaneaOsm: string | null;
   ruta: { geometria: GeoJSON.LineString; distanciaM: number; duracionS: number } | null;
   sinCoberturaIncidentes?: boolean;
+  coberturaParcial?: boolean;
   punto?: "origen" | "destino";
   nearest_cm?: number | null;
 }
@@ -58,10 +59,39 @@ export async function pedirRuta(desde: Punto, hasta: Punto, signal?: AbortSignal
   if (data.resultado === "FueraDeRed") {
     const osrm = await rutaOsrm(origen, destino, signal);
     const punto = data.punto === "destino" ? "destino" : "origen";
-    if (osrm) {
-      return { motor: "osrm", fechaInstantaneaOsm: comun.fechaInstantaneaOsm, osrmRespondio: true, resultado: "Ruta", ruta: osrm, sinCoberturaIncidentes: true, puntoFuera: punto };
+    if (!osrm) {
+      return { ...comun, osrmRespondio: false, resultado: "FueraDeRed", punto, nearestCm: data.nearest_cm ?? null };
     }
-    return { ...comun, osrmRespondio: false, resultado: "FueraDeRed", punto, nearestCm: data.nearest_cm ?? null };
+    // Re-send OSRM geometry so the API stitches a Rust alerta-core detour for the portion entering Santa Cruz.
+    try {
+      const retry = await alertaFetch("/api/rutas", {
+        method: "POST",
+        body: JSON.stringify({ origen, destino, osrm: osrm.geometria, canal: "Web", preferirGrafo: true }),
+        signal,
+      });
+      if (retry.ok) {
+        const data2 = ((await retry.json()) as { data: RutaApi }).data;
+        const fecha = data2.fechaInstantaneaOsm ?? comun.fechaInstantaneaOsm;
+        const punto2 = data2.punto === "destino" ? "destino" : data2.punto === "origen" ? "origen" : punto;
+        if (data2.resultado === "SinRuta") return { motor: "grafo", fechaInstantaneaOsm: fecha, osrmRespondio: true, resultado: "SinRuta" };
+        if (data2.resultado === "Ruta" && data2.motor === "grafo" && data2.ruta) {
+          return {
+            motor: "grafo",
+            fechaInstantaneaOsm: fecha,
+            osrmRespondio: true,
+            resultado: "Ruta",
+            ruta: { geometria: data2.ruta.geometria, distanciaM: data2.ruta.distanciaM, duracionS: data2.ruta.duracionS },
+            sinCoberturaIncidentes: true,
+            coberturaParcial: Boolean(data2.coberturaParcial),
+            puntoFuera: punto2,
+          };
+        }
+        return { motor: "osrm", fechaInstantaneaOsm: fecha, osrmRespondio: true, resultado: "Ruta", ruta: osrm, sinCoberturaIncidentes: true, puntoFuera: punto2 };
+      }
+    } catch (cause) {
+      if ((cause as { name?: string })?.name === "AbortError") throw cause;
+    }
+    return { motor: "osrm", fechaInstantaneaOsm: comun.fechaInstantaneaOsm, osrmRespondio: true, resultado: "Ruta", ruta: osrm, sinCoberturaIncidentes: true, puntoFuera: punto };
   }
   if (data.resultado === "SinRuta") return { ...comun, resultado: "SinRuta" };
   if (data.motor === "grafo" && data.ruta) {

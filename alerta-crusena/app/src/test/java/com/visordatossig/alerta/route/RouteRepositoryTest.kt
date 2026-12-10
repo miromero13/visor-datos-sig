@@ -110,18 +110,42 @@ class RouteRepositoryTest {
     }
 
     @Test
-    fun fueraDeRedFallsBackToOsrmWithCoverageNotice() = runTest {
+    fun fueraDeRedSendsOsrmBackToApiForStitchedDetourOrPureOsrmFallback() = runTest {
+        // Caso 1: 100% fuera de Santa Cruz -> la API devuelve motor=osrm y coberturaParcial=false.
         api.enqueue(rutaJson("""{"motor":"grafo","resultado":"FueraDeRed","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"punto":"destino","nearest_cm":41000}"""))
         maps.enqueue(osrmOk())
+        api.enqueue(rutaJson("""{"motor":"osrm","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"sinCoberturaIncidentes":true,"coberturaParcial":false,"punto":"destino","nearest_cm":41000}"""))
 
         val fallback = repository.route(origin, destination) as RouteOutcome.Found
         val osrmRequest = maps.takeRequest()
         assertEquals("/osrm/route/v1/driving/-63.182100,-17.783400;-63.126000,-17.832000?overview=full&geometries=polyline6", osrmRequest.path)
         assertNull("la sesión nunca va al servidor de mapas", osrmRequest.getHeader("Authorization"))
+        api.takeRequest() // 1er POST sin osrm
+        val secondBody = sentBody() // 2do POST con osrm + preferirGrafo
+        assertEquals("true", secondBody["preferirGrafo"]!!.jsonPrimitive.content)
+        assertTrue(secondBody.containsKey("osrm"))
         assertEquals("osrm", fallback.motor)
         assertTrue(fallback.withoutIncidentCoverage)
+        assertFalse(fallback.partialCoverage)
         assertEquals(RouteMessages.outsideCoverage("destino"), fallback.coverageWarning)
         assertEquals(9860.2, fallback.distanceM!!, 0.0)
+
+        // Caso 2: ruta parcial entra a Santa Cruz -> la API devuelve motor=grafo cosido con coberturaParcial=true.
+        api.enqueue(rutaJson("""{"motor":"grafo","resultado":"FueraDeRed","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"punto":"destino","nearest_cm":41000}"""))
+        maps.enqueue(osrmOk())
+        api.enqueue(
+            rutaJson(
+                """{"motor":"grafo","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","sinCoberturaIncidentes":true,"coberturaParcial":true,"punto":"destino",""" +
+                    """"ruta":{"geometria":{"type":"LineString","coordinates":[[-63.1821,-17.7834],[-63.16,-17.80],[-63.126,-17.832]]},"distanciaM":11200.0,"duracionS":990.0,"tramos":[]}}"""
+            )
+        )
+
+        val stitched = repository.route(origin, destination) as RouteOutcome.Found
+        assertEquals("grafo", stitched.motor)
+        assertTrue(stitched.withoutIncidentCoverage)
+        assertTrue(stitched.partialCoverage)
+        assertEquals(RouteMessages.partialCoverage("destino"), stitched.coverageWarning)
+        assertEquals(listOf(LatLon(-17.7834, -63.1821), LatLon(-17.80, -63.16), LatLon(-17.832, -63.126)), stitched.geometry)
     }
 
     @Test
