@@ -88,7 +88,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideConfig(): AppConfig = AppConfig.fromBuildConfig()
+    fun provideConfig(@ApplicationContext context: Context): AppConfig = AppConfig.fromContext(context)
 
     @Provides
     @Singleton
