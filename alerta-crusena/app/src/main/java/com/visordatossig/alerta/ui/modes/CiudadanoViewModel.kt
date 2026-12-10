@@ -25,6 +25,7 @@ import com.visordatossig.alerta.route.Place
 import com.visordatossig.alerta.route.RouteOutcome
 import com.visordatossig.alerta.route.RouteRepository
 import com.visordatossig.alerta.route.SearchResult
+import com.visordatossig.alerta.route.withOfflineOrOsrmFallback
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -276,10 +277,7 @@ class CiudadanoViewModel @Inject constructor(
             val target = LatLon(destination.lat, destination.lon)
             val outcome = if (origin == null) RouteOutcome.Error(CiudadanoCopy.NEEDS_LOCATION)
             // Con maniobras (S26): «Iniciar viaje» arranca sin volver a pedir la ruta.
-            else routes.route(origin, target, steps = true).let { online ->
-                // Sin conexión con la API, el equipo calcula en el teléfono (D43); la ciudadanía ve el error de siempre.
-                if (online is RouteOutcome.Error && online.unreachable) offline.route(origin, target) ?: online else online
-            }
+            else routes.route(origin, target, steps = true).withOfflineOrOsrmFallback(origin, target, offline)
             _route.update { it.copy(computing = false, outcome = outcome) }
         }
     }

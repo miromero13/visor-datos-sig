@@ -12,6 +12,7 @@ data class RouteCard(
     val distance: String? = null,
     val badge: String? = null,
     val detail: String? = null,
+    val warning: String? = null,
 ) {
     enum class Kind { Computing, Route, NoRoute, Problem, Error }
 
@@ -29,12 +30,16 @@ data class RouteCard(
                 title = destination?.let { "Hasta $it" } ?: "Ruta segura",
                 eta = RouteFormat.duration(outcome.durationS),
                 distance = RouteFormat.distance(outcome.distanceM),
-                badge = when (outcome.motor) {
-                    "grafo" -> "Ruta alternativa · evita los tramos afectados"
-                    "osrm" -> "Ruta habitual · sin tramos afectados"
+                badge = when {
+                    outcome.withoutIncidentCoverage -> RouteMessages.NO_COVERAGE_BADGE
+                    outcome.motor == "grafo" -> "Ruta alternativa · evita los tramos afectados"
+                    outcome.motor == "osrm" -> "Ruta habitual · sin tramos afectados"
                     else -> null
                 },
                 detail = RouteFormat.motor(outcome.motor),
+                warning = if (outcome.withoutIncidentCoverage) {
+                    outcome.coverageWarning ?: RouteMessages.outsideCoverage(null)
+                } else null,
             )
             is RouteOutcome.NoRoute -> RouteCard(Kind.NoRoute, RouteMessages.NO_ROUTE, badge = "Sin ruta", detail = NO_ROUTE_DETAIL)
             is RouteOutcome.OutsideNetwork -> RouteCard(Kind.Problem, OUTSIDE_TITLE, detail = RouteMessages.outsideNetwork(outcome.point))

@@ -119,14 +119,77 @@ class RouteRepositoryTest {
     }
 
     @Test
-    fun fueraDeRedNamesThePoint() = runTest {
-        maps.enqueue(osrmOk())
+    fun fueraDeRedWithoutOsrmNamesThePoint() = runTest {
+        maps.enqueue(MockResponse().setResponseCode(502))
         api.enqueue(rutaJson("""{"motor":"grafo","resultado":"FueraDeRed","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"punto":"destino","nearest_cm":41000}"""))
 
         val outcome = repository.route(origin, destination)
 
-        assertEquals(RouteOutcome.OutsideNetwork("destino", 41000, "2026-12-07T21:21:35+00:00", false), outcome)
+        assertEquals(RouteOutcome.OutsideNetwork("destino", 41000, "2026-12-07T21:21:35+00:00", true), outcome)
         assertTrue(RouteMessages.outsideNetwork("destino").startsWith("El destino"))
+    }
+
+    @Test
+    fun fueraDeRedOrSinCoberturaWithOsrmKeepsTripRouteWithCoverageNotice() = runTest {
+        // Backend nuevo: motor=osrm, resultado=Ruta, sinCoberturaIncidentes=true
+        maps.enqueue(osrmOk())
+        api.enqueue(rutaJson("""{"motor":"osrm","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"sinCoberturaIncidentes":true,"punto":"origen","nearest_cm":41000}"""))
+
+        val withFlag = repository.route(origin, destination) as RouteOutcome.Found
+        assertEquals("osrm", withFlag.motor)
+        assertTrue(withFlag.withoutIncidentCoverage)
+        assertEquals(RouteMessages.outsideCoverage("origen"), withFlag.coverageWarning)
+
+        // Respaldo defensivo: backend anterior devuelve FueraDeRed aunque OSRM sí respondió
+        maps.enqueue(osrmOk())
+        api.enqueue(rutaJson("""{"motor":"grafo","resultado":"FueraDeRed","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"punto":"destino","nearest_cm":41000}"""))
+
+        val fallback = repository.route(origin, destination) as RouteOutcome.Found
+        assertEquals("osrm", fallback.motor)
+        assertTrue(fallback.withoutIncidentCoverage)
+        assertEquals(RouteMessages.outsideCoverage("destino"), fallback.coverageWarning)
+    }
+
+    @Test
+    fun preferGraphSendsPreferirGrafoFlag() = runTest {
+        maps.enqueue(osrmOk())
+        api.enqueue(
+            rutaJson(
+                """{"motor":"grafo","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":{"geometria":{"type":"LineString",""" +
+                    """"coordinates":[[-63.1821,-17.7834],[-63.126,-17.832]]},"distanciaM":9000.0,"duracionS":800.0,"tramos":[]}}"""
+            )
+        )
+
+        val outcome = repository.route(origin, destination, preferGraph = true) as RouteOutcome.Found
+        val body = sentBody()
+        assertEquals("true", body["preferirGrafo"]!!.jsonPrimitive.content)
+        assertEquals("grafo", outcome.motor)
+    }
+
+    @Test
+    fun unreachableApiPrefersLocalOfflineGraphThenFallsBackToOsrmWithoutCoverage() = runTest {
+        maps.enqueue(osrmOk())
+        api.enqueue(MockResponse().setResponseCode(503).setBody(problemJson(503, "sin grafo")))
+        val offlineRoute = RouteOutcome.Found(listOf(origin, destination), "grafo", 9100.0, 810.0, null, false)
+
+        val online = repository.route(origin, destination)
+        assertTrue(online is RouteOutcome.Error && online.unreachable && online.osrmFallback != null)
+
+        // Si el motor local (Rust) encontró ruta, se usa esa (tiene restricciones).
+        val viaLocal = online.withOfflineOrOsrmFallback(origin, destination) { _, _ -> offlineRoute }
+        assertEquals(offlineRoute, viaLocal)
+
+        // Si no hay copia (ciudadano) o el grafo local dice FueraDeRed, cae a OSRM sin cobertura de incidentes.
+        val viaCitizenOsrm = online.withOfflineOrOsrmFallback(origin, destination) { _, _ -> null } as RouteOutcome.Found
+        assertEquals("osrm", viaCitizenOsrm.motor)
+        assertTrue(viaCitizenOsrm.withoutIncidentCoverage)
+        assertEquals(RouteMessages.NO_COVERAGE_API, viaCitizenOsrm.coverageWarning)
+
+        val viaOutOfCoverageOsrm = online.withOfflineOrOsrmFallback(origin, destination) { _, _ ->
+            RouteOutcome.OutsideNetwork("origen", 50_000, null, false)
+        } as RouteOutcome.Found
+        assertEquals("osrm", viaOutOfCoverageOsrm.motor)
+        assertTrue(viaOutOfCoverageOsrm.withoutIncidentCoverage)
     }
 
     @Test

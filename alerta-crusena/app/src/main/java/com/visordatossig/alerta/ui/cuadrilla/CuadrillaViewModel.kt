@@ -21,6 +21,7 @@ import com.visordatossig.alerta.report.PhotoProcessor
 import com.visordatossig.alerta.route.LatLon
 import com.visordatossig.alerta.route.RouteOutcome
 import com.visordatossig.alerta.route.RouteRepository
+import com.visordatossig.alerta.route.withOfflineOrOsrmFallback
 import com.visordatossig.alerta.session.SharedPreferencesStorage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -304,12 +305,7 @@ class CuadrillaViewModel(
                 }
                 return@launch
             }
-            val online = routeRepository.route(origin, destination)
-            val outcome = if (online is RouteOutcome.Error && online.unreachable) {
-                offlineRoute.route(origin, destination) ?: online
-            } else {
-                online
-            }
+            val outcome = routeRepository.route(origin, destination).withOfflineOrOsrmFallback(origin, destination, offlineRoute)
             _ui.update { ui ->
                 if (ui.detail?.order?.id != order.id) ui
                 else ui.copy(detail = ui.detail.copy(routing = false, origin = origin, route = outcome, routeMessage = null))

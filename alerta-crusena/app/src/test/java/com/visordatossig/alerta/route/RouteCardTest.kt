@@ -78,4 +78,26 @@ class RouteCardTest {
         assertEquals("No se pudo calcular la ruta.", error.title)
         assertEquals("Sin señal", error.detail)
     }
+
+    @Test
+    fun aRouteWithoutIncidentCoverageShowsCoverageBadgeAndWarning() {
+        val found = RouteOutcome.Found(
+            linea,
+            "osrm",
+            12_500.0,
+            900.0,
+            null,
+            false,
+            withoutIncidentCoverage = true,
+            coverageWarning = RouteMessages.outsideCoverage("destino"),
+        )
+
+        val card = RouteCard.of(false, found, "Warnes")!!
+
+        assertEquals(RouteCard.Kind.Route, card.kind)
+        assertEquals("Hasta Warnes", card.title)
+        assertEquals(RouteMessages.NO_COVERAGE_BADGE, card.badge)
+        assertEquals(RouteMessages.outsideCoverage("destino"), card.warning)
+        assertEquals("15 min", card.eta)
+    }
 }

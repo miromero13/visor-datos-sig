@@ -182,6 +182,7 @@ data class RutaRequest(
     val osrm: String? = null,
     val osrmPrecision: Int? = null,
     val canal: String = "App",
+    val preferirGrafo: Boolean? = null,
 )
 
 @Serializable
@@ -193,6 +194,7 @@ data class RutaData(
     val resultado: String,
     val fechaInstantaneaOsm: String? = null,
     val ruta: RutaGrafo? = null,
+    val sinCoberturaIncidentes: Boolean = false,
     val punto: String? = null,
     @SerialName("nearest_cm") val nearestCm: Long? = null,
 )

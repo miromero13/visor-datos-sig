@@ -378,6 +378,9 @@ internal fun RouteSheet(route: RouteUi, onSearch: () -> Unit, onRetry: () -> Uni
                     card.eta?.let { Text(it, style = MonoStyle.merge(MaterialTheme.typography.headlineMedium), fontWeight = FontWeight.Bold) }
                     card.distance?.let { Text(it, color = scheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp)) }
                 }
+                card.warning?.let { warning ->
+                    AlertaBanner(BannerKind.Aviso, icon = Icons.Filled.Info, body = warning)
+                }
                 card.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
                 // S26: modo navegación para auto.
                 onStartTrip?.let { start ->
