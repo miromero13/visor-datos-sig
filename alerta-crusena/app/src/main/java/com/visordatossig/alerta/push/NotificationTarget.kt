@@ -22,7 +22,7 @@ sealed interface NotificationTarget {
     /** Cambió el estado de un reporte propio (T29, también trae `estado`): se abre «Mis reportes» en ese reporte. */
     data class CambioEstadoReporte(override val idIncidente: String) : NotificationTarget
 
-    /** Orden asignada a la cuadrilla (también trae `prioridad`): se abre la sección de cuadrilla, con sus órdenes. */
+    /** Orden asignada a la cuadrilla (también trae `prioridad`): se abre esa orden en la sección de cuadrilla. */
     data class OrdenAsignada(val idOrden: String, override val idIncidente: String) : NotificationTarget
 
     /** Alerta de lluvia sobre la zona de un lugar guardado (`nivel`, `categoria`): se abre el mapa ciudadano. */

@@ -15,6 +15,8 @@ import com.visordatossig.alerta.location.LocationProvider
 import com.visordatossig.alerta.network.ApiResult
 import com.visordatossig.alerta.network.OrdenCuadrilla
 import com.visordatossig.alerta.offline.OfflineRouteFallback
+import com.visordatossig.alerta.push.NotificationRouter
+import com.visordatossig.alerta.push.NotificationTarget
 import com.visordatossig.alerta.report.PhotoProcessor
 import com.visordatossig.alerta.route.LatLon
 import com.visordatossig.alerta.route.RouteOutcome
@@ -27,6 +29,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -90,7 +93,8 @@ data class CuadrillaUi(
 /**
  * Modo Cuadrilla (Etapa 7, PT-27): órdenes propias (`GET /api/cuadrillas/mis-ordenes`), detalle con mapa y ruta segura
  * (en línea o sin conexión con `alerta-core` de T28), ejecución (`Resuelto`, `NoResuelto`, `Observado`, foto y GPS) y
- * cola sin conexión con una clave de idempotencia por ejecución.
+ * cola sin conexión con una clave de idempotencia por ejecución. Un aviso «Orden asignada» tocado (S28) refresca las
+ * órdenes y abre esa orden, en el modo de cuadrilla elegido; si ya no está en la lista, lo avisa y se queda en ella.
  */
 @HiltViewModel
 class CuadrillaViewModel(
@@ -101,6 +105,7 @@ class CuadrillaViewModel(
     private val photos: PhotoProcessor,
     private val photoDir: File,
     private val modos: ModoCuadrillaStore,
+    private val router: NotificationRouter,
 ) : ViewModel() {
 
     @Inject
@@ -110,6 +115,7 @@ class CuadrillaViewModel(
         offlineRoute: OfflineRouteFallback,
         location: LocationProvider,
         photos: PhotoProcessor,
+        router: NotificationRouter,
         @ApplicationContext context: Context,
     ) : this(
         cuadrilla,
@@ -119,6 +125,7 @@ class CuadrillaViewModel(
         photos,
         File(context.filesDir, "cuadrilla-fotos"),
         ModoCuadrillaStore(SharedPreferencesStorage(context, ModoCuadrillaStore.PREFS)),
+        router,
     )
 
     private val _ui = MutableStateFlow(CuadrillaUi(modo = modos.leer()))
@@ -135,6 +142,31 @@ class CuadrillaViewModel(
                 _ui.update { it.copy(unsent = list) }
             }
         }
+        viewModelScope.launch {
+            router.target.filterIsInstance<NotificationTarget.OrdenAsignada>().collect { target ->
+                // Se consume antes de abrir: una pantalla nueva (rotación) no vuelve a abrirla.
+                router.consume(target)
+                openAssignedOrder(target.idOrden)
+            }
+        }
+    }
+
+    /** Aviso tocado: refresca las órdenes y abre [idOrden]; sin conexión, la busca en la lista ya cargada. */
+    private suspend fun openAssignedOrder(idOrden: String) {
+        val refreshed = loadOrders()
+        val order = (refreshed ?: _ui.value.orders).firstOrNull { it.id == idOrden }
+        if (order != null) {
+            backToOrders()
+            _ui.update { ui ->
+                val index = ui.orders.indexOfFirst { it.id == idOrden }
+                if (index >= 0) ui.copy(focusedIndex = index) else ui
+            }
+            openOrder(order)
+        } else if (refreshed != null) {
+            backToOrders()
+            _ui.update { it.copy(message = ORDEN_NO_ASIGNADA, ordenQuitada = true) }
+        }
+        // Sin refrescar y sin la orden en la lista: queda el error de carga (no se afirma que se reasignó).
     }
 
     /** Cambia entre «Turno en una pantalla» y «Manos libres» y lo guarda para la próxima vez. */
@@ -157,16 +189,28 @@ class CuadrillaViewModel(
     fun dismissMessage() = _ui.update { it.copy(message = null, ordenQuitada = false) }
 
     fun refreshOrders() {
+        viewModelScope.launch { loadOrders() }
+    }
+
+    /** Carga las órdenes propias; devuelve la lista ordenada, o null si el servidor no la dio. */
+    private suspend fun loadOrders(): List<OrdenCuadrilla>? {
         _ui.update { it.copy(loading = true, error = null) }
-        viewModelScope.launch {
-            when (val r = cuadrilla.myOrders()) {
-                is ApiResult.Ok -> _ui.update { ui ->
-                    val sorted = ordenarOrdenes(r.data)
+        return when (val r = cuadrilla.myOrders()) {
+            is ApiResult.Ok -> {
+                val sorted = ordenarOrdenes(r.data)
+                _ui.update { ui ->
                     val nextIndex = if (sorted.isEmpty()) 0 else ui.focusedIndex.coerceIn(0, sorted.lastIndex)
                     ui.copy(loading = false, orders = sorted, focusedIndex = nextIndex, error = null)
                 }
-                is ApiResult.Problem -> _ui.update { it.copy(loading = false, error = r.message) }
-                is ApiResult.Network -> _ui.update { it.copy(loading = false, error = r.message) }
+                sorted
+            }
+            is ApiResult.Problem -> {
+                _ui.update { it.copy(loading = false, error = r.message) }
+                null
+            }
+            is ApiResult.Network -> {
+                _ui.update { it.copy(loading = false, error = r.message) }
+                null
             }
         }
     }
@@ -433,5 +477,10 @@ class CuadrillaViewModel(
 
     private fun cleanupDraftPhoto() {
         _ui.value.execution?.photoPath?.let { File(it).delete() }
+    }
+
+    companion object {
+        /** Aviso tocado de una orden que ya no está en la lista (reasignada, cancelada o cerrada). */
+        const val ORDEN_NO_ASIGNADA = "Esa orden ya no está asignada a tu cuadrilla."
     }
 }

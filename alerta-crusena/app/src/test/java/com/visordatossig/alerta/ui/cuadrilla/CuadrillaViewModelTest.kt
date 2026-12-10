@@ -12,6 +12,8 @@ import com.visordatossig.alerta.network.IncidentesApi
 import com.visordatossig.alerta.network.MapServerApi
 import com.visordatossig.alerta.network.apiRetrofit
 import com.visordatossig.alerta.offline.OfflineRouteFallback
+import com.visordatossig.alerta.push.NotificationRouter
+import com.visordatossig.alerta.push.NotificationTarget
 import com.visordatossig.alerta.report.PhotoProcessor
 import com.visordatossig.alerta.report.QueueState
 import com.visordatossig.alerta.route.LatLon
@@ -58,6 +60,7 @@ class CuadrillaViewModelTest {
     private var offlineFallback: OfflineRouteFallback = OfflineRouteFallback { _, _ -> null }
     private var scheduled = 0
     private var prefs = MemoryStorage()
+    private val router = NotificationRouter()
     private val clock = Clock.fixed(Instant.parse("2026-12-09T14:30:00Z"), ZoneOffset.ofHours(-4))
 
     @Before
@@ -85,6 +88,7 @@ class CuadrillaViewModelTest {
             photos = PhotoProcessor(),
             photoDir = temp.root,
             modos = ModoCuadrillaStore(prefs),
+            router = router,
         )
     }
 
@@ -287,8 +291,69 @@ class CuadrillaViewModelTest {
         assertEquals(Vistazo.EnvioPendiente, Vistazo.de(ui.copy(loading = false)))
     }
 
+    private fun ordersBody(vararg ids: String) =
+        MockResponse().setBody("""{"data":{"items":[${ids.joinToString(",") { orderJson(id = it) }}]},"meta":{}}""")
+
+    @Test
+    fun aTappedAssignedOrderPushRefreshesAndOpensThatOrderInTheCurrentCrewMode() {
+        // La primera carga todavía no trae la orden nueva; la del aviso, sí (se refresca antes de buscarla).
+        routes.on("GET", "/api/cuadrillas/mis-ordenes", ordersBody(ORDER_1), ordersBody(ORDER_1, ORDER_2))
+        routes.on("GET", "/api/cuadrillas/ordenes/$ORDER_2", MockResponse().setBody("""{"data":${orderJson(id = ORDER_2)},"meta":{}}"""))
+        ModoCuadrillaStore(prefs).elegir(ModoCuadrilla.ManosLibres)
+
+        val vm = viewModel()
+        assertEquals(listOf(ORDER_1), vm.ui.awaitValue { !it.loading }.orders.map { it.id })
+        router.open(NotificationTarget.OrdenAsignada(ORDER_2, INCIDENTE))
+
+        val ui = vm.ui.awaitValue { it.pane == CuadrillaPane.Detail }
+        assertEquals(ORDER_2, ui.detail!!.order.id)
+        assertEquals(ModoCuadrilla.ManosLibres, ui.modo)
+        assertEquals(ORDER_2, ui.orders[ui.focusedIndex].id)
+        assertNull(ui.message)
+        assertNull(router.target.value)
+        assertEquals(2, routes.paths("GET").count { it.startsWith("/api/cuadrillas/mis-ordenes") })
+    }
+
+    @Test
+    fun aTappedOrderThatIsNoLongerAssignedShowsAMessageAndStaysOnTheList() {
+        routes.on("GET", "/api/cuadrillas/mis-ordenes", ordersBody(ORDER_1))
+        router.open(NotificationTarget.OrdenAsignada(ORDER_2, INCIDENTE))
+
+        val vm = viewModel()
+        val ui = vm.ui.awaitValue { it.message != null }
+
+        assertEquals(CuadrillaPane.Orders, ui.pane)
+        assertEquals("Esa orden ya no está asignada a tu cuadrilla.", ui.message)
+        assertTrue(ui.ordenQuitada)
+        assertNull(ui.detail)
+        assertEquals(listOf(ORDER_1), ui.orders.map { it.id })
+        assertNull(router.target.value)
+        assertTrue(routes.paths("GET").none { it.startsWith("/api/cuadrillas/ordenes/") })
+    }
+
+    @Test
+    fun aTappedOrderIsOpenedOnlyOnce() {
+        routes.on("GET", "/api/cuadrillas/mis-ordenes", ordersBody(ORDER_1))
+        routes.on("GET", "/api/cuadrillas/ordenes/$ORDER_1", MockResponse().setBody("""{"data":${orderJson()},"meta":{}}"""))
+        router.open(NotificationTarget.OrdenAsignada(ORDER_1, INCIDENTE))
+
+        val vm = viewModel()
+        vm.ui.awaitValue { it.pane == CuadrillaPane.Detail && it.detail?.loadingDetail == false }
+        assertNull(router.target.value)
+        vm.backToOrders()
+
+        // Una pantalla nueva (rotación o vuelta al modo) con el mismo enrutador no vuelve a abrir la orden.
+        val again = viewModel()
+        val reloaded = again.ui.awaitValue { !it.loading }
+        assertEquals(CuadrillaPane.Orders, reloaded.pane)
+        assertEquals(CuadrillaPane.Orders, vm.ui.value.pane)
+        assertNull(vm.ui.value.detail)
+        assertEquals(1, routes.paths("GET").count { it.startsWith("/api/cuadrillas/ordenes/") })
+    }
+
     private companion object {
         const val ORDER_1 = "11111111-2222-4333-8444-555555555555"
         const val ORDER_2 = "22222222-2222-4333-8444-555555555555"
+        const val INCIDENTE = "0f8fad5b-d9cb-469f-a165-70867728950e"
     }
 }

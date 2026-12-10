@@ -12,12 +12,21 @@ class NotificationNavigationTest {
     private val all = modesFor(listOf("Ciudadano", "Validador", "Cuadrilla", "Administrador"))
 
     @Test
-    fun aCrewOrderOpensTheCrewSection() {
+    fun aCrewOrderOpensTheCrewSectionAndLetsItOpenThatOrder() {
         val target = NotificationTarget.OrdenAsignada(ORDEN, ID)
         assertEquals(Mode.Cuadrilla, target.mode())
-        // Ninguna pantalla lo consume: la carcasa lo descarta después de navegar.
-        assertEquals(NotificationNavigation(navigateTo = Mode.Cuadrilla, consume = true), notificationNavigation(target, all, Mode.Ciudadano))
-        assertEquals(NotificationNavigation(navigateTo = null, consume = true), notificationNavigation(target, all, Mode.Cuadrilla))
+        // La carcasa no lo descarta: el modo Cuadrilla lo consume al abrir esa orden.
+        assertEquals(NotificationNavigation(navigateTo = Mode.Cuadrilla, consume = false), notificationNavigation(target, all, Mode.Ciudadano))
+        assertEquals(NotificationNavigation(navigateTo = null, consume = false), notificationNavigation(target, all, Mode.Cuadrilla))
+    }
+
+    @Test
+    fun aCrewOrderForAnAccountWithoutCrewModeIsDiscarded() {
+        val citizen = modesFor(listOf("Ciudadano"))
+        assertEquals(
+            NotificationNavigation(navigateTo = null, consume = true),
+            notificationNavigation(NotificationTarget.OrdenAsignada(ORDEN, ID), citizen, Mode.Ciudadano),
+        )
     }
 
     @Test
