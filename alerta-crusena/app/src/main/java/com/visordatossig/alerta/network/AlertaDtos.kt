@@ -45,4 +45,10 @@ data class LogoutRequest(val refreshToken: String, val idDispositivo: String? = 
 
 /** RFC 7807 que devuelve la API; `detail` ya viene en voseo. */
 @Serializable
-data class ProblemDetails(val title: String? = null, val status: Int? = null, val detail: String? = null)
+data class ProblemDetails(
+    val title: String? = null,
+    val status: Int? = null,
+    val detail: String? = null,
+    /** Código propio de la API (por ejemplo `SinRutaSegura` en `POST /api/rutas`, contrato C8). */
+    val codigo: String? = null,
+)

@@ -48,6 +48,16 @@ class RouteCardTest {
         assertEquals("Ruta habitual · sin tramos afectados", card.badge)
     }
 
+    /** S32: «sin tramos afectados» solo para una ruta revisada; una línea sin revisar no se muestra como ruta. */
+    @Test
+    fun theUsualRouteLabelIsOnlyForACheckedRoute() {
+        val card = RouteCard.of(false, RouteOutcome.Found(linea, "osrm", 850.0, 20.0, null, false, verified = false), "Casa")!!
+        assertEquals(RouteCard.Kind.Error, card.kind)
+        assertNull(card.badge)
+        assertNull(card.eta)
+        assertEquals(RouteMessages.NO_SAFE_ROUTE, card.detail)
+    }
+
     @Test
     fun missingFiguresStayEmpty() {
         val card = RouteCard.of(false, RouteOutcome.Found(linea, "grafo", null, null, null, false), "Casa")!!

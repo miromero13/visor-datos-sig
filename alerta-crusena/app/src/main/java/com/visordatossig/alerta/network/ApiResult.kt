@@ -8,8 +8,11 @@ import java.io.IOException
 /** Resultado de una llamada a la API con el mensaje (en voseo) que se muestra tal cual. */
 sealed interface ApiResult<out T> {
     data class Ok<T>(val data: T) : ApiResult<T>
-    /** La API respondió con un error; [message] es el `detail` del problema o un texto propio. */
-    data class Problem(val status: Int, val message: String) : ApiResult<Nothing>
+    /**
+     * La API respondió con un error; [message] es el `detail` del problema o un texto propio. [code]: `codigo` del
+     * problema, si lo trae (por ejemplo `SinRutaSegura`).
+     */
+    data class Problem(val status: Int, val message: String, val code: String? = null) : ApiResult<Nothing>
     /** Sin red o respuesta ilegible. */
     data class Network(val message: String) : ApiResult<Nothing>
 }
@@ -23,10 +26,11 @@ object ApiMessages {
 }
 
 /** `detail` de un problema RFC 7807, si la respuesta lo trae. */
-fun Response<*>.problemDetail(json: Json = ApiJson): String? = runCatching {
-    errorBody()?.string()?.takeIf { it.isNotBlank() }?.let {
-        json.decodeFromString(ProblemDetails.serializer(), it).detail?.takeIf(String::isNotBlank)
-    }
+fun Response<*>.problemDetail(json: Json = ApiJson): String? = problemDetails(json)?.detail?.takeIf(String::isNotBlank)
+
+/** El problema RFC 7807 de la respuesta, si lo trae (lee el cuerpo de error una sola vez). */
+fun Response<*>.problemDetails(json: Json = ApiJson): ProblemDetails? = runCatching {
+    errorBody()?.string()?.takeIf { it.isNotBlank() }?.let { json.decodeFromString(ProblemDetails.serializer(), it) }
 }.getOrNull()
 
 fun defaultMessageFor(status: Int): String = when (status) {
@@ -47,7 +51,12 @@ suspend fun <T> apiCall(json: Json = ApiJson, block: suspend () -> Response<Enve
     }
     val body = response.body()
     if (response.isSuccessful && body != null) return ApiResult.Ok(body.data)
-    return ApiResult.Problem(response.code(), response.problemDetail(json) ?: defaultMessageFor(response.code()))
+    val problem = response.problemDetails(json)
+    return ApiResult.Problem(
+        response.code(),
+        problem?.detail?.takeIf(String::isNotBlank) ?: defaultMessageFor(response.code()),
+        problem?.codigo?.takeIf(String::isNotBlank),
+    )
 }
 
 /** Como [apiCall], para respuestas sin cuerpo (204 de un DELETE). */

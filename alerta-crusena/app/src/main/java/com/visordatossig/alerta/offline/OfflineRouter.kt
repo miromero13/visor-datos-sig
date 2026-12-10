@@ -5,6 +5,7 @@ import com.visordatossig.alerta.core.Coord
 import com.visordatossig.alerta.core.Graph
 import com.visordatossig.alerta.core.Restriction
 import com.visordatossig.alerta.core.RestrictionKind
+import com.visordatossig.alerta.core.SnapOutcome
 import com.visordatossig.alerta.route.LatLon
 import com.visordatossig.alerta.route.OfflineCalculation
 import com.visordatossig.alerta.route.RouteOutcome
@@ -36,9 +37,18 @@ sealed interface OfflineRouteResult {
     data class Failed(val message: String) : OfflineRouteResult
 }
 
-/** Ruta en el teléfono con la copia sin conexión (la usan «Ruta segura» del equipo y el modo Cuadrilla). */
+/** Ruta en el teléfono con la copia sin conexión (la usan «Ruta segura», la navegación y el modo Cuadrilla). */
 interface OfflineRouter {
     suspend fun route(origin: LatLon, destination: LatLon): OfflineRouteResult
+
+    /**
+     * S32: ruta con la línea de OSRM [osrm] cuando el origen o el destino quedan fuera de la red ([OfflineStitch]): OSRM
+     * solo afuera y revisada contra los bloqueos guardados, el tramo de adentro con el motor.
+     */
+    suspend fun stitch(origin: LatLon, destination: LatLon, osrm: RouteOutcome.Found): OfflineRouteResult = OfflineRouteResult.NoCopy
+
+    /** S32: true si [line] pasa por un tramo bloqueado vigente de la copia ([BlockCrossing]); false sin copia. */
+    suspend fun crossesBlock(line: List<LatLon>): Boolean = false
 }
 
 object OfflineRouteMessages {
@@ -85,6 +95,46 @@ class AlertaCoreOfflineRouter(
                 }
             }
         }
+    }
+
+    override suspend fun stitch(origin: LatLon, destination: LatLon, osrm: RouteOutcome.Found): OfflineRouteResult {
+        val copy = withContext(dispatcher) { store.current() } ?: return OfflineRouteResult.NoCopy
+        val specs = copy.restricciones.map { it.toSpec() ?: return OfflineRouteResult.Failed(OfflineRouteMessages.ENGINE_FAILED) }
+        val t = clock.instant().epochSecond
+        // Sin la geometría de algún bloqueo vigente no se puede revisar la línea de OSRM.
+        val blockedLines = copy.activeBlockLines(t) ?: return OfflineRouteResult.Failed(OfflineRouteMessages.ENGINE_FAILED)
+        val blockedIds = specs.filter { it.bloqueo && it.desde <= t && t < it.hasta }.map { it.segmentId }.toSet()
+        val offline = OfflineCalculation(copy.restriccionesAl)
+        val snapshot = copy.grafo.fechaInstantaneaOsm
+        return mutex.withLock {
+            withContext(dispatcher) {
+                try {
+                    val graph = graphFor(copy)
+                    graph.restrictions(specs.map(::engineRestriction), t).use { rs ->
+                        val network = object : LocalNetwork {
+                            fun snapped(p: LatLon): SnapOutcome.Found? = graph.snap(coord(p), options.maxSnapCm) as? SnapOutcome.Found
+                            override fun inNetwork(p: LatLon) = snapped(p) != null
+                            override fun freePoint(p: LatLon) = snapped(p)?.takeIf { it.snap.segmentId !in blockedIds }?.let { p }
+                            override suspend fun route(from: LatLon, to: LatLon): RouteOutcome =
+                                toOutcome(graph.routePoints(coord(from), coord(to), options.maxSnapCm, Algorithm.A_STAR, rs), snapshot, offline)
+                        }
+                        OfflineRouteResult.Computed(OfflineStitch.resolve(origin, destination, osrm, network, blockedLines, offline, snapshot))
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    OfflineRouteResult.Failed(OfflineRouteMessages.ENGINE_FAILED)
+                } catch (_: LinkageError) {
+                    OfflineRouteResult.Failed(OfflineRouteMessages.ENGINE_FAILED)
+                }
+            }
+        }
+    }
+
+    override suspend fun crossesBlock(line: List<LatLon>): Boolean {
+        val copy = withContext(dispatcher) { store.current() } ?: return false
+        val blocked = copy.activeBlockLines(clock.instant().epochSecond) ?: return false
+        return withContext(dispatcher) { BlockCrossing.crosses(line, blocked) }
     }
 
     private fun graphFor(copy: OfflineCopy): Graph {

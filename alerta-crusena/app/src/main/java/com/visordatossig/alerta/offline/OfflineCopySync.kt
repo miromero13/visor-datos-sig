@@ -3,8 +3,6 @@ package com.visordatossig.alerta.offline
 import com.visordatossig.alerta.network.ApiResult
 import com.visordatossig.alerta.network.apiCall
 import com.visordatossig.alerta.network.defaultMessageFor
-import com.visordatossig.alerta.roles.Mode
-import com.visordatossig.alerta.roles.modesFor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -20,9 +18,6 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.time.Clock
 
-/** Validación, Cuadrilla o Administración (`AlertaEquipo`): las únicas cuentas que descargan la copia sin conexión. */
-fun hasTeamRole(roles: Collection<String>): Boolean = modesFor(roles).any { it != Mode.Ciudadano }
-
 /** Lo que el motor lee del archivo al cargarlo. */
 data class GraphFileInfo(val formatVersion: Int)
 
@@ -32,8 +27,8 @@ fun interface GraphValidator {
 }
 
 sealed interface OfflineSyncResult {
-    /** La cuenta no es del equipo: no se pidió nada a la API. */
-    data object NotTeam : OfflineSyncResult
+    /** Sin sesión: no se pidió nada a la API. */
+    data object SignedOut : OfflineSyncResult
     data class Updated(val copy: OfflineCopy, val graphDownloaded: Boolean) : OfflineSyncResult
     /** No se actualizó; la copia anterior (si había) sigue igual. [retry]: vale la pena reintentar solo. */
     data class Failed(val message: String, val retry: Boolean) : OfflineSyncResult
@@ -64,9 +59,9 @@ object OfflineCopyMessages {
 }
 
 /**
- * Descarga la copia sin conexión (D43, PT-62) para las cuentas del equipo. Con conexión: metadatos del grafo vigente; el
- * archivo solo si cambió su suma; verificación de tamaño, SHA-256, `ETag` y lectura con el motor; restricciones vigentes
- * (completas) del mismo grafo. Recién con todo verificado reemplaza la copia guardada; si algo falla, la anterior queda.
+ * Descarga la copia sin conexión (D43, PT-62) para toda cuenta con sesión (S32). Con conexión: metadatos del grafo
+ * vigente; el archivo solo si cambió su suma; verificación de tamaño, SHA-256, `ETag` y lectura con el motor; restricciones
+ * vigentes (completas, con la geometría de cada tramo) del mismo grafo. Recién con todo verificado reemplaza la copia guardada; si algo falla, la anterior queda.
  * Una descarga a la vez (la usan WorkManager y «Actualizar ahora»).
  */
 class OfflineCopySync(
@@ -80,8 +75,8 @@ class OfflineCopySync(
     private val _state by lazy { MutableStateFlow(OfflineCopyState(copy = store.current())) }
     val state: StateFlow<OfflineCopyState> get() = _state
 
-    suspend fun sync(roles: Collection<String>): OfflineSyncResult {
-        if (!hasTeamRole(roles)) return OfflineSyncResult.NotTeam
+    suspend fun sync(signedIn: Boolean): OfflineSyncResult {
+        if (!signedIn) return OfflineSyncResult.SignedOut
         return mutex.withLock {
             _state.update { it.copy(running = true) }
             val result = withContext(io) {
@@ -98,7 +93,7 @@ class OfflineCopySync(
                 when (result) {
                     is OfflineSyncResult.Updated -> OfflineCopyState(copy = result.copy)
                     is OfflineSyncResult.Failed -> it.copy(running = false, lastError = result.message)
-                    OfflineSyncResult.NotTeam -> it.copy(running = false)
+                    OfflineSyncResult.SignedOut -> it.copy(running = false)
                 }
             }
             result
@@ -211,7 +206,7 @@ class OfflineCopySync(
         is ApiResult.Ok -> error("no es un error")
     }
 
-    /** Sin red, 408, 429 o 5xx: se reintenta. 401/403 (sin sesión o sin rol del equipo en la API) y 4xx: no. */
+    /** Sin red, 408, 429 o 5xx: se reintenta. 401/403 (sin sesión o sin permiso en la API) y 4xx: no. */
     private fun retryable(status: Int): Boolean = status == 408 || status == 429 || status >= 500
 
     private companion object {

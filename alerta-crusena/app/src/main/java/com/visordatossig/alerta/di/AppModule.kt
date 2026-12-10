@@ -41,6 +41,7 @@ import androidx.room.Room
 import com.visordatossig.alerta.network.CuentasApi
 import com.visordatossig.alerta.offline.AlertaCoreGraphValidator
 import com.visordatossig.alerta.offline.AlertaCoreOfflineRouter
+import com.visordatossig.alerta.offline.CopyOfflineRouteFallback
 import com.visordatossig.alerta.offline.OfflineCopyApi
 import com.visordatossig.alerta.offline.OfflineCopyCoordinator
 import com.visordatossig.alerta.offline.OfflineCopyScheduler
@@ -48,7 +49,6 @@ import com.visordatossig.alerta.offline.OfflineCopyStore
 import com.visordatossig.alerta.offline.OfflineCopySync
 import com.visordatossig.alerta.offline.OfflineRouteFallback
 import com.visordatossig.alerta.offline.OfflineRouter
-import com.visordatossig.alerta.offline.TeamOfflineRouteFallback
 import com.visordatossig.alerta.offline.WorkManagerOfflineCopyScheduler
 import com.visordatossig.alerta.network.TokenRefresher
 import com.visordatossig.alerta.network.apiRetrofit
@@ -320,7 +320,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideOfflineRouteFallback(store: SessionStore, router: OfflineRouter): OfflineRouteFallback = TeamOfflineRouteFallback(store, router)
+    fun provideOfflineRouteFallback(router: OfflineRouter): OfflineRouteFallback = CopyOfflineRouteFallback(router)
 
     private fun retrofit(client: OkHttpClient, config: AppConfig, json: Json): Retrofit =
         apiRetrofit(config.apiBaseUrl, client, json)

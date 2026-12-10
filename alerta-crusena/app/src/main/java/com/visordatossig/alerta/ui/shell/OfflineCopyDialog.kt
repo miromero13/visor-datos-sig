@@ -18,7 +18,7 @@ import com.visordatossig.alerta.offline.OfflineCopyViewModel
 import com.visordatossig.alerta.ui.theme.RutaSegura
 
 /**
- * «Copia sin conexión» (solo equipo, D43): versión del grafo, fecha OSM, hora de las restricciones, tamaño y horas de
+ * «Copia sin conexión» (toda cuenta con sesión, D43 y S32): versión del grafo, fecha OSM, hora de las restricciones, tamaño y horas de
  * descarga, con «Actualizar ahora».
  */
 @Composable

@@ -1,5 +1,6 @@
 package com.visordatossig.alerta.offline
 
+import com.visordatossig.alerta.route.LatLon
 import java.time.Instant
 import java.time.OffsetDateTime
 
@@ -25,3 +26,16 @@ fun RestriccionVigente.toSpec(): RestrictionSpec? {
 
 /** ISO 8601 con desplazamiento (`DateTimeOffset` de la API) o con `Z`. */
 fun parseInstant(iso: String?): Instant? = iso?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+
+/**
+ * S32: geometría de los bloqueos de la copia vigentes en [epochSecond] (`desde ≤ t < hasta`), para revisar en el teléfono
+ * una línea de OSRM o la ruta actual. Null si algún bloqueo vigente no trae geometría (copia vieja o incompleta): sin ella no
+ * se puede garantizar nada.
+ */
+fun OfflineCopy.activeBlockLines(epochSecond: Long): List<List<LatLon>>? = restricciones
+    .mapNotNull { r -> r.toSpec()?.takeIf { it.bloqueo && it.desde <= epochSecond && epochSecond < it.hasta }?.let { r } }
+    .map { r ->
+        val line = r.geometria?.coordinates?.mapNotNull { c -> if (c.size >= 2) LatLon(c[1], c[0]) else null }
+        if (line.isNullOrEmpty()) return null
+        line
+    }

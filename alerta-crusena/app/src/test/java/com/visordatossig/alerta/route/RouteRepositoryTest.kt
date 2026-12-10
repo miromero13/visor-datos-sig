@@ -4,6 +4,11 @@ import com.visordatossig.alerta.network.ApiJson
 import com.visordatossig.alerta.network.IncidentesApi
 import com.visordatossig.alerta.network.MapServerApi
 import com.visordatossig.alerta.network.apiRetrofit
+import com.visordatossig.alerta.offline.BlockCrossing
+import com.visordatossig.alerta.offline.LocalNetwork
+import com.visordatossig.alerta.offline.OfflineRouteFallback
+import com.visordatossig.alerta.offline.OfflineStitch
+import com.visordatossig.alerta.testing.S32Case
 import com.visordatossig.alerta.testing.problemJson
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
@@ -26,6 +31,14 @@ import java.util.concurrent.TimeUnit
 
 /** PT-24, plan §5.2: Photon y OSRM desde el teléfono, verificación con `POST /api/rutas` y respaldo solo con la API. */
 class RouteRepositoryTest {
+
+    /** Copia sin conexión de prueba: [local] para `route`, [stitched] para `stitch`; null = sin copia. */
+    private class Fallback(private val local: RouteOutcome?, private val stitched: RouteOutcome? = null) : OfflineRouteFallback {
+        var routes = 0
+        val stitchedWith = mutableListOf<RouteOutcome.Found>()
+        override suspend fun route(origin: LatLon, destination: LatLon): RouteOutcome? { routes++; return local }
+        override suspend fun stitch(origin: LatLon, destination: LatLon, osrm: RouteOutcome.Found): RouteOutcome? { stitchedWith += osrm; return stitched }
+    }
 
     private lateinit var maps: MockWebServer
     private lateinit var api: MockWebServer
@@ -110,13 +123,14 @@ class RouteRepositoryTest {
     }
 
     @Test
-    fun fueraDeRedSendsOsrmBackToApiForStitchedDetourOrPureOsrmFallback() = runTest {
-        // Caso 1: 100% fuera de Santa Cruz -> la API devuelve motor=osrm y coberturaParcial=false.
+    fun fueraDeRedSendsOsrmBackToApiForAStitchedDetourAndNeverShowsAnUncheckedOsrmLine() = runTest {
+        // Caso 1 (S32): la API contesta motor=osrm sin geometría propia (OSRM sin revisar): no se muestra esa línea; queda
+        // solo como candidata para revisarla en el teléfono con la copia.
         api.enqueue(rutaJson("""{"motor":"grafo","resultado":"FueraDeRed","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"punto":"destino","nearest_cm":41000}"""))
         maps.enqueue(osrmOk())
         api.enqueue(rutaJson("""{"motor":"osrm","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"sinCoberturaIncidentes":true,"coberturaParcial":false,"punto":"destino","nearest_cm":41000}"""))
 
-        val fallback = repository.route(origin, destination) as RouteOutcome.Found
+        val unchecked = repository.route(origin, destination)
         val osrmRequest = maps.takeRequest()
         assertEquals("/osrm/route/v1/driving/-63.182100,-17.783400;-63.126000,-17.832000?overview=full&geometries=polyline6", osrmRequest.path)
         assertNull("la sesión nunca va al servidor de mapas", osrmRequest.getHeader("Authorization"))
@@ -124,11 +138,14 @@ class RouteRepositoryTest {
         val secondBody = sentBody() // 2do POST con osrm + preferirGrafo
         assertEquals("true", secondBody["preferirGrafo"]!!.jsonPrimitive.content)
         assertTrue(secondBody.containsKey("osrm"))
-        assertEquals("osrm", fallback.motor)
-        assertTrue(fallback.withoutIncidentCoverage)
-        assertFalse(fallback.partialCoverage)
-        assertEquals(RouteMessages.outsideCoverage("destino"), fallback.coverageWarning)
-        assertEquals(9860.2, fallback.distanceM!!, 0.0)
+        assertTrue(unchecked.toString(), unchecked is RouteOutcome.Error && unchecked.noSafeRoute)
+        unchecked as RouteOutcome.Error
+        assertEquals(RouteMessages.NO_SAFE_ROUTE, unchecked.message)
+        assertEquals(osrmPoints, unchecked.uncheckedOsrm!!.geometry)
+        assertFalse(unchecked.uncheckedOsrm!!.verified)
+        // Sin copia en el teléfono: ninguna ruta, con el mensaje de S32.
+        val shown = unchecked.withLocalSafeFallback(origin, destination, Fallback(null))
+        assertEquals(RouteOutcome.Error(RouteMessages.NO_SAFE_ROUTE, "2026-12-07T21:21:35+00:00", noSafeRoute = true), shown)
 
         // Caso 2: ruta parcial entra a Santa Cruz -> la API devuelve motor=grafo cosido con coberturaParcial=true.
         api.enqueue(rutaJson("""{"motor":"grafo","resultado":"FueraDeRed","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"punto":"destino","nearest_cm":41000}"""))
@@ -142,10 +159,112 @@ class RouteRepositoryTest {
 
         val stitched = repository.route(origin, destination) as RouteOutcome.Found
         assertEquals("grafo", stitched.motor)
+        assertTrue(stitched.verified)
         assertTrue(stitched.withoutIncidentCoverage)
         assertTrue(stitched.partialCoverage)
         assertEquals(RouteMessages.partialCoverage("destino"), stitched.coverageWarning)
         assertEquals(listOf(LatLon(-17.7834, -63.1821), LatLon(-17.80, -63.16), LatLon(-17.832, -63.126)), stitched.geometry)
+    }
+
+    /** S32 (gap 3): si falla el segundo pedido (el cosido), la línea de OSRM nunca se muestra sin revisarla en el teléfono. */
+    @Test
+    fun whenTheStitchRequestFailsTheOsrmLineOnlyGoesThroughTheLocalCheck() = runTest {
+        for (failure in listOf(
+            MockResponse().setResponseCode(503).setBody(problemJson(503, "motor")),
+            MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START),
+            MockResponse().setResponseCode(500).setBody(problemJson(500, "error")),
+        )) {
+            api.enqueue(rutaJson("""{"motor":"grafo","resultado":"FueraDeRed","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"punto":"destino","nearest_cm":41000}"""))
+            maps.enqueue(osrmOk())
+            api.enqueue(failure)
+
+            val outcome = repository.route(origin, destination)
+
+            assertTrue(outcome.toString(), outcome is RouteOutcome.Error && outcome.noSafeRoute && outcome.uncheckedOsrm != null)
+            val checked = RouteOutcome.Found(osrmPoints, "osrm", 9860.2, 855.1, null, false, withoutIncidentCoverage = true, offline = OfflineCalculation("2026-12-10T12:00:00+00:00"))
+            val local = Fallback(null, stitched = checked)
+            assertEquals(checked, outcome.withLocalSafeFallback(origin, destination, local))
+            assertEquals(listOf(osrmPoints), local.stitchedWith.map { it.geometry })
+            val none = outcome.withLocalSafeFallback(origin, destination, Fallback(null))
+            assertTrue(none.toString(), none is RouteOutcome.Error && none.noSafeRoute && none.message == RouteMessages.NO_SAFE_ROUTE)
+        }
+    }
+
+    /** S32, contrato C8: 409 `SinRutaSegura` → sin ruta y el mensaje; nunca OSRM. */
+    @Test
+    fun aSinRutaSeguraConflictShowsNoRouteAndNeverAsksOsrm() = runTest {
+        val conflict = MockResponse().setResponseCode(409).setHeader("Content-Type", "application/problem+json")
+            .setBody("""{"type":"about:blank","title":"Sin ruta segura","status":409,"detail":"${RouteMessages.NO_SAFE_ROUTE}","codigo":"SinRutaSegura"}""")
+        api.enqueue(conflict)
+
+        val outcome = repository.route(origin, destination)
+
+        assertEquals(RouteOutcome.Error(RouteMessages.NO_SAFE_ROUTE, noSafeRoute = true), outcome)
+        assertEquals(409, (outcome as RouteOutcome.Error).status)
+        assertNull(outcome.uncheckedOsrm)
+        assertEquals(0, maps.requestCount)
+        val local = Fallback(RouteOutcome.Found(osrmPoints, "grafo", 1.0, 1.0, null, false))
+        assertEquals(outcome, outcome.withLocalSafeFallback(origin, destination, local))
+        assertEquals(0, local.routes)
+
+        // También en el segundo pedido (el cosido): sin ruta, sin línea de OSRM.
+        api.enqueue(rutaJson("""{"motor":"grafo","resultado":"FueraDeRed","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"punto":"destino","nearest_cm":41000}"""))
+        maps.enqueue(osrmOk())
+        api.enqueue(conflict)
+        val second = repository.route(origin, destination)
+        assertTrue(second.toString(), second is RouteOutcome.Error && second.noSafeRoute && second.uncheckedOsrm == null)
+        assertEquals(RouteMessages.NO_SAFE_ROUTE, (second as RouteOutcome.Error).message)
+        assertEquals(
+            "No pudimos calcular una ruta que evite las calles bloqueadas. Probá de nuevo en un momento.",
+            RouteMessages.NO_SAFE_ROUTE,
+        )
+    }
+
+    /** S32: la API contesta «Ruta» por OSRM sin geometría propia en el primer pedido: tampoco se muestra sin revisar. */
+    @Test
+    fun anApiOsrmAnswerWithoutGeometryIsNotShownUnchecked() = runTest {
+        api.enqueue(rutaJson("""{"motor":"osrm","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"sinCoberturaIncidentes":false}"""))
+        maps.enqueue(osrmOk())
+
+        val outcome = repository.route(origin, destination)
+
+        assertTrue(outcome.toString(), outcome is RouteOutcome.Error && outcome.noSafeRoute && outcome.uncheckedOsrm != null)
+    }
+
+    /**
+     * S32, caso de producción: origen fuera de la red, la API no responde y OSRM entra a la cobertura pasando junto a una
+     * calle bloqueada guardada en la copia. Con copia: tramo de adentro con el motor local; sin copia: ninguna ruta.
+     */
+    @Test
+    fun theProductionCaseNeverShowsTheRawOsrmLine() = runTest {
+        api.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        maps.enqueue(MockResponse().setBody(S32Case.osrmResponse()))
+
+        val outcome = repository.route(S32Case.origin, S32Case.destination)
+        assertTrue(outcome.toString(), outcome is RouteOutcome.Error && outcome.unreachable)
+        assertTrue(BlockCrossing.crosses((outcome as RouteOutcome.Error).uncheckedOsrm!!.geometry, listOf(S32Case.blockedTramo)))
+
+        val at = OfflineCalculation("2026-12-10T12:00:00+00:00")
+        val network = object : LocalNetwork {
+            override fun inNetwork(p: LatLon) = p.lat > S32Case.NETWORK_SOUTH_LAT
+            override fun freePoint(p: LatLon) = p.takeIf(::inNetwork)
+            override suspend fun route(from: LatLon, to: LatLon): RouteOutcome =
+                if (!inNetwork(from)) RouteOutcome.OutsideNetwork("origen", 400_000, null, false, at)
+                else RouteOutcome.Found(listOf(from, LatLon(-17.80, -63.18), to), "grafo", 15_000.0, 900.0, null, false, offline = at)
+        }
+        val withCopy = object : OfflineRouteFallback {
+            override suspend fun route(origin: LatLon, destination: LatLon) = network.route(origin, destination)
+            override suspend fun stitch(origin: LatLon, destination: LatLon, osrm: RouteOutcome.Found) =
+                OfflineStitch.resolve(origin, destination, osrm, network, listOf(S32Case.blockedTramo), at, null)
+        }
+
+        val shown = outcome.withLocalSafeFallback(S32Case.origin, S32Case.destination, withCopy) as RouteOutcome.Found
+        assertEquals("grafo", shown.motor)
+        assertTrue(shown.partialCoverage)
+        assertFalse(BlockCrossing.crosses(shown.geometry, listOf(S32Case.blockedTramo)))
+
+        val withoutCopy = outcome.withLocalSafeFallback(S32Case.origin, S32Case.destination, Fallback(null))
+        assertTrue(withoutCopy.toString(), withoutCopy is RouteOutcome.Error && withoutCopy.noSafeRoute)
     }
 
     @Test
@@ -163,30 +282,37 @@ class RouteRepositoryTest {
         assertEquals("grafo", outcome.motor)
     }
 
+    /** S32 (gaps 1 y 2): sin API (sin red, 502, 503 o 504) se calcula en el teléfono; nunca se muestra OSRM sin revisar. */
     @Test
-    fun unreachableApiPrefersLocalOfflineGraphThenFallsBackToOsrmWithoutCoverage() = runTest {
+    fun unreachableApiUsesTheLocalEngineAndNeverTheRawOsrmLine() = runTest {
         api.enqueue(MockResponse().setResponseCode(503).setBody(problemJson(503, "sin grafo")))
         maps.enqueue(osrmOk())
         val offlineRoute = RouteOutcome.Found(listOf(origin, destination), "grafo", 9100.0, 810.0, null, false)
 
         val online = repository.route(origin, destination)
-        assertTrue(online is RouteOutcome.Error && online.unreachable && online.osrmFallback != null)
+        assertTrue(online is RouteOutcome.Error && online.unreachable && online.uncheckedOsrm != null)
 
         // Si el motor local (Rust) encontró ruta, se usa esa (tiene restricciones).
-        val viaLocal = online.withOfflineOrOsrmFallback(origin, destination) { _, _ -> offlineRoute }
+        val viaLocal = online.withLocalSafeFallback(origin, destination, Fallback(offlineRoute))
         assertEquals(offlineRoute, viaLocal)
 
-        // Si no hay copia (ciudadano) o el grafo local dice FueraDeRed, cae a OSRM sin cobertura de incidentes.
-        val viaCitizenOsrm = online.withOfflineOrOsrmFallback(origin, destination) { _, _ -> null } as RouteOutcome.Found
-        assertEquals("osrm", viaCitizenOsrm.motor)
-        assertTrue(viaCitizenOsrm.withoutIncidentCoverage)
-        assertEquals(RouteMessages.NO_COVERAGE_API, viaCitizenOsrm.coverageWarning)
+        // Sin copia (ninguna cuenta la tiene todavía): ninguna ruta, con el mensaje de S32. Nunca OSRM.
+        val noCopy = online.withLocalSafeFallback(origin, destination, Fallback(null))
+        assertEquals(RouteOutcome.Error(RouteMessages.NO_SAFE_ROUTE, unreachable = true, noSafeRoute = true), noCopy)
+        assertEquals(503, (noCopy as RouteOutcome.Error).status)
 
-        val viaOutOfCoverageOsrm = online.withOfflineOrOsrmFallback(origin, destination) { _, _ ->
-            RouteOutcome.OutsideNetwork("origen", 50_000, null, false)
-        } as RouteOutcome.Found
-        assertEquals("osrm", viaOutOfCoverageOsrm.motor)
-        assertTrue(viaOutOfCoverageOsrm.withoutIncidentCoverage)
+        // Fuera de la red local: la línea de OSRM pasa por la revisión del teléfono; si no se puede revisar, nada.
+        val outside = RouteOutcome.OutsideNetwork("origen", 50_000, null, false)
+        val notChecked = online.withLocalSafeFallback(origin, destination, Fallback(outside))
+        assertTrue(notChecked.toString(), notChecked is RouteOutcome.Error && notChecked.noSafeRoute)
+        val checked = RouteOutcome.Found(osrmPoints, "osrm", 9860.2, 855.1, null, false, withoutIncidentCoverage = true)
+        val local = Fallback(outside, stitched = checked)
+        assertEquals(checked, online.withLocalSafeFallback(origin, destination, local))
+        assertEquals(listOf(osrmPoints), local.stitchedWith.map { it.geometry })
+
+        // El motor local falló: tampoco hay línea de OSRM.
+        val failed = online.withLocalSafeFallback(origin, destination, Fallback(RouteOutcome.Error("motor")))
+        assertTrue(failed.toString(), failed is RouteOutcome.Error && failed.noSafeRoute)
     }
 
     @Test

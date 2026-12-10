@@ -65,7 +65,7 @@ class OfflineRouteEquivalenceTest(private val case: V39Case) {
             clock,
             Dispatchers.Unconfined,
         )
-        assertTrue(sync.sync(listOf("Cuadrilla")) is OfflineSyncResult.Updated)
+        assertTrue(sync.sync(signedIn = true) is OfflineSyncResult.Updated)
         server.shutdown() // modo avión: de acá en más, sin red
 
         clock.now = Instant.ofEpochSecond(case.t)

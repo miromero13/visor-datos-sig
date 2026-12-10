@@ -14,6 +14,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,24 +57,28 @@ class RouteRepositoryStepsTest {
             """"coordinates":[${points.joinToString(",") { "[${it.lon},${it.lat}]" }}]},"distanciaM":3893.1,"duracionS":580.0,"tramos":[]}}"""
     )
 
+    /** S32: la línea de OSRM sin revisar no se muestra; queda como candidata (con sus pasos) para revisarla en el teléfono. */
     @Test
-    fun anOutOfCoverageOsrmFallbackCarriesItsSteps() = runTest {
+    fun anUncheckedOutOfCoverageOsrmLineIsOnlyACandidateWithItsSteps() = runTest {
         api.enqueue(rutaJson("""{"motor":"grafo","resultado":"FueraDeRed","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"punto":"destino","nearest_cm":41000}"""))
         maps.enqueue(MockResponse().setBody(NavFixtures.osrmText("centro_a_sur")))
         api.enqueue(rutaJson("""{"motor":"osrm","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"sinCoberturaIncidentes":true,"coberturaParcial":false,"punto":"destino","nearest_cm":41000}"""))
 
-        val found = repository.route(origin, destination, steps = true) as RouteOutcome.Found
+        val error = repository.route(origin, destination, steps = true) as RouteOutcome.Error
 
         assertEquals(
             "/osrm/route/v1/driving/-63.182100,-17.783400;-63.126000,-17.832000?overview=full&geometries=polyline6&steps=true",
             maps.takeRequest(5, TimeUnit.SECONDS)!!.path,
         )
-        assertEquals("osrm", found.motor)
-        assertTrue(found.withoutIncidentCoverage)
-        assertEquals(ManeuverSource.Osrm, found.maneuverSource)
-        assertEquals(20, found.maneuvers.size)
-        assertEquals("Calle Arenales", found.maneuvers[1].street)
-        assertEquals(Direction.Right, found.maneuvers[1].direction)
+        assertTrue(error.noSafeRoute)
+        assertEquals(RouteMessages.NO_SAFE_ROUTE, error.message)
+        val candidate = error.uncheckedOsrm!!
+        assertEquals("osrm", candidate.motor)
+        assertFalse(candidate.verified)
+        assertEquals(ManeuverSource.Osrm, candidate.maneuverSource)
+        assertEquals(20, candidate.maneuvers.size)
+        assertEquals("Calle Arenales", candidate.maneuvers[1].street)
+        assertEquals(Direction.Right, candidate.maneuvers[1].direction)
         assertEquals(1, maps.requestCount)
     }
 

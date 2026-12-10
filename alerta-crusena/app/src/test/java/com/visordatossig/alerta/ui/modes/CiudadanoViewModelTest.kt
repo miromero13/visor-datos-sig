@@ -20,6 +20,7 @@ import com.visordatossig.alerta.offline.OfflineCopyMessages
 import com.visordatossig.alerta.offline.OfflineRouteFallback
 import com.visordatossig.alerta.route.OfflineCalculation
 import com.visordatossig.alerta.route.Place
+import com.visordatossig.alerta.route.RouteMessages
 import com.visordatossig.alerta.route.RouteOutcome
 import okhttp3.mockwebserver.SocketPolicy
 import com.visordatossig.alerta.testing.MainDispatcherRule
@@ -215,21 +216,23 @@ class CiudadanoViewModelTest {
     }
 
     @Test
-    fun aTeamAccountWithoutACopySeesTheNoCopyMessage() {
+    fun whenTheLocalEngineFailsThereIsNoRouteAndTheS32Message() {
         routes.on("POST", "/api/rutas", MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
         offlineAnswer = RouteOutcome.Error(OfflineCopyMessages.NO_COPY)
 
-        assertEquals(RouteOutcome.Error(OfflineCopyMessages.NO_COPY), chooseAndAwait(viewModel()))
+        assertEquals(RouteOutcome.Error(RouteMessages.NO_SAFE_ROUTE, unreachable = true, noSafeRoute = true), chooseAndAwait(viewModel()))
     }
 
+    /** S32: sin conexión y sin copia (ciudadanía incluida) no se muestra ninguna ruta, tampoco la de OSRM. */
     @Test
-    fun aCitizenWithoutConnectionKeepsTheOnlineError() {
+    fun withoutConnectionAndWithoutACopyThereIsNoRoute() {
         routes.on("POST", "/api/rutas", MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
         offlineAnswer = null
 
         val outcome = chooseAndAwait(viewModel())
 
-        assertTrue(outcome.toString(), outcome is RouteOutcome.Error && outcome.unreachable && outcome.message != OfflineCopyMessages.NO_COPY)
+        assertTrue(outcome.toString(), outcome is RouteOutcome.Error && outcome.unreachable && outcome.noSafeRoute)
+        assertEquals(RouteMessages.NO_SAFE_ROUTE, (outcome as RouteOutcome.Error).message)
         assertNull(outcome.offline)
     }
 

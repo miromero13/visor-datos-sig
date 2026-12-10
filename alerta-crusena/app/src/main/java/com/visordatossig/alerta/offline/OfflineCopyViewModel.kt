@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** «Copia sin conexión» (equipo): estado de la copia y «Actualizar ahora». */
+/** «Copia sin conexión» (toda cuenta con sesión, S32): estado de la copia y «Actualizar ahora». */
 @HiltViewModel
 class OfflineCopyViewModel @Inject constructor(
     private val sync: OfflineCopySync,
@@ -21,7 +21,7 @@ class OfflineCopyViewModel @Inject constructor(
 
     /** Descarga ya; si no hay señal (o falla algo pasajero) queda programada para cuando vuelva la conexión. */
     fun refreshNow(): Job = viewModelScope.launch {
-        val result = sync.sync(session.current()?.cuenta?.roles.orEmpty())
+        val result = sync.sync(signedIn = session.current() != null)
         if (result is OfflineSyncResult.Failed && result.retry) scheduler.refreshNow()
     }
 }

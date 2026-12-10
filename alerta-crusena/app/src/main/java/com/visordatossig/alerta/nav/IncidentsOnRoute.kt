@@ -42,6 +42,8 @@ enum class SwitchReason {
     AvoidsIncident,
     /** La API desvía por su grafo (un corte validado nuevo) por otro camino. */
     NewRestriction,
+    /** La ruta actual pasa por un tramo bloqueado de la copia sin conexión y la nueva (revisada) no. */
+    AvoidsBlock,
 }
 
 object RouteSwitch {
@@ -51,18 +53,43 @@ object RouteSwitch {
     private const val DIVERGENT_M = 100.0
     private const val SAMPLE_M = 20.0
 
-    /** Null: se sigue con la ruta actual. */
-    fun decide(current: RouteLine, fromAlongM: Double, hits: List<IncidentOnRoute>, candidate: NavRoute): SwitchReason? {
-        if (candidate.line.points.size < 2) return null
+    /**
+     * Null: se sigue con la ruta actual. S32: solo se adopta un [candidate] revisado (`verified`). [currentBlocked]: la
+     * copia sin conexión muestra que lo que falta de la ruta actual pasa por un tramo bloqueado; entonces (o con un
+     * incidente confirmado en la ruta y un desvío del grafo) basta con que el candidato se aparte de la ruta actual, aunque
+     * sea menos de los 100 m de [diverges]: un desvío corto alrededor de un bloqueo también se toma.
+     */
+    fun decide(
+        current: RouteLine,
+        fromAlongM: Double,
+        hits: List<IncidentOnRoute>,
+        candidate: NavRoute,
+        currentBlocked: Boolean = false,
+    ): SwitchReason? {
+        if (!candidate.verified || candidate.line.points.size < 2) return null
         if (hits.isNotEmpty()) {
             val stillHit = hits.any { candidate.line.snap(LatLon(it.incident.lat, it.incident.lon)).offsetM <= IncidentsOnRoute.MAX_OFFSET_M }
             if (!stillHit) return SwitchReason.AvoidsIncident
         }
+        val remaining = RouteLine(current.slice(fromAlongM))
+        if (currentBlocked && departs(remaining, candidate.line)) return SwitchReason.AvoidsBlock
         if (candidate.motor == "grafo" && !candidate.osrmUnavailable) {
-            val remaining = RouteLine(current.slice(fromAlongM))
             if (diverges(remaining, candidate.line)) return SwitchReason.NewRestriction
+            if (hits.isNotEmpty() && departs(remaining, candidate.line)) return SwitchReason.NewRestriction
         }
         return null
+    }
+
+    /** True si algún punto de [candidate] (cada 20 m) queda a más de 40 m de [current]: toma otro camino, aunque sea corto. */
+    fun departs(current: RouteLine, candidate: RouteLine): Boolean {
+        if (current.points.size < 2 || candidate.points.size < 2) return candidate.points.size >= 2
+        val length = candidate.lengthM
+        var d = 0.0
+        while (d <= length) {
+            if (current.snap(candidate.pointAt(d)).offsetM > APART_M) return true
+            d += SAMPLE_M
+        }
+        return false
     }
 
     /** True si [candidate] recorre al menos 100 m a más de 40 m de [current]. */

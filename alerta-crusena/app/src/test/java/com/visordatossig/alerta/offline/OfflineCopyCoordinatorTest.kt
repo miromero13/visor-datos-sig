@@ -12,6 +12,7 @@ import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
@@ -19,7 +20,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.time.Instant
 
-/** La descarga se programa solo para el equipo; sin sesión o sin rol del equipo se cancela y se borra la copia. */
+/** S32: la descarga se programa para toda cuenta con sesión; sin sesión se cancela y se borra la copia. */
 class OfflineCopyCoordinatorTest {
 
     @get:Rule
@@ -67,10 +68,17 @@ class OfflineCopyCoordinatorTest {
     }
 
     @Test
-    fun aCitizenSessionNeverSchedulesTheDownload() {
+    fun aCitizenSessionAlsoSchedulesTheDownload() {
         val sessions = MemorySessionStore(session("Ciudadano"))
 
         OfflineCopyCoordinator(sessions, scheduler, sync).start(scope)
+
+        assertEquals(listOf("schedule"), scheduler.calls)
+    }
+
+    @Test
+    fun withoutASessionNothingIsScheduled() {
+        OfflineCopyCoordinator(MemorySessionStore(null), scheduler, sync).start(scope)
 
         assertEquals(listOf("cancel"), scheduler.calls)
         assertEquals(0, server.requestCount)
@@ -99,14 +107,14 @@ class OfflineCopyCoordinatorTest {
     }
 
     @Test
-    fun losingTheTeamRoleCancelsAndDeletesTheCopy() {
+    fun losingTheTeamRoleKeepsTheCopy() {
         storedCopy()
         val sessions = MemorySessionStore(session("Ciudadano", "Cuadrilla"))
         OfflineCopyCoordinator(sessions, scheduler, sync).start(scope)
 
         sessions.save(session("Ciudadano"))
 
-        assertEquals(listOf("schedule", "cancel"), scheduler.calls)
-        assertNull(store.current())
+        assertEquals(listOf("schedule"), scheduler.calls)
+        assertNotNull(store.current())
     }
 }

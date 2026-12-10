@@ -29,7 +29,7 @@ import com.visordatossig.alerta.route.RouteFormat
 import com.visordatossig.alerta.route.RouteMessages
 import com.visordatossig.alerta.route.RouteOutcome
 import com.visordatossig.alerta.route.RouteRepository
-import com.visordatossig.alerta.route.withOfflineOrOsrmFallback
+import com.visordatossig.alerta.route.withLocalSafeFallback
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -98,7 +98,7 @@ data class NavUi(
 class NavegacionViewModel @Inject constructor(
     private val routes: RouteRepository,
     private val incidents: PublicIncidentsRepository,
-    /** Equipo sin conexión: ruta en el teléfono con la copia guardada (null para la ciudadanía). */
+    /** Sin API: ruta en el teléfono con la copia guardada (toda cuenta con sesión, S32); también revisa bloqueos. */
     private val offline: OfflineRouteFallback,
     private val clock: Clock,
 ) : ViewModel() {
@@ -127,8 +127,12 @@ class NavegacionViewModel @Inject constructor(
     private var loopJob: Job? = null
     private var rerouteJob: Job? = null
     private var lastCheckAt: Long? = null
+    /** La ruta actual pasa por un bloqueo de la copia (último chequeo en vivo). */
+    private var blockedSeen = false
 
+    /** S32: solo arranca con una ruta revisada ([RouteOutcome.Found.verified]). */
     fun start(destination: Place, found: RouteOutcome.Found) {
+        if (!found.verified) return
         loopJob?.cancel()
         rerouteJob?.cancel()
         route = navRoute(found, LatLon(destination.lat, destination.lon))
@@ -138,6 +142,7 @@ class NavegacionViewModel @Inject constructor(
         nearby = emptyList()
         spokenIncidents.clear()
         seenRouteIncidents.clear()
+        blockedSeen = false
         detector = OffRouteDetector()
         policy = ReroutePolicy()
         announcements = Announcements()
@@ -354,14 +359,19 @@ class NavegacionViewModel @Inject constructor(
         if (route !== current) return
         val hits = IncidentsOnRoute.match(nearby, current.line, from)
         val hasNewHit = hits.any { it.incident.id !in seenRouteIncidents }
+        // S32: lo que falta de la ruta, contra los bloqueos de la copia sin conexión.
+        val blocked = offline.crossesBlock(current.line.slice(from))
+        val newlyBlocked = blocked && !blockedSeen
+        blockedSeen = blocked
+        if (route !== current) return
         val now = clock.millis()
-        if (policy.canRequest(now, offRoute = hasNewHit) && routeLock.tryLock()) {
+        if (policy.canRequest(now, offRoute = hasNewHit || newlyBlocked) && routeLock.tryLock()) {
             try {
                 hits.forEach { seenRouteIncidents.add(it.incident.id) }
                 policy.onRequest(now)
-                when (val outcome = fetchRoute(origin, preferGraph = hits.isNotEmpty())) {
+                when (val outcome = fetchRoute(origin, preferGraph = hits.isNotEmpty() || blocked)) {
                     is NavFetch.Found -> if (route === current) {
-                        val reason = RouteSwitch.decide(current.line, from, hits, outcome.route)
+                        val reason = RouteSwitch.decide(current.line, from, hits, outcome.route, currentBlocked = blocked)
                         if (reason != null) {
                             speak(Instructions.REROUTE_CUT)
                             switchTo(outcome.route, notice = Instructions.REROUTE_CUT)
@@ -380,7 +390,10 @@ class NavegacionViewModel @Inject constructor(
                             }
                         }
                     }
-                    is NavFetch.Failed -> Unit
+                    // Con la ruta actual bloqueada y sin ruta segura: se avisa (una vez por ruta).
+                    is NavFetch.Failed -> if (newlyBlocked && outcome.noSafeRoute && route === current) {
+                        _ui.update { it.copy(notice = RouteMessages.NO_SAFE_ROUTE) }
+                    }
                 }
             } finally {
                 routeLock.unlock()
@@ -405,6 +418,7 @@ class NavegacionViewModel @Inject constructor(
         route = next
         along = null
         seenRouteIncidents.clear()
+        blockedSeen = false
         detector.reset()
         announcements = Announcements()
         _ui.update {
@@ -420,18 +434,22 @@ class NavegacionViewModel @Inject constructor(
 
     private sealed interface NavFetch {
         data class Found(val route: NavRoute) : NavFetch
-        /** [message]: lo que se muestra (null = nada que decir, por ejemplo un 429). */
-        data class Failed(val message: String?) : NavFetch
+        /** [message]: lo que se muestra (null = nada que decir, por ejemplo un 429). [noSafeRoute]: S32, sin ruta segura. */
+        data class Failed(val message: String?, val noSafeRoute: Boolean = false) : NavFetch
     }
 
-    /** `POST /api/rutas` desde [origin] (con maniobras); sin API, intenta motor Rust local y si no, OSRM sin cobertura. */
+    /**
+     * `POST /api/rutas` desde [origin] (con maniobras); sin API, el motor del teléfono con la copia. S32: solo devuelve una
+     * ruta revisada; si no se puede garantizar, ninguna ([RouteMessages.NO_SAFE_ROUTE]).
+     */
     private suspend fun fetchRoute(origin: LatLon, target: LatLon? = null, preferGraph: Boolean = false): NavFetch {
         val destination = target ?: route?.destination ?: return NavFetch.Failed(null)
         val outcome = routes.route(origin, destination, steps = true, preferGraph = preferGraph)
-            .withOfflineOrOsrmFallback(origin, destination, offline)
+            .withLocalSafeFallback(origin, destination, offline)
         val now = clock.millis()
         return when (outcome) {
             is RouteOutcome.Found -> {
+                if (!outcome.verified) return NavFetch.Failed(RouteMessages.NO_SAFE_ROUTE, noSafeRoute = true)
                 policy.onSuccess()
                 _ui.update { it.copy(offline = outcome.offline != null) }
                 NavFetch.Found(navRoute(outcome, destination))
@@ -439,7 +457,12 @@ class NavegacionViewModel @Inject constructor(
             is RouteOutcome.Error -> {
                 if (outcome.status == 429) policy.onRateLimited(now)
                 if (outcome.unreachable && outcome.status == null) _ui.update { it.copy(offline = true) }
-                NavFetch.Failed(if (outcome.status == 429 || outcome.unreachable) null else Instructions.NO_ROUTE)
+                when {
+                    outcome.status == 429 -> NavFetch.Failed(null)
+                    outcome.noSafeRoute -> NavFetch.Failed(RouteMessages.NO_SAFE_ROUTE, noSafeRoute = true)
+                    outcome.unreachable -> NavFetch.Failed(null)
+                    else -> NavFetch.Failed(Instructions.NO_ROUTE)
+                }
             }
             is RouteOutcome.NoRoute -> NavFetch.Failed(Instructions.NO_ROUTE)
             is RouteOutcome.OutsideNetwork -> NavFetch.Failed(RouteMessages.outsideNetwork(outcome.point))
@@ -460,6 +483,7 @@ class NavegacionViewModel @Inject constructor(
             osrmUnavailable = found.osrmUnavailable,
             withoutIncidentCoverage = found.withoutIncidentCoverage,
             coverageWarning = found.coverageWarning,
+            verified = found.verified,
         )
     }
 

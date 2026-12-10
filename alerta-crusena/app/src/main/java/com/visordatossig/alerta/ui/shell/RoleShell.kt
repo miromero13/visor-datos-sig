@@ -159,7 +159,7 @@ fun RoleShell(
                             AccountMenu(
                                 cuenta,
                                 onPushSettings = { pushSettings = true },
-                                onOfflineCopy = if (modes.any { it != Mode.Ciudadano }) ({ offlineCopy = true }) else null,
+                                onOfflineCopy = { offlineCopy = true },
                                 otherModes = modes.filter { it != current },
                                 onSwitchMode = ::switchTo,
                                 onSignOut = onSignOut,

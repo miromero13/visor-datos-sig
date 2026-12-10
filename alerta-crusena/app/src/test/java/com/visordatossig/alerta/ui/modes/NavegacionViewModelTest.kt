@@ -175,6 +175,69 @@ class NavegacionViewModelTest {
         assertTrue(vm.drainSpeech().contains(Instructions.REROUTE))
     }
 
+    private fun leaveTheRoute(vm: NavegacionViewModel, away: LatLon) {
+        vm.onLocation(Fix(away, t0, speedMps = 6.0))
+        clock.ms = t0 + 8_000
+        vm.onLocation(Fix(away, t0 + 8_000, speedMps = 6.0))
+    }
+
+    /** S32: sin API y sin copia, el recálculo nunca adopta la línea cruda de OSRM: sigue la ruta revisada y lo dice. */
+    @Test
+    fun aRerouteWithoutApiNeverAdoptsTheRawOsrmLine() {
+        val away = offset(A, 100.0, 60.0)
+        routes.on("POST", "/api/rutas", MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        val osrmPath = String.format(java.util.Locale.ROOT, "/osrm/route/v1/driving/%.6f,%.6f;%.6f,%.6f", away.lon, away.lat, C.lon, C.lat)
+        routes.on("GET", osrmPath, MockResponse().setBody(NavFixtures.osrmText("centro_a_sur")))
+        val vm = started()
+        vm.drainSpeech()
+
+        leaveTheRoute(vm, away)
+
+        val ui = vm.ui.awaitValue { it.notice == RouteMessages.NO_SAFE_ROUTE }
+        assertTrue(routes.paths("GET").toString(), routes.paths("GET").any { it.startsWith(osrmPath) })
+        assertEquals(L, ui.route)
+        assertFalse(ui.rerouting)
+    }
+
+    /** S32, contrato C8: un 409 `SinRutaSegura` al recalcular no cambia la ruta y muestra el mensaje. */
+    @Test
+    fun aSinRutaSeguraWhileReroutingShowsTheMessage() {
+        val away = offset(A, 100.0, 60.0)
+        routes.on(
+            "POST", "/api/rutas",
+            MockResponse().setResponseCode(409).setBody("""{"status":409,"detail":"${RouteMessages.NO_SAFE_ROUTE}","codigo":"SinRutaSegura"}"""),
+        )
+        val vm = started()
+
+        leaveTheRoute(vm, away)
+
+        val ui = vm.ui.awaitValue { it.notice == RouteMessages.NO_SAFE_ROUTE }
+        assertEquals(L, ui.route)
+        assertEquals(0, routes.paths("GET").count { it.startsWith("/osrm/") })
+    }
+
+    /** S32: la copia muestra que la ruta actual pasa por un bloqueo: se toma el desvío corto de la API (grafo). */
+    @Test
+    fun theLiveCheckTakesAShortDetourWhenTheCopyShowsTheRouteIsBlocked() {
+        val around = listOf(A, offset(A, 70.0, 0.0), offset(A, 70.0, 45.0), offset(A, 130.0, 45.0), offset(A, 130.0, 0.0), B, C)
+        routes.on("GET", "/api/public/incidentes", incidentes())
+        routes.on("POST", "/api/rutas", grafo(around))
+        val checked = mutableListOf<List<LatLon>>()
+        val vm = viewModel(object : OfflineRouteFallback {
+            override suspend fun route(origin: LatLon, destination: LatLon): RouteOutcome? = null
+            override suspend fun crossesBlock(line: List<LatLon>): Boolean { checked += line; return line.size >= 2 && line != around }
+        }).also { it.start(casa, found) }
+        vm.drainSpeech()
+
+        check(vm)
+
+        assertEquals(around, vm.ui.value.route)
+        assertEquals(Instructions.REROUTE_CUT, vm.ui.value.notice)
+        assertTrue(checked.isNotEmpty())
+        val body = ApiJson.parseToJsonElement(routes.requests.last { it.method == "POST" }.body.readUtf8()).jsonObject
+        assertEquals("true", body["preferirGrafo"]!!.jsonPrimitive.content)
+    }
+
     @Test
     fun aConfirmedIncidentOnTheRouteIsShownAndTheApiDetourIsTakenAutomatically() {
         val detour = listOf(A, offset(A, 0.0, 200.0), C)

@@ -1,5 +1,6 @@
 package com.visordatossig.alerta.offline
 
+import com.visordatossig.alerta.network.LineaGeoJson
 import com.visordatossig.alerta.route.LatLon
 import com.visordatossig.alerta.route.OfflineCalculation
 import com.visordatossig.alerta.route.RouteOutcome
@@ -104,6 +105,50 @@ class OfflineRouterTest {
         assertEquals(
             OfflineRouteResult.Failed(OfflineRouteMessages.ENGINE_FAILED),
             router(case.t, case).route(case.origin, case.destination),
+        )
+    }
+
+    /** S32: geometría de prueba para los bloqueos del caso (lejos de la red del caso). */
+    private fun withGeometry(r: List<RestriccionVigente>) =
+        r.map { it.copy(geometria = LineaGeoJson(coordinates = listOf(listOf(10.0, 10.0), listOf(10.001, 10.0)))) }
+
+    @Test
+    fun stitchingWithBothPointsInTheNetworkIsTheEngineRoute() = runBlocking {
+        HostEngine.assume()
+        val case = bloqueo
+        commit(case, withGeometry(case.restricciones.restricciones))
+        val candidate = RouteOutcome.Found(listOf(case.origin, case.destination), "osrm", 1.0, 1.0, null, false, verified = false)
+
+        assertEquals(OfflineRouteResult.Computed(case.api), router(case.t, case).stitch(case.origin, case.destination, candidate))
+    }
+
+    @Test
+    fun anOsrmLineOutsideTheNetworkIsCheckedAgainstTheStoredBlocks() = runBlocking {
+        HostEngine.assume()
+        val case = bloqueo
+        commit(case, withGeometry(case.restricciones.restricciones))
+        val far = listOf(LatLon(-10.0, 20.0), LatLon(-10.0, 20.01))
+        val candidate = RouteOutcome.Found(far, "osrm", 1100.0, 80.0, null, false, verified = false)
+
+        val outcome = (router(case.t, case).stitch(far.first(), far.last(), candidate) as OfflineRouteResult.Computed).outcome as RouteOutcome.Found
+
+        assertEquals(far, outcome.geometry)
+        assertTrue(outcome.verified)
+        assertEquals(OfflineCalculation(V39Cases.GENERADO_EN), outcome.offline)
+        assertFalse(router(case.t, case).crossesBlock(far))
+        assertTrue(router(case.t, case).crossesBlock(listOf(LatLon(10.0, 10.0005), LatLon(10.0, 10.002))))
+    }
+
+    @Test
+    fun withoutTheGeometryOfAnActiveBlockNothingCanBeChecked() = runBlocking {
+        HostEngine.assume()
+        val case = bloqueo
+        commit(case, case.restricciones.restricciones)
+        val candidate = RouteOutcome.Found(listOf(case.origin, case.destination), "osrm", 1.0, 1.0, null, false, verified = false)
+
+        assertEquals(
+            OfflineRouteResult.Failed(OfflineRouteMessages.ENGINE_FAILED),
+            router(case.t, case).stitch(case.origin, case.destination, candidate),
         )
     }
 }

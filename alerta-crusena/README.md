@@ -24,7 +24,8 @@ solo con datos reales:
   opcional, descripción de hasta 280 caracteres, «Pendiente de envío» (cola sin conexión) y error con reintento.
 - **Mis reportes**: código de seguimiento, píldora y riel con los estados de `GET /api/incidentes/mios`. No hay consulta
   por código de otra persona porque la API no la tiene.
-- **Ruta**: tiempo y distancia de `POST /api/rutas` (o la ruta de OSRM verificada) y «Sin ruta» sin líneas rectas. La API
+- **Ruta**: tiempo y distancia de `POST /api/rutas` (o de la copia sin conexión) y «Sin ruta» sin líneas rectas. Nunca una
+  ruta que pase por un bloqueo vigente (S32, ver «Ruta segura»). La API
   no devuelve los tramos evitados ni una «ruta habitual» para comparar, así que la app no los muestra.
 - El botón de tema está en la barra de cada pantalla, en el ingreso y en la carga.
 - **Lugares guardados en el mapa** (S26): los de `GET /api/lugares` se dibujan con una estrella y su nombre corto; tocar
@@ -49,8 +50,12 @@ pantalla en `ui/nav`, estado en `ui/modes/NavegacionViewModel`):
 - **En vivo**: cada 45 s (y al volver a la app o recuperar la red) pide los incidentes validados alrededor de la ruta
   que falta (`GET /api/public/incidentes?bbox=`) y muestra los que están a 50 m o menos («Incidente confirmado en tu
   ruta: …»); vuelve a pedir `POST /api/rutas` desde la posición y cambia sola si la ruta nueva evita ese incidente o
-  desvía por el grafo (corte nuevo): «Recalculando: hay un corte confirmado en tu ruta».
-- **Fuera de ruta**: a más de 40 m durante 8 s, o a contramano en movimiento, pide otra ruta desde la posición.
+  desvía por el grafo (corte nuevo): «Recalculando: hay un corte confirmado en tu ruta». S32: también revisa lo que falta
+  de la ruta contra los bloqueos de la copia sin conexión; si pasa por uno, pide al grafo y toma el desvío aunque sea
+  corto (menos de 100 m distintos). Solo adopta rutas revisadas: nunca la línea cruda de OSRM. Si no hay ruta segura,
+  sigue la actual y muestra «No pudimos calcular una ruta que evite las calles bloqueadas. Probá de nuevo en un momento.»
+- **Fuera de ruta**: a más de 40 m durante 8 s, o a contramano en movimiento, pide otra ruta desde la posición (con la
+  misma garantía de S32: sin ruta segura no cambia y lo dice).
 - **Límites**: un pedido de ruta cada 30 s (cada 10 s fuera de ruta); un 429 espera 30 s, 60 s, … hasta 5 min. Sin
   conexión sigue con la última ruta y muestra «Sin conexión: sin datos en vivo».
 - **Llegada**: a menos de 30 m, «Llegaste a destino».
@@ -130,7 +135,7 @@ ni publicar un AAR.
 ### Pruebas en el dispositivo
 
 `./gradlew :app:connectedDebugAndroidTest` (emulador x86_64/arm64 o teléfono) corre la equivalencia de abajo, la ruta sin
-conexión V39 (`OfflineRouteOnDeviceTest`, ver «Ruteo sin conexión del equipo»), las colas de reportes y ejecuciones contra Room en memoria
+conexión V39 (`OfflineRouteOnDeviceTest`, ver «Ruteo sin conexión»), las colas de reportes y ejecuciones contra Room en memoria
 (`PendingReportDaoTest`, `PendingExecutionDaoTest`), el aviso de seguridad de Riesgo en Compose (`SafetyNoticeCardTest`) y el humo
 del release (`ReleaseBuildSmokeTest`). Con `-Palerta.testBuildType=minified` y `:app:connectedMinifiedAndroidTest` corren
 las mismas sobre el código con R8 (ver «Compilación minificada»). Con más de un dispositivo conectado, `ANDROID_SERIAL`
@@ -254,7 +259,7 @@ export ANDROID_SERIAL=<serie-de-adb>
 **Modo de inicio (S27):** sin elección a mano la app abre en Cuadrilla, Validador, Administrador o Ciudadano, en ese orden de prioridad según los roles de `GET /api/cuentas/yo` (se vuelve a leer en cada arranque). Si la persona cambia de modo desde la barra inferior o el menú de la cuenta («Cambiar a …»), se recuerda por id de cuenta (`modo_inicio_<id>` en `alerta_preferencias`) y se restaura solo si la cuenta todavía tiene ese rol; si no, se olvida. La primera vez que una cuenta con Cuadrilla y Ciudadano entra a Cuadrilla aparece «Entraste a tu sección de cuadrilla. Podés cambiar a Ciudadano desde el menú.».
 
 Con más de un rol aparece la barra inferior para cambiar de modo. El menú de la cuenta tiene «Avisos en este teléfono»,
-«Copia sin conexión» (solo Validador, Cuadrilla o Administrador), «Aviso de privacidad» (abre
+«Copia sin conexión» (toda cuenta con sesión, S32), «Aviso de privacidad» (abre
 `https://alerta.devhooh.com/privacidad`), «Cerrar sesión» y «Eliminar mi cuenta». Las pantallas completas del modo Ciudadano (reporte, «Mis reportes», «Mis lugares») y del modo Cuadrilla (detalle, ejecución, cola) traen su propia barra
 superior y la de la carcasa se oculta mientras se muestran (antes el reporte mostraba dos barras). Sin sesión solo se ve la pantalla
 de ingreso: no se puede reportar sin iniciar sesión.
@@ -310,28 +315,39 @@ así que si la app muere entre el 201 y la escritura en Room el reintento no cre
 `GET /api/incidentes/mios` con su estado en voseo (Pendiente, Validado, Derivado a … con su canal oficial,
 Resuelto, Venció, No se publicó, Fusionado). Deslizar hacia abajo actualiza.
 
-## Ruta segura (PT-24)
+## Ruta segura (PT-24, S32)
 
 Plan §5.2: destino con Photon (`https://maps.devhooh.com/photon/api`, sesgado a Santa Cruz, 400 ms de espera tras la
-última tecla); ruta con OSRM (`/osrm/route/v1/driving/…?overview=full&geometries=polyline6`) desde el teléfono, sin
-la sesión; después `POST /api/rutas` con origen (GPS), destino, `osrm` (polilínea) + `osrmPrecision: 6` y
-`canal: "App"`.
+última tecla); ruta con `POST /api/rutas` (origen GPS, destino, `canal: "App"`, sin `osrm`): la API calcula con el grafo y
+todas las restricciones vigentes. OSRM (`/osrm/route/v1/driving/…?overview=full&geometries=polyline6`, desde el teléfono y
+sin la sesión) solo se usa para lo que queda fuera de la red.
 
-- `motor: "osrm"`: se dibuja la ruta de OSRM. `motor: "grafo"`: la geometría que devuelve la API.
-- `SinRuta`: «No hay ruta segura ahora. Probá más tarde.», sin líneas. `FueraDeRed`: dice si es el origen o el destino.
+**Regla de S32:** la app nunca muestra (primera ruta, recálculo, cambio automático, en cualquier modo) una ruta que pase por
+un bloqueo vigente, dentro o fuera de la cobertura. Si no lo puede garantizar, no muestra ninguna ruta y dice «No pudimos
+calcular una ruta que evite las calles bloqueadas. Probá de nuevo en un momento.» (`RouteMessages.NO_SAFE_ROUTE`).
+
+- `motor: "grafo"` con `ruta`: la geometría que devuelve la API. `SinRuta`: «No hay ruta segura ahora. Probá más tarde.»,
+  sin líneas. `FueraDeRed` sin OSRM: dice si es el origen o el destino.
+- `FueraDeRed` con OSRM: se reenvía la línea de OSRM con `preferirGrafo: true` y la API cose el tramo de adentro con el
+  grafo («Cobertura parcial · evita cortes en Santa Cruz»).
+- **409 problem+json `codigo: "SinRutaSegura"`** (contrato C8), en el primer pedido o en el cosido: sin ruta y el mensaje de
+  S32; nunca se consulta OSRM para reemplazarla.
+- La línea de OSRM **nunca se muestra sin revisar**: si la API no responde (sin red, 502, 503 o 504), falla el pedido cosido
+  o contesta `motor: "osrm"` sin geometría propia, la línea queda solo como candidata (`RouteOutcome.Error.uncheckedOsrm`,
+  `verified = false`) y pasa por la copia sin conexión (`withLocalSafeFallback`, ver abajo). Sin copia, o si la copia no da
+  una ruta segura: sin ruta y el mensaje de S32.
+- «Ruta habitual · sin tramos afectados» solo para una ruta de OSRM revisada contra los bloqueos; una ruta sin revisar nunca
+  llega a la tarjeta.
 - Siempre se muestra la fecha de la instantánea OSM del grafo (`fechaInstantaneaOsm`).
-- Si OSRM falla (sin red, 429, 502, `NoRoute`, geometría ilegible) se llama a la API sin `osrm` y la tarjeta avisa
-  que la calculó Alerta Cruceña con su red vial.
 - Al abrir «Elegí tu destino» aparecen primero «Tus lugares» (`GET /api/lugares`), filtrados por el texto (sin
   distinguir mayúsculas ni tildes); después, los resultados de Photon.
-- Si la API no responde (sin red, 502, 503 o 504), una cuenta del equipo ve la ruta calculada en el teléfono con la copia
-  sin conexión (ver abajo); la ciudadanía ve el error de siempre.
 
-## Ruteo sin conexión del equipo (PT-62, D43, V39)
+## Ruteo sin conexión (PT-62, D43, V39, S32)
 
-Solo para cuentas con rol **Validador, Cuadrilla o Administrador** (los endpoints usan la política `AlertaEquipo`). Una
-cuenta ciudadana nunca descarga nada ni calcula sin conexión. El código vive en el paquete `offline/` para que el modo
-Cuadrilla (PT-27) lo reutilice: `OfflineRouter.route(origen, destino)` (ruta con la copia) y `OfflineCopySync` (descarga).
+Para **toda cuenta con sesión** (S32: la ciudadanía también calcula sin conexión; los endpoints de la copia quedan abiertos a
+cualquier cuenta de Alerta con sesión, contrato C8). El código vive en el paquete `offline/` y lo usan «Ruta segura», la
+navegación y el modo Cuadrilla: `OfflineRouter.route(origen, destino)` (ruta con la copia), `OfflineRouter.stitch(…)`
+(línea de OSRM fuera de la red), `OfflineRouter.crossesBlock(línea)` y `OfflineCopySync` (descarga).
 
 **Descarga** (`OfflineCopySync`, WorkManager `alerta-copia-sin-conexion` cada 30 minutos con red, más
 `alerta-copia-sin-conexion-ahora` al entrar y con «Actualizar ahora»):
@@ -341,21 +357,31 @@ Cuadrilla (PT-27) lo reutilice: `OfflineRouter.route(origen, destino)` (ruta con
 2. `GET /api/grafo/vigente/archivo` **solo si cambió la suma** (o no hay copia). Se baja como flujo a un temporal calculando
    SHA-256; tienen que coincidir el tamaño, la suma, el `ETag` (`"<sha256>"`) y la versión de formato que lee
    `alerta-core` al cargarlo (`Graph.fromBytes`). Si no, se descarta.
-3. `GET /api/restricciones/vigentes`, siempre completa: `desde` de la API filtra por vigencia, no por cambios, así que no
-   hay consulta incremental. Tienen que ser del mismo grafo (`sha256`) y poder leerse (tipo, fechas, factor ≥ 1000).
+3. `GET /api/restricciones/vigentes?geometria=true`, siempre completa: `desde` de la API filtra por vigencia, no por
+   cambios, así que no hay consulta incremental. Tienen que ser del mismo grafo (`sha256`) y poder leerse (tipo, fechas,
+   factor ≥ 1000). Cada restricción trae la línea de su tramo (`geometria`, GeoJSON) para revisar las líneas de OSRM.
 4. Recién con todo verificado se reemplaza la copia de forma atómica. Si algo falla, **queda la copia anterior** y el error
    se muestra en «Copia sin conexión»; sin red, 429 o 5xx se reintenta solo (hasta 5 veces por pedido).
 
 La copia vive en almacenamiento privado (`files/ruteo-sin-conexion/`: `grafo-<sha256>.graph` y `copia.json` con los
 metadatos, las restricciones, `generadoEn` y las horas de descarga), fuera de las copias de seguridad
-(`data_extraction_rules.xml`). Al cerrar sesión o perder el rol del equipo se cancela la descarga y se borra la copia.
+(`data_extraction_rules.xml`). Al cerrar sesión se cancela la descarga y se borra la copia.
 
 **Cálculo** (`AlertaCoreOfflineRouter`): `alerta-core` por UniFFI con las mismas opciones que `POST /api/rutas`: A*, ajuste
 de origen y destino a la red a 250 m o menos (`Ruteo__MaxAjusteMetros` por defecto), todas las restricciones de la copia
 aplicadas según la hora del teléfono (`desde ≤ t < hasta`; un bloqueo evita el tramo, una penalización multiplica su costo
 por `factor / 1000`) y la misma respuesta (geometría, `distanciaM`, `duracionS`, `tramos`). La tarjeta dice «Sin conexión:
 la calculó este teléfono con la copia guardada.» y «Restricciones al <fecha y hora>» (`generadoEn`, hora de Santa Cruz).
-Sin copia: «Sin conexión y sin copia de la red vial en este teléfono: no podemos calcular la ruta. …».
+
+**OSRM fuera de la red** (`OfflineStitch`, la regla de `RuteoHibrido` de la API): si el origen o el destino quedan fuera de
+la red, la línea de OSRM (densificada cada 150 m) se usa solo afuera; desde el primer punto que se ajusta a un tramo no
+bloqueado hasta el último, calcula el motor del teléfono con las restricciones guardadas. Lo que queda de OSRM se revisa
+contra los bloqueos vigentes de la copia (`BlockCrossing`, la regla de `CruceRestricciones` de la API: cruza el interior
+del tramo o corre a 15 m o menos casi paralela). Si pasa por un bloqueo, si el motor no puede calcular el tramo de adentro
+o si a algún bloqueo vigente le falta la geometría (copia vieja), no hay ruta: mensaje de S32. Una línea de OSRM que no
+entra a la red se muestra solo si no pasa por ningún bloqueo guardado, con «Sin cobertura de incidentes».
+
+Sin copia (o el motor falla): sin ruta y el mensaje de S32. Nunca se muestra la línea cruda de OSRM.
 
 **«Copia sin conexión»** (menú de la cuenta): versión del grafo (archivo, instantánea, formato, motor), fecha de la red
 vial de OpenStreetMap, «Restricciones al …» con su cantidad, tamaño, horas de descarga, último error y «Actualizar ahora»
@@ -442,7 +468,7 @@ Con FCM:
 Solo visible para cuentas con rol `Cuadrilla`. Un mismo diseño en modo claro (paleta de 02) y oscuro (paleta de 01/03) con dos modos que la persona elige y se recuerdan (`cuadrilla_modo` en `alerta_preferencias`): **Turno en una pantalla** (02) y **Manos libres** (03: una orden por pantalla, tipografía grande, botones ≥ 96–148 dp, vibración en acciones clave).
 
 - **Órdenes propias:** `GET /api/cuadrillas/mis-ordenes` (abiertas: `Asignada` y `Observada`) y detalle `GET /api/cuadrillas/ordenes/{id}`. Un 403 o 404 (orden ajena, reasignada o eliminada) la quita de la lista y muestra el mensaje del servidor.
-- **Mapa y ruta segura:** reutiliza `AlertaMap`, `RouteRepository` y el respaldo sin conexión `TeamOfflineRouteFallback` (PT-62) mostrando la hora de la copia de restricciones («Restricciones al …»).
+- **Mapa y ruta segura:** reutiliza `AlertaMap`, `RouteRepository` y el respaldo sin conexión `CopyOfflineRouteFallback` (PT-62, S32) mostrando la hora de la copia de restricciones («Restricciones al …»).
 - **Turno con GPS (S29, D1):** «Iniciar turno» / «Terminar turno» en los dos modos; mientras dura, la Sala ve la posición de la cuadrilla. Ver «Turno y ubicación (S29, D1)».
 - **Ejecución y cola sin conexión:** `POST /api/cuadrillas/ordenes/{id}/ejecutar` (`multipart/form-data` con `resultado` en `Resuelto`, `NoResuelto`, `Observado`, `observacion?`, `lat`/`lon`, `fechaDispositivo` ISO 8601 con zona horaria y `foto?` achicada sin EXIF). Cada ejecución se guarda primero en Room (`alerta-crucena.db`, tabla `ejecuciones_pendientes`, migración 1→2) con una sola clave UUID en `Idempotency-Key` que se repite en cada reintento de WorkManager (`alerta-envio-ejecuciones`, con red y espera exponencial). Tanto `201` como `200` (`Idempotent-Replayed: true`) la marcan enviada una sola vez y borran la foto local; `400`, `403`, `404`, `409` y `422` no se reintentan.
 

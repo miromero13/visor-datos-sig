@@ -25,7 +25,7 @@ class OfflineCopyWorker @AssistedInject constructor(
     private val sync: OfflineCopySync,
     private val session: SessionStore,
 ) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = when (val result = sync.sync(session.current()?.cuenta?.roles.orEmpty())) {
+    override suspend fun doWork(): Result = when (val result = sync.sync(signedIn = session.current() != null)) {
         is OfflineSyncResult.Failed -> if (result.retry && runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
         else -> Result.success()
     }

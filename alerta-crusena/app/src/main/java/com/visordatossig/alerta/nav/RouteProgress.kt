@@ -17,6 +17,8 @@ data class NavRoute(
     val osrmUnavailable: Boolean = false,
     val withoutIncidentCoverage: Boolean = false,
     val coverageWarning: String? = null,
+    /** S32: la ruta pasó la garantía de no cruzar bloqueos ([com.visordatossig.alerta.route.RouteOutcome.Found.verified]). */
+    val verified: Boolean = true,
 )
 
 /**

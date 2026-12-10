@@ -17,8 +17,8 @@ interface OfflineCopyScheduler {
 }
 
 /**
- * Sigue la sesión: una cuenta del equipo programa la descarga; sin sesión o sin rol del equipo se cancela y se borra la
- * copia (las restricciones son datos del equipo). La ciudadanía nunca descarga.
+ * Sigue la sesión: toda cuenta con sesión (S32, ciudadanía incluida) programa la descarga para calcular rutas seguras sin
+ * conexión; al cerrar la sesión se cancela y se borra la copia.
  */
 class OfflineCopyCoordinator(
     private val session: SessionStore,
@@ -27,10 +27,10 @@ class OfflineCopyCoordinator(
 ) {
     fun start(scope: CoroutineScope): Job = scope.launch {
         session.session
-            .map { s -> s?.cuenta?.roles?.let(::hasTeamRole) == true }
+            .map { s -> s != null }
             .distinctUntilChanged()
-            .collect { team ->
-                if (team) {
+            .collect { signedIn ->
+                if (signedIn) {
                     scheduler.schedule()
                 } else {
                     scheduler.cancel()
