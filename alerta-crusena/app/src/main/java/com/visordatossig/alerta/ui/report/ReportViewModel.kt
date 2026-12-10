@@ -11,7 +11,6 @@ import com.visordatossig.alerta.network.TipoIncidente
 import com.visordatossig.alerta.report.CatalogRepository
 import com.visordatossig.alerta.report.PhotoProcessor
 import com.visordatossig.alerta.report.ReportDraft
-import com.visordatossig.alerta.report.ReportMessages
 import com.visordatossig.alerta.report.ReportRepository
 import com.visordatossig.alerta.report.SafetyNotice
 import com.visordatossig.alerta.report.SubmitOutcome
@@ -64,11 +63,27 @@ data class ReportUi(
         }
 
     val canSubmit: Boolean get() = tipo != null && location != null && !submitting && !processingPhoto
+
+    /**
+     * El tipo [idTipo] elegido en el selector de «Reportar» (S22), con su categoría. Riesgo sigue pasando por el aviso de
+     * seguridad ([step]). Sin catálogo o con un tipo que no está, el formulario queda igual.
+     */
+    fun withTipo(idTipo: Int): ReportUi {
+        val categoria = catalog?.categorias?.firstOrNull { c -> c.tipos.any { it.idTipo == idTipo } } ?: return this
+        return copy(categoria = categoria, tipo = categoria.tipos.first { it.idTipo == idTipo }, safetyAcknowledged = false, error = null)
+    }
 }
 
 object ReportCopy {
     const val NO_LOCATION = "No pudimos leer tu ubicación. Activá el GPS o mové el mapa hasta el lugar del incidente."
     const val PHOTO_FAILED = "No pudimos preparar la foto. Probá sacarla de nuevo."
+
+    /** Largo de la descripción en la app (01 «Radar de calle»); la API acepta hasta 500. */
+    const val DESCRIPCION_MAX = 280
+
+    fun limitarDescripcion(text: String): String = text.take(DESCRIPCION_MAX)
+
+    fun contador(text: String): String = "${text.length}/$DESCRIPCION_MAX"
 }
 
 /** Reporte ciudadano (PT-23): tipo del catálogo, ubicación por GPS ajustable en el mapa, foto opcional y descripción. */
@@ -93,11 +108,32 @@ class ReportViewModel @Inject constructor(
         _ui.update { it.copy(catalogLoading = true, catalogError = null) }
         viewModelScope.launch {
             when (val r = catalog.load()) {
-                is ApiResult.Ok -> _ui.update { it.copy(catalog = r.data, catalogLoading = false) }
+                is ApiResult.Ok -> {
+                    _ui.update { it.copy(catalog = r.data, catalogLoading = false) }
+                    pendingTipo?.let(::preselect)
+                }
                 is ApiResult.Problem -> _ui.update { it.copy(catalogLoading = false, catalogError = r.message) }
                 is ApiResult.Network -> _ui.update { it.copy(catalogLoading = false, catalogError = r.message) }
             }
         }
+    }
+
+    /** Tipo pendiente del selector de «Reportar», si llegó antes que el catálogo. */
+    private var pendingTipo: Int? = null
+
+    /**
+     * Abre el formulario con el tipo elegido en el selector de «Reportar» (S22): empieza un reporte nuevo (la foto de
+     * un formulario anterior se borra) y busca la ubicación.
+     */
+    fun preselect(idTipo: Int) {
+        if (_ui.value.catalog == null) {
+            pendingTipo = idTipo
+            return
+        }
+        pendingTipo = null
+        removePhoto()
+        _ui.update { ReportUi(catalog = it.catalog, catalogLoading = false, location = it.location).withTipo(idTipo) }
+        if (_ui.value.tipo != null && _ui.value.location == null) locate()
     }
 
     fun chooseCategory(categoria: CategoriaIncidente) = _ui.update { it.copy(categoria = categoria, tipo = null, safetyAcknowledged = false) }
@@ -133,7 +169,7 @@ class ReportViewModel @Inject constructor(
     /** El centro del mapa del formulario: la persona ajusta el punto moviendo el mapa. */
     fun setLocation(point: LatLon) = _ui.update { it.copy(location = point, locationMessage = null) }
 
-    fun setDescription(text: String) = _ui.update { it.copy(descripcion = text.take(ReportMessages.MAX_DESCRIPTION)) }
+    fun setDescription(text: String) = _ui.update { it.copy(descripcion = ReportCopy.limitarDescripcion(text)) }
 
     /** Achica y recomprime la captura de CameraX; la guarda en el almacenamiento privado (sobrevive hasta el envío). */
     fun onPhotoCaptured(capture: File) {

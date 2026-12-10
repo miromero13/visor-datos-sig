@@ -3,10 +3,11 @@ package com.visordatossig.alerta.ui.modes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,17 +19,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ListAlt
-import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,17 +37,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,27 +60,31 @@ import com.visordatossig.alerta.map.MapFocus
 import com.visordatossig.alerta.map.MapOverlays
 import com.visordatossig.alerta.map.PublicIncident
 import com.visordatossig.alerta.places.savedDestinations
-import com.visordatossig.alerta.report.estadoCiudadano
+import com.visordatossig.alerta.route.LatLon
 import com.visordatossig.alerta.route.Place
-import com.visordatossig.alerta.route.RouteFormat
-import com.visordatossig.alerta.route.RouteMessages
 import com.visordatossig.alerta.route.RouteOutcome
-import com.visordatossig.alerta.ui.RoadSign
+import com.visordatossig.alerta.ui.components.AlertaTopBar
+import com.visordatossig.alerta.ui.components.CategoriaBadge
+import com.visordatossig.alerta.ui.components.GlassPanel
+import com.visordatossig.alerta.ui.components.MonoStyle
 import com.visordatossig.alerta.ui.places.PlacesScreen
 import com.visordatossig.alerta.ui.report.MyReportsScreen
 import com.visordatossig.alerta.ui.report.ReportScreen
-import com.visordatossig.alerta.ui.theme.RutaSegura
+import com.visordatossig.alerta.ui.theme.LocalAlertaColors
 
 /**
- * Modo Ciudadano (D7): base 03 Ruta segura —la pantalla empieza con «¿A dónde vas?» sobre el mapa— y el botón de
- * reporte rápido siempre visible de 01 Radar de calle. El mapa muestra solo incidentes validados (D24). Sin datos de
- * demostración: todo sale de la API y del servidor de mapas.
+ * Modo Ciudadano (D7) con el diseño 01 «Radar de calle» (S22): mapa a pantalla completa, marca y «Buscar calle o
+ * destino» flotantes, panel deslizable con los incidentes validados de la vista, barra inferior «Radar» / «Ruta» /
+ * «Reportar» / «Mis reportes» y el aviso de lluvia de la API. Sin datos de demostración: todo sale de la API y del
+ * servidor de mapas.
  */
 @Composable
 fun CiudadanoScreen(mapStyleUrl: String, onOwnsTopBar: (Boolean) -> Unit = {}, viewModel: CiudadanoViewModel = hiltViewModel()) {
     var pane by rememberSaveable { mutableStateOf(CiudadanoPane.Map) }
     /** Reporte del aviso «Cambio de estado de tu reporte» que «Mis reportes» tiene que mostrar (T29). */
     var focusReport by rememberSaveable { mutableStateOf<String?>(null) }
+    /** Tipo elegido en el selector de «Reportar» (mantener presionado); el reporte lo consume una vez. */
+    var pickedTipo by rememberSaveable { mutableStateOf<Int?>(null) }
     val map by viewModel.map.collectAsStateWithLifecycle()
     // L31: las pantallas completas traen su barra; la carcasa oculta la suya mientras se muestran.
     val ownsTopBar by rememberUpdatedState(onOwnsTopBar)
@@ -100,7 +103,13 @@ fun CiudadanoScreen(mapStyleUrl: String, onOwnsTopBar: (Boolean) -> Unit = {}, v
     when (pane) {
         CiudadanoPane.Report -> {
             BackHandler { pane = CiudadanoPane.Map }
-            ReportScreen(mapStyleUrl, onClose = { pane = CiudadanoPane.Map }, onOpenMyReports = { pane = CiudadanoPane.MyReports })
+            ReportScreen(
+                mapStyleUrl,
+                onClose = { pane = CiudadanoPane.Map },
+                onOpenMyReports = { pane = CiudadanoPane.MyReports },
+                preselectTipo = pickedTipo,
+                onPreselectHandled = { pickedTipo = null },
+            )
         }
         CiudadanoPane.MyReports -> MyReportsScreen(
             onBack = { pane = CiudadanoPane.Map },
@@ -112,6 +121,10 @@ fun CiudadanoScreen(mapStyleUrl: String, onOwnsTopBar: (Boolean) -> Unit = {}, v
             mapStyleUrl = mapStyleUrl,
             viewModel = viewModel,
             onReport = { pane = CiudadanoPane.Report },
+            onReportTipo = { id ->
+                pickedTipo = id
+                pane = CiudadanoPane.Report
+            },
             onMyReports = { pane = CiudadanoPane.MyReports },
             onPlaces = { pane = CiudadanoPane.Places },
         )
@@ -119,9 +132,18 @@ fun CiudadanoScreen(mapStyleUrl: String, onOwnsTopBar: (Boolean) -> Unit = {}, v
 }
 
 @Composable
-private fun CiudadanoMap(mapStyleUrl: String, viewModel: CiudadanoViewModel, onReport: () -> Unit, onMyReports: () -> Unit, onPlaces: () -> Unit) {
+private fun CiudadanoMap(
+    mapStyleUrl: String,
+    viewModel: CiudadanoViewModel,
+    onReport: () -> Unit,
+    onReportTipo: (Int) -> Unit,
+    onMyReports: () -> Unit,
+    onPlaces: () -> Unit,
+) {
     val map by viewModel.map.collectAsStateWithLifecycle()
     val route by viewModel.route.collectAsStateWithLifecycle()
+    val rain by viewModel.rain.collectAsStateWithLifecycle()
+    val picker by viewModel.picker.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var pendingPlace by remember { mutableStateOf<Place?>(null) }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -135,86 +157,104 @@ private fun CiudadanoMap(mapStyleUrl: String, viewModel: CiudadanoViewModel, onR
             locationPermission.launch(LOCATION_PERMISSIONS)
         }
     }
+    var tab by rememberSaveable { mutableStateOf(RadarTab.Radar) }
+    var sheet by rememberSaveable { mutableStateOf(SheetSize.Half) }
+    var rainOpen by rememberSaveable { mutableStateOf(false) }
     var focus by remember { mutableStateOf<MapFocus?>(null) }
     val found = route.outcome as? RouteOutcome.Found
+    LaunchedEffect(Unit) { viewModel.loadRain() }
     LaunchedEffect(found) { if (found != null) focus = MapFocus.Bounds(found.geometry) }
+    // Elegir un destino lleva a la pestaña «Ruta».
+    LaunchedEffect(route.computing, route.outcome) { if (route.computing || route.outcome != null) tab = RadarTab.Ruta }
     LaunchedEffect(map.focusOn) {
         map.focusOn?.let { point ->
             focus = MapFocus.Point(point, 16.0)
             viewModel.focusHandled()
         }
     }
+    val items = remember(map.incidents, map.center) { RadarModel.items(map.incidents, map.center) }
+    val selectIncident: (PublicIncident) -> Unit = { incident ->
+        viewModel.select(incident)
+        focus = MapFocus.Point(LatLon(incident.lat, incident.lon), 16.0)
+        sheet = SheetSize.Peek
+        tab = RadarTab.Radar
+    }
 
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val fullDp = (maxHeight.value * 0.62f).coerceAtLeast(SheetSize.HALF_DP)
+        val sheetDp = if (tab == RadarTab.Radar) sheet.heightDp(fullDp) else 0f
         AlertaMap(
             styleUrl = mapStyleUrl,
             modifier = Modifier.fillMaxSize(),
+            attributionPadding = Modifier.padding(bottom = (RADAR_BAR_DP + sheetDp + if (tab == RadarTab.Ruta) ROUTE_SHEET_RESERVE else 0f).dp),
             initialCamera = viewModel.camera,
-            overlays = MapOverlays(incidents = map.incidents, route = found?.geometry.orEmpty()),
+            overlays = MapOverlays(incidents = map.incidents, route = found?.geometry.orEmpty(), selectedId = map.selected?.id),
             focus = focus,
             onCameraIdle = viewModel::onCameraIdle,
-            onIncidentClick = viewModel::select,
+            onIncidentClick = selectIncident,
         )
-        Column(Modifier.align(Alignment.TopCenter).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RoadSign {
-                Text("¿A dónde vas?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = RutaSegura.OnSign)
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = RutaSegura.Card,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button, onClickLabel = "Elegir destino", onClick = viewModel::openSearch),
-                ) {
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Search, contentDescription = null, tint = RutaSegura.Muted)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            route.destination?.label ?: "Elegí tu destino",
-                            color = if (route.destination == null) RutaSegura.Muted else RutaSegura.Ink,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1,
-                        )
-                    }
+
+        RadarTop(
+            destination = route.destination?.label,
+            onSearch = viewModel::openSearch,
+            onPlaces = onPlaces,
+            map = map,
+            onDismissNotice = viewModel::dismissNotice,
+            onRetry = viewModel::refreshIncidents,
+            rain = rain,
+            rainOpen = rainOpen,
+            onToggleRain = { rainOpen = !rainOpen },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(bottom = RADAR_BAR_DP.dp)) {
+                map.selected?.let { incident ->
+                    IncidentCard(
+                        incident = incident,
+                        distancia = items.firstOrNull { it.incident.id == incident.id }?.distancia,
+                        onClose = { viewModel.select(null) },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+                when (tab) {
+                    RadarTab.Radar -> IncidentSheet(
+                        size = sheet,
+                        fullDp = fullDp,
+                        onSize = { sheet = it },
+                        items = items,
+                        loading = !map.incidentsLoaded,
+                        selectedId = map.selected?.id,
+                        onSelect = { selectIncident(it.incident) },
+                    )
+                    RadarTab.Ruta -> RouteSheet(
+                        route = route,
+                        onSearch = viewModel::openSearch,
+                        onRetry = viewModel::computeRoute,
+                        onClose = viewModel::clearRoute,
+                    )
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                MapChip("Mis lugares", Icons.Filled.Place, onPlaces)
-                MapChip("Mis reportes", Icons.AutoMirrored.Filled.ListAlt, onMyReports)
-            }
-            map.notice?.let { message ->
-                Surface(shape = RoundedCornerShape(10.dp), color = RutaSegura.Warn) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(message, color = RutaSegura.OnWarn, modifier = Modifier.weight(1f).padding(10.dp))
-                        TextButton(onClick = viewModel::dismissNotice) { Text("Entendido") }
-                    }
-                }
-            }
-            map.incidentsError?.let { message ->
-                Surface(shape = RoundedCornerShape(10.dp), color = RutaSegura.Warn) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("No se pudieron actualizar los incidentes. $message", color = RutaSegura.OnWarn, modifier = Modifier.weight(1f).padding(10.dp))
-                        TextButton(onClick = viewModel::refreshIncidents) { Text("Reintentar") }
-                    }
-                }
-            }
+            RadarBottomBar(
+                tab = tab,
+                onTab = { tab = it },
+                onReportTap = onReport,
+                onReportHold = viewModel::openPicker,
+                onMyReports = onMyReports,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
 
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            map.selected?.let { IncidentCard(it, onClose = { viewModel.select(null) }) }
-            if (route.computing || route.outcome != null) {
-                RouteCard(route.computing, route.outcome, route.destination, onRetry = viewModel::computeRoute, onClose = viewModel::clearRoute)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                ExtendedFloatingActionButton(
-                    onClick = onReport,
-                    modifier = Modifier.heightIn(min = 56.dp),
-                    containerColor = RutaSegura.Haz,
-                    contentColor = RutaSegura.OnSign,
-                    icon = { Icon(Icons.Filled.Campaign, contentDescription = null) },
-                    text = { Text("Reportar", style = MaterialTheme.typography.titleMedium) },
-                )
-            }
+        if (picker.open) {
+            TypePicker(
+                ui = picker,
+                onPick = { tipo ->
+                    viewModel.closePicker()
+                    onReportTipo(tipo.idTipo)
+                },
+                onRetry = viewModel::openPicker,
+                onClose = viewModel::closePicker,
+            )
         }
 
         if (route.searchOpen) {
@@ -224,140 +264,165 @@ private fun CiudadanoMap(mapStyleUrl: String, viewModel: CiudadanoViewModel, onR
     }
 }
 
+/** Pestañas de la barra inferior del radar. */
+enum class RadarTab { Radar, Ruta }
+
+private const val ROUTE_SHEET_RESERVE = 200f
+
+/** Marca y búsqueda flotantes (`.top` del 01). */
 @Composable
-private fun MapChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = RutaSegura.Card,
-        border = BorderStroke(1.dp, RutaSegura.Line),
-        modifier = Modifier.heightIn(min = 40.dp).clickable(role = Role.Button, onClick = onClick),
-    ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = RutaSegura.Sign)
-            Spacer(Modifier.width(6.dp))
-            Text(label, color = RutaSegura.Sign, fontWeight = FontWeight.SemiBold)
+private fun RadarTop(
+    destination: String?,
+    onSearch: () -> Unit,
+    onPlaces: () -> Unit,
+    map: MapUi,
+    onDismissNotice: () -> Unit,
+    onRetry: () -> Unit,
+    rain: com.visordatossig.alerta.clima.RainBanner?,
+    rainOpen: Boolean,
+    onToggleRain: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            GlassPanel {
+                Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(18.dp).clip(CircleShape).background(scheme.primary.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center,
+                    ) { Box(Modifier.size(10.dp).clip(CircleShape).background(scheme.primary)) }
+                    Spacer(Modifier.width(8.dp))
+                    Text("Alerta Cruceña", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                }
+            }
+            GlassPanel(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Buscar un destino", onClick = onSearch)) {
+                Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        destination ?: "Buscar calle o destino",
+                        color = if (destination == null) scheme.onSurfaceVariant else scheme.onSurface,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            GlassPanel(Modifier.clickable(role = Role.Button, onClick = onPlaces)) {
+                Row(Modifier.heightIn(min = 40.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Place, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Mis lugares", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+        RadarBanners(map, onDismissNotice, onRetry)
+        rain?.let { RainBannerView(it, open = rainOpen, onToggle = onToggleRain) }
+    }
+}
+
+/** Incidente elegido en el mapa o en el panel. */
+@Composable
+private fun IncidentCard(incident: PublicIncident, distancia: String?, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    GlassPanel(modifier.fillMaxWidth(), shape = com.visordatossig.alerta.ui.components.AlertaShapes.Panel) {
+        Row(Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            CategoriaBadge(incident.categoria)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(incident.tipo ?: RadarModel.SIN_TIPO, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                RadarModel.detalle(incident).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
+                distancia?.let { Text("$it del centro del mapa", style = MonoStyle.merge(MaterialTheme.typography.labelSmall), color = scheme.primary) }
+            }
+            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Cerrar el incidente") }
         }
     }
 }
 
+/** Búsqueda de destino (Photon y lugares guardados) a pantalla completa, con su propia barra y el botón de tema. */
 @Composable
 private fun DestinationSearch(route: RouteUi, onQuery: (String) -> Unit, onChoose: (Place) -> Unit, onClose: () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = RutaSegura.Paper) {
-        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver al mapa") }
-                Text("Elegí tu destino", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
-            OutlinedTextField(
-                value = route.query,
-                onValueChange = onQuery,
-                label = { Text("Dirección o lugar") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            val saved = savedDestinations(route.saved, route.query)
-            when {
-                route.searching -> CircularProgressIndicator(Modifier.size(24.dp))
-                route.searchError != null -> Text(route.searchError, color = MaterialTheme.colorScheme.error)
-                route.query.trim().length >= CiudadanoCopy.SEARCH_MIN && route.results.isEmpty() && saved.isEmpty() ->
-                    Text("No encontramos ese lugar. Probá con otra dirección.", color = RutaSegura.Muted)
-                route.query.trim().length < CiudadanoCopy.SEARCH_MIN -> Text("Escribí al menos 3 letras.", color = RutaSegura.Muted)
-            }
-            LazyColumn {
-                if (saved.isNotEmpty()) {
-                    item { Text("Tus lugares", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = RutaSegura.Sign) }
-                    items(saved, key = { it.id }) { place ->
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { onChoose(place) }.padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Filled.Place, contentDescription = null, tint = RutaSegura.Sign)
-                            Spacer(Modifier.width(8.dp))
-                            Text(place.label, style = MaterialTheme.typography.bodyLarge)
-                        }
-                        HorizontalDivider()
-                    }
-                }
-                route.savedError?.let { message ->
-                    item { Text("No se pudieron cargar tus lugares. $message", color = RutaSegura.Muted, style = MaterialTheme.typography.bodySmall) }
-                }
-                items(route.results, key = { it.id }) { place ->
-                    Text(
-                        place.label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { onChoose(place) }.padding(vertical = 12.dp),
-                    )
-                    HorizontalDivider()
-                }
-            }
-            Text("Búsqueda: Photon sobre datos de © OpenStreetMap contributors", style = MaterialTheme.typography.labelSmall, color = RutaSegura.Muted)
-        }
-    }
-}
-
-@Composable
-private fun RouteCard(computing: Boolean, outcome: RouteOutcome?, destination: Place?, onRetry: () -> Unit, onClose: () -> Unit) {
-    val bad = outcome is RouteOutcome.NoRoute || outcome is RouteOutcome.OutsideNetwork || outcome is RouteOutcome.Error
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (bad) RutaSegura.BadSoft else RutaSegura.Card,
-        border = BorderStroke(1.dp, RutaSegura.Line),
-        shadowElevation = 4.dp,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    destination?.let { "Ruta segura a ${it.label}" } ?: "Ruta segura",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
+    val scheme = MaterialTheme.colorScheme
+    val colors = LocalAlertaColors.current
+    Surface(Modifier.fillMaxSize(), color = scheme.background) {
+        Column(Modifier.fillMaxSize()) {
+            AlertaTopBar("Buscar calle o destino", onBack = onClose, backLabel = "Volver al mapa")
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val typed = route.query.trim().length
+                OutlinedTextField(
+                    value = route.query,
+                    onValueChange = onQuery,
+                    label = { Text("Dirección o lugar") },
+                    placeholder = { Text("Por ejemplo: Hospital Japonés") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (route.query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Filled.Close, contentDescription = "Borrar la búsqueda") }
+                    },
+                    supportingText = {
+                        if (typed in 1 until CiudadanoCopy.SEARCH_MIN) Text("Escribí al menos ${CiudadanoCopy.SEARCH_MIN} letras.")
+                    },
+                    isError = route.searchError != null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    shape = com.visordatossig.alerta.ui.components.AlertaShapes.Control,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Quitar la ruta") }
+                val saved = savedDestinations(route.saved, route.query)
+                when {
+                    route.searching -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text("Buscando…", color = scheme.onSurfaceVariant)
+                    }
+                    route.searchError != null -> com.visordatossig.alerta.ui.components.AlertaBanner(
+                        com.visordatossig.alerta.ui.components.BannerKind.Error,
+                        body = route.searchError,
+                    )
+                    typed >= CiudadanoCopy.SEARCH_MIN && route.results.isEmpty() && saved.isEmpty() ->
+                        Text("No encontramos ese lugar. Probá con otra dirección.", color = scheme.onSurfaceVariant)
+                    typed == 0 && saved.isEmpty() -> Text("Escribí una calle, un barrio o un lugar conocido.", color = scheme.onSurfaceVariant)
+                }
+                LazyColumn(Modifier.weight(1f)) {
+                    if (saved.isNotEmpty()) {
+                        item { com.visordatossig.alerta.ui.components.SectionLabel("Tus lugares", Modifier.padding(vertical = 6.dp), color = scheme.primary) }
+                        items(saved, key = { "lugar-" + it.id }) { place -> PlaceRow(place.label, saved = true) { onChoose(place) } }
+                    }
+                    route.savedError?.let { message ->
+                        item { Text("No se pudieron cargar tus lugares. $message", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    if (route.results.isNotEmpty()) {
+                        item { com.visordatossig.alerta.ui.components.SectionLabel("Resultados", Modifier.padding(vertical = 6.dp)) }
+                    }
+                    items(route.results, key = { it.id }) { place -> PlaceRow(place.label, saved = false) { onChoose(place) } }
+                }
+                Text(
+                    "Búsqueda: Photon sobre datos de © OpenStreetMap contributors",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onChipMapa,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
             }
-            when (outcome) {
-                null -> if (computing) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CircularProgressIndicator(Modifier.size(20.dp))
-                    Text("Calculando una ruta que evite los tramos afectados…")
-                }
-                is RouteOutcome.Found -> {
-                    RouteFormat.summary(outcome.distanceM, outcome.durationS)?.let { Text(it, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-                    Text(RouteFormat.motor(outcome.motor))
-                }
-                is RouteOutcome.NoRoute -> {
-                    Text(RouteMessages.NO_ROUTE, fontWeight = FontWeight.Bold, color = RutaSegura.Bad)
-                    Text("Todos los caminos al destino pasan por un tramo cortado.")
-                }
-                is RouteOutcome.OutsideNetwork -> Text(RouteMessages.outsideNetwork(outcome.point), color = RutaSegura.Bad)
-                is RouteOutcome.Error -> {
-                    Text("No se pudo calcular la ruta.", fontWeight = FontWeight.Bold, color = RutaSegura.Bad)
-                    Text(outcome.message)
-                    Button(onClick = onRetry) { Text("Reintentar") }
-                }
-            }
-            outcome?.offline?.let { offline ->
-                Text(RouteMessages.OFFLINE, fontWeight = FontWeight.SemiBold)
-                RouteFormat.restrictionsAt(offline.restrictionsAt)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                Text(RouteMessages.OFFLINE_DETAIL, style = MaterialTheme.typography.bodySmall, color = RutaSegura.Muted)
-            }
-            if (outcome?.osrmUnavailable == true && outcome !is RouteOutcome.Error) Text(RouteMessages.OSRM_DOWN, style = MaterialTheme.typography.bodySmall, color = RutaSegura.Muted)
-            RouteFormat.snapshot(outcome?.osmSnapshot)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = RutaSegura.Muted) }
         }
     }
 }
 
 @Composable
-private fun IncidentCard(incident: PublicIncident, onClose: () -> Unit) {
-    val estado = estadoCiudadano(incident.estado ?: "", null)
-    Surface(shape = RoundedCornerShape(12.dp), color = RutaSegura.Card, border = BorderStroke(1.dp, RutaSegura.Line), shadowElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(incident.tipo ?: "Incidente", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(incident.derivadoA ?: estado.titulo, color = RutaSegura.Sign, fontWeight = FontWeight.SemiBold)
-                RouteFormat.dateTime(incident.vigenteHasta)?.let { Text("Vigente hasta $it", style = MaterialTheme.typography.bodySmall, color = RutaSegura.Muted) }
-            }
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Cerrar") }
-        }
+private fun PlaceRow(label: String, saved: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (saved) Icons.Filled.Place else Icons.Filled.Search, contentDescription = null, tint = if (saved) scheme.primary else scheme.onSurfaceVariant)
+        Spacer(Modifier.width(10.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
     }
+    HorizontalDivider(color = scheme.outlineVariant)
+}
+
+/** Para que el texto del botón «Entendido» del aviso de un solo uso no se repita en cada banner. */
+@Composable
+internal fun BannerAction(text: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) { Text(text, fontWeight = FontWeight.Bold) }
 }

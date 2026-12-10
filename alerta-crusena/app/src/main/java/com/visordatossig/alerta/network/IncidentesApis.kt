@@ -42,6 +42,10 @@ interface IncidentesApi {
     @GET("api/incidentes/mios")
     suspend fun mios(): Response<Envelope<ItemsData<ReportePropio>>>
 
+    /** Alerta de lluvia pública (backend/docs/alerta-lluvia.md): nivel, mensaje y cifras de Open-Meteo tal cual. */
+    @GET("api/public/clima/alerta")
+    suspend fun alertaLluvia(): Response<Envelope<com.visordatossig.alerta.clima.AlertaLluviaPublica>>
+
     // ---- Equipo (Validador, Cuadrilla o Administrador) ----
 
     @GET("api/incidentes")

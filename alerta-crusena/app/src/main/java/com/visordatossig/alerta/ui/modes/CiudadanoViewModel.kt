@@ -2,7 +2,11 @@ package com.visordatossig.alerta.ui.modes
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.visordatossig.alerta.clima.ClimaRepository
+import com.visordatossig.alerta.clima.RainBanner
+import com.visordatossig.alerta.clima.rainBanner
 import com.visordatossig.alerta.location.LocationProvider
+import com.visordatossig.alerta.report.CatalogRepository
 import com.visordatossig.alerta.map.BBox
 import com.visordatossig.alerta.map.IncidentLocator
 import com.visordatossig.alerta.map.LocateResult
@@ -55,6 +59,12 @@ data class MapUi(
     val notice: String? = null,
     /** Reporte propio que se abre en «Mis reportes» (aviso «Cambio de estado de tu reporte» tocado, T29). */
     val openReport: String? = null,
+    /** Centro de la vista: el panel del radar ordena los incidentes por distancia a este punto. */
+    val center: LatLon? = null,
+    /** Ya hubo al menos una respuesta de incidentes para la vista (antes, el panel muestra «Cargando…»). */
+    val incidentsLoaded: Boolean = false,
+    /** La última lectura falló por falta de conexión (no por un error de la API): se siguen mostrando los anteriores. */
+    val incidentsOffline: Boolean = false,
 )
 
 object CiudadanoCopy {
@@ -78,12 +88,22 @@ class CiudadanoViewModel @Inject constructor(
     router: NotificationRouter,
     /** Equipo sin conexión (D43): ruta calculada en el teléfono con la copia guardada. Null para la ciudadanía. */
     private val offline: OfflineRouteFallback,
+    /** Alerta de lluvia pública (`GET /api/public/clima/alerta`) para el aviso del radar. */
+    private val clima: ClimaRepository,
+    /** Catálogo de tipos para el selector de «Reportar» (mantener presionado). */
+    private val catalog: CatalogRepository,
 ) : ViewModel() {
 
     private val _map = MutableStateFlow(MapUi())
     val map: StateFlow<MapUi> = _map.asStateFlow()
     private val _route = MutableStateFlow(RouteUi())
     val route: StateFlow<RouteUi> = _route.asStateFlow()
+    private val _rain = MutableStateFlow<RainBanner?>(null)
+    /** Aviso de lluvia del radar: solo con una alerta vigente; si la lectura falla, no se muestra nada. */
+    val rain: StateFlow<RainBanner?> = _rain.asStateFlow()
+    private val _picker = MutableStateFlow(PickerUi())
+    val picker: StateFlow<PickerUi> = _picker.asStateFlow()
+    private var rainJob: Job? = null
 
     /** Última cámara, para volver al mismo lugar después del reporte o de «Mis reportes». */
     var camera: MapCamera? = null
@@ -130,6 +150,7 @@ class CiudadanoViewModel @Inject constructor(
     fun onCameraIdle(box: BBox, camera: MapCamera) {
         this.camera = camera
         lastBox = box
+        _map.update { it.copy(center = camera.center) }
         incidentsJob?.cancel()
         incidentsJob = viewModelScope.launch {
             delay(CiudadanoCopy.DEBOUNCE_MS)
@@ -143,11 +164,37 @@ class CiudadanoViewModel @Inject constructor(
 
     private suspend fun loadIncidents(box: BBox) {
         when (val r = incidents.load(box)) {
-            is ApiResult.Ok -> _map.update { it.copy(incidents = r.data, incidentsError = null) }
-            is ApiResult.Problem -> _map.update { it.copy(incidentsError = r.message) }
-            is ApiResult.Network -> _map.update { it.copy(incidentsError = r.message) }
+            is ApiResult.Ok -> _map.update { it.copy(incidents = r.data, incidentsError = null, incidentsLoaded = true, incidentsOffline = false) }
+            is ApiResult.Problem -> _map.update { it.copy(incidentsError = r.message, incidentsLoaded = true, incidentsOffline = false) }
+            is ApiResult.Network -> _map.update { it.copy(incidentsError = r.message, incidentsLoaded = true, incidentsOffline = true) }
         }
     }
+
+    /** Lee la alerta de lluvia pública; la pantalla la pide al mostrarse el radar. */
+    fun loadRain() {
+        rainJob?.cancel()
+        rainJob = viewModelScope.launch {
+            _rain.value = when (val r = clima.alerta()) {
+                is ApiResult.Ok -> rainBanner(r.data)
+                is ApiResult.Problem, is ApiResult.Network -> null
+            }
+        }
+    }
+
+    /** Mantener presionado «Reportar»: selector con los tipos del catálogo. */
+    fun openPicker() {
+        _picker.update { it.copy(open = true, loading = it.sections.isEmpty(), error = null) }
+        if (_picker.value.sections.isNotEmpty()) return
+        viewModelScope.launch {
+            when (val r = catalog.load()) {
+                is ApiResult.Ok -> _picker.update { it.copy(loading = false, sections = ReportPicker.sections(r.data), error = null) }
+                is ApiResult.Problem -> _picker.update { it.copy(loading = false, error = r.message) }
+                is ApiResult.Network -> _picker.update { it.copy(loading = false, error = r.message) }
+            }
+        }
+    }
+
+    fun closePicker() = _picker.update { it.copy(open = false) }
 
     fun select(incident: PublicIncident?) = _map.update { it.copy(selected = incident) }
 

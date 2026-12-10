@@ -10,6 +10,24 @@ propio, separado de `mobile/` (GeoIT Operaciones, que no cambia).
 | Stack | Kotlin 2.0, Jetpack Compose, Hilt, Navigation Compose, Retrofit/OkHttp, Room, WorkManager, MapLibre Native, CameraX, Play Services Location, Credential Manager + Google ID, Tink |
 | Motor | `alerta-core` por UniFFI desde `engine/bindings/android` (build compuesto, ver abajo) |
 
+### Modo Ciudadano: «Radar de calle» (S22)
+
+Sigue `design/alerta-crucena-movil-ciudadana/01-radar-de-calle.html` en los dos temas (claro «Turno», oscuro «Radar»),
+solo con datos reales:
+
+- **Radar**: mapa a pantalla completa, marca y «Buscar calle o destino» flotantes, panel deslizable con los incidentes
+  validados de la vista (`GET /api/public/incidentes?bbox=`, ordenados por distancia al centro del mapa), avisos «Sin
+  conexión» y de error, y el aviso de lluvia solo con una alerta vigente de `GET /api/public/clima/alerta` (nivel,
+  mensaje y milímetros tal como los da la API; no hay serie por hora, así que no hay barras).
+- **Reportar**: un toque abre el reporte; mantenerlo 650 ms abre el selector con los tipos del catálogo
+  (`GET /api/public/tipos-incidente`). El reporte tiene fichas de tipo, «GPS + cámara» / «Tocar el mapa», foto
+  opcional, descripción de hasta 280 caracteres, «Pendiente de envío» (cola sin conexión) y error con reintento.
+- **Mis reportes**: código de seguimiento, píldora y riel con los estados de `GET /api/incidentes/mios`. No hay consulta
+  por código de otra persona porque la API no la tiene.
+- **Ruta**: tiempo y distancia de `POST /api/rutas` (o la ruta de OSRM verificada) y «Sin ruta» sin líneas rectas. La API
+  no devuelve los tramos evitados ni una «ruta habitual» para comparar, así que la app no los muestra.
+- El botón de tema está en la barra de cada pantalla, en el ingreso y en la carga.
+
 ## Requisitos
 
 - JDK 17 (`JAVA_HOME=$(/usr/libexec/java_home -v 17)` en macOS).

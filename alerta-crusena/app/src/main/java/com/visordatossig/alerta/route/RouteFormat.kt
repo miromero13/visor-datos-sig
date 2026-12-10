@@ -22,15 +22,17 @@ object RouteFormat {
     fun restrictionsAt(iso: String?): String? = dateTime(iso)?.let { "Restricciones al $it" }
 
     /** «9,9 km · 14 min» (o «850 m · 2 min»). */
-    fun summary(distanceM: Double?, durationS: Double?): String? {
-        val parts = buildList {
-            distanceM?.takeIf { it.isFinite() && it >= 0 }?.let { d ->
-                add(if (d < 1000) "${d.roundToInt()} m" else String.format(Locale.ROOT, "%.1f km", d / 1000).replace('.', ','))
-            }
-            durationS?.takeIf { it.isFinite() && it >= 0 }?.let { s -> add("${maxOf(1, (s / 60).roundToInt())} min") }
-        }
-        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    fun summary(distanceM: Double?, durationS: Double?): String? =
+        listOfNotNull(distance(distanceM), duration(durationS)).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+
+    /** «850 m» o «9,9 km»; null sin un valor válido. */
+    fun distance(distanceM: Double?): String? = distanceM?.takeIf { it.isFinite() && it >= 0 }?.let { d ->
+        if (d < 1000) "${d.roundToInt()} m" else String.format(Locale.ROOT, "%.1f km", d / 1000).replace('.', ',')
     }
+
+    /** «14 min» (al menos 1); null sin un valor válido. */
+    fun duration(durationS: Double?): String? =
+        durationS?.takeIf { it.isFinite() && it >= 0 }?.let { s -> "${maxOf(1, (s / 60).roundToInt())} min" }
 
     /** Qué motor atendió la ruta (plan §5.2). */
     fun motor(motor: String): String = when (motor) {

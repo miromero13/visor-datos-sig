@@ -1,6 +1,10 @@
 package com.visordatossig.alerta.ui.modes
 
+import com.visordatossig.alerta.clima.ClimaRepository
 import com.visordatossig.alerta.location.LocationProvider
+import com.visordatossig.alerta.map.BBox
+import com.visordatossig.alerta.map.MapCamera
+import com.visordatossig.alerta.report.CatalogRepository
 import com.visordatossig.alerta.map.IncidentLocator
 import com.visordatossig.alerta.map.PublicIncidentsRepository
 import com.visordatossig.alerta.network.IncidentesApi
@@ -26,6 +30,8 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -69,6 +75,8 @@ class CiudadanoViewModelTest {
             IncidentLocator(places, publicos),
             router,
             offline,
+            ClimaRepository(incidentes),
+            CatalogRepository(incidentes),
         )
     }
 
@@ -199,6 +207,138 @@ class CiudadanoViewModelTest {
 
         assertEquals(RouteOutcome.NoRoute("2026-12-07T21:21:35+00:00", true), chooseAndAwait(viewModel()))
         assertEquals(emptyList<Pair<LatLon, LatLon>>(), offlineCalls)
+    }
+
+    // ---- Radar de calle (S22) ----
+
+    private val caja = BBox(-63.20, -17.80, -63.16, -17.76)
+    private val camara = MapCamera(LatLon(-17.78, -63.18), 14.0)
+
+    @Test
+    fun theRadarKeepsTheMapCenterForTheSheetDistances() {
+        routes.on("GET", "/api/public/incidentes", MockResponse().setBody("""{"data":{"type":"FeatureCollection","features":[]},"meta":{}}"""))
+        val vm = viewModel()
+
+        vm.onCameraIdle(caja, camara)
+
+        assertEquals(LatLon(-17.78, -63.18), vm.map.value.center)
+        assertTrue(vm.map.awaitValue { it.incidentsLoaded }.incidents.isEmpty())
+    }
+
+    @Test
+    fun withoutConnectionTheRadarSaysItIsOfflineAndKeepsTheLastIncidents() {
+        routes.on("GET", "/api/public/incidentes", MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        val vm = viewModel()
+
+        vm.onCameraIdle(caja, camara)
+
+        val map = vm.map.awaitValue { it.incidentsError != null }
+        assertTrue(map.incidentsOffline)
+    }
+
+    @Test
+    fun anApiProblemIsAnErrorNotOffline() {
+        routes.on("GET", "/api/public/incidentes", MockResponse().setResponseCode(503))
+        val vm = viewModel()
+
+        vm.onCameraIdle(caja, camara)
+
+        val map = vm.map.awaitValue { it.incidentsError != null }
+        assertFalse(map.incidentsOffline)
+    }
+
+    @Test
+    fun theRainBannerComesFromThePublicAlertOnlyWhenItIsActive() {
+        routes.on(
+            "GET", "/api/public/clima/alerta",
+            MockResponse().setBody(
+                """{"data":{"idAlerta":7,"nivel":"Amarilla","alertaActiva":true,"aplicaA":"AguaDrenaje","mensaje":"Alerta Amarilla por lluvia para zonas anegables (Agua y drenaje).",""" +
+                    """"lluviaObservadaMm":4.0,"precipitacionMm":18.0,"precipitacionMaxHorariaMm":null,"umbralMm":15.0,"fuenteUmbral":null,"fuente":"Open-Meteo",""" +
+                    """"fechaPronostico":"2026-12-09T15:00:00+00:00","vigenteDesde":null,"vigenteHasta":null,"desactualizado":false,"atribucion":"Open-Meteo"},"meta":{}}"""
+            ),
+        )
+        val vm = viewModel()
+
+        vm.loadRain()
+
+        val banner = vm.rain.awaitValue { it != null }!!
+        assertEquals("Amarilla", banner.nivel)
+        assertEquals("Lluvia observada: 4 mm · Pronóstico: 18 mm", banner.lluvia)
+        assertEquals(listOf("/api/public/clima/alerta"), routes.paths("GET"))
+    }
+
+    @Test
+    fun theRainBannerGoesAwayWhenTheAlertIsNoLongerActive() {
+        routes.on(
+            "GET", "/api/public/clima/alerta",
+            MockResponse().setBody(
+                """{"data":{"nivel":"Roja","alertaActiva":true,"aplicaA":"AguaDrenaje","mensaje":"Alerta Roja por lluvia para zonas anegables (Agua y drenaje).","fuente":"Open-Meteo","desactualizado":false},"meta":{}}"""
+            ),
+            MockResponse().setBody(
+                """{"data":{"nivel":"SinUmbralCalibrado","alertaActiva":false,"aplicaA":"AguaDrenaje","mensaje":"Sin umbral calibrado.","fuente":"Open-Meteo","desactualizado":false},"meta":{}}"""
+            ),
+        )
+        val vm = viewModel()
+
+        vm.loadRain()
+        assertEquals("Roja", vm.rain.awaitValue { it != null }!!.nivel)
+        vm.loadRain()
+
+        assertNull(vm.rain.awaitValue { it == null })
+        assertEquals(2, routes.requests.size)
+    }
+
+    @Test
+    fun noRainBannerWhenTheCallFails() {
+        routes.on("GET", "/api/public/clima/alerta", MockResponse().setResponseCode(503))
+        val vm = viewModel()
+
+        vm.loadRain()
+
+        assertEquals(1, waitForRequests(1))
+        assertNull(vm.rain.value)
+    }
+
+    @Test
+    fun holdingReportOpensThePickerWithTheCatalogueTypes() {
+        routes.on(
+            "GET", "/api/public/tipos-incidente",
+            MockResponse().setBody(
+                """{"data":{"categorias":[{"categoria":"AguaDrenaje","nombre":"Agua y drenaje","tipos":[{"idTipo":1,"codigo":"CalleAnegada","nombre":"Calle anegada","restriccionRuteo":"Bloqueo","vigenciaPorDefectoHoras":6,"vigenciaHastaResolver":false,"muestraAvisoSeguridad":false}]}],""" +
+                    """"avisoSeguridad":{"texto":"Aviso","numerosEmergencia":[],"numerosVerificados":false}},"meta":{}}"""
+            ),
+        )
+        val vm = viewModel()
+
+        vm.openPicker()
+
+        val picker = vm.picker.awaitValue { it.open && !it.loading }
+        assertEquals(listOf("Agua y drenaje"), picker.sections.map { it.nombre })
+        assertEquals(listOf("Calle anegada"), picker.sections.single().tipos.map { it.nombre })
+        assertNull(picker.error)
+
+        vm.closePicker()
+        assertFalse(vm.picker.value.open)
+    }
+
+    @Test
+    fun aPickerWithoutCatalogueShowsTheError() {
+        routes.on("GET", "/api/public/tipos-incidente", MockResponse().setResponseCode(503))
+        val vm = viewModel()
+
+        vm.openPicker()
+
+        val picker = vm.picker.awaitValue { !it.loading && it.error != null }
+        assertTrue(picker.open)
+        assertNotNull(picker.error)
+        assertTrue(picker.sections.isEmpty())
+    }
+
+    private fun waitForRequests(n: Int): Int {
+        val end = System.currentTimeMillis() + 5_000
+        while (routes.requests.size < n && System.currentTimeMillis() < end) Thread.sleep(20)
+        Thread.sleep(100)
+        return routes.requests.size
     }
 
     private companion object {

@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.visordatossig.alerta.ui.theme.RutaSegura
+import com.visordatossig.alerta.ui.theme.LocalAlertaColors
 import java.io.File
 import java.util.UUID
 
@@ -108,7 +108,7 @@ fun CameraCapture(onCaptured: (File) -> Unit, onCancel: () -> Unit) {
                 },
                 enabled = !busy && error == null,
                 modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = RutaSegura.Haz),
+                colors = ButtonDefaults.buttonColors(containerColor = LocalAlertaColors.current.reporte, contentColor = LocalAlertaColors.current.onReporte),
             ) { Text(if (busy) "Guardando…" else "Sacar foto") }
         }
     }

@@ -29,7 +29,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.visordatossig.alerta.route.LatLon
+import androidx.compose.ui.graphics.toArgb
+import com.visordatossig.alerta.ui.components.CategoriaColores
 import com.visordatossig.alerta.ui.theme.LocalAlertaColors
+import com.visordatossig.alerta.ui.theme.Radar
+import com.visordatossig.alerta.ui.theme.Turno
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -48,10 +52,12 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
-/** Lo que se dibuja sobre el mapa base: incidentes validados (D24) y la ruta segura. */
+/** Lo que se dibuja sobre el mapa base: incidentes validados (D24), la ruta segura y el incidente elegido. */
 data class MapOverlays(
     val incidents: List<PublicIncident> = emptyList(),
     val route: List<LatLon> = emptyList(),
+    /** Incidente elegido en el panel o en el mapa: se resalta con un anillo del color de acento. */
+    val selectedId: String? = null,
 )
 
 /** Pedido de mover la cámara; [id] distinto = otro pedido aunque el destino sea el mismo. */
@@ -65,6 +71,7 @@ data class MapCamera(val center: LatLon, val zoom: Double)
 
 private const val SOURCE_INCIDENTS = "alerta-incidentes"
 private const val LAYER_INCIDENTS = "alerta-incidentes-capa"
+private const val LAYER_SELECTED = "alerta-incidente-elegido"
 private const val SOURCE_ROUTE = "alerta-ruta"
 private const val LAYER_ROUTE_CASING = "alerta-ruta-borde"
 private const val LAYER_ROUTE = "alerta-ruta-capa"
@@ -85,6 +92,8 @@ fun AlertaMap(
     onCameraIdle: ((BBox, MapCamera) -> Unit)? = null,
     onIncidentClick: ((PublicIncident) -> Unit)? = null,
     onUserCameraIdle: ((MapCamera) -> Unit)? = null,
+    /** Un toque en el mapa que no cayó sobre un incidente (por ejemplo, «Tocar el mapa» del reporte). */
+    onMapClick: ((LatLon) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -94,6 +103,7 @@ fun AlertaMap(
     val idle by rememberUpdatedState(onCameraIdle)
     val click by rememberUpdatedState(onIncidentClick)
     val userIdle by rememberUpdatedState(onUserCameraIdle)
+    val mapClick by rememberUpdatedState(onMapClick)
     val currentOverlays by rememberUpdatedState(overlays)
     val mapView = remember {
         MapView(context).apply {
@@ -122,11 +132,18 @@ fun AlertaMap(
                     movedByUser = false
                 }
                 m.addOnMapClickListener { point ->
-                    val handler = click ?: return@addOnMapClickListener false
-                    val screen: PointF = m.projection.toScreenLocation(point)
-                    val id = m.queryRenderedFeatures(screen, LAYER_INCIDENTS).firstOrNull()?.getStringProperty("id")
-                    val incident = currentOverlays.incidents.firstOrNull { it.id == id } ?: return@addOnMapClickListener false
-                    handler(incident)
+                    val handler = click
+                    if (handler != null) {
+                        val screen: PointF = m.projection.toScreenLocation(point)
+                        val id = m.queryRenderedFeatures(screen, LAYER_INCIDENTS).firstOrNull()?.getStringProperty("id")
+                        val incident = currentOverlays.incidents.firstOrNull { it.id == id }
+                        if (incident != null) {
+                            handler(incident)
+                            return@addOnMapClickListener true
+                        }
+                    }
+                    val tap = mapClick ?: return@addOnMapClickListener false
+                    tap(LatLon(point.latitude, point.longitude))
                     true
                 }
                 map = m
@@ -135,7 +152,8 @@ fun AlertaMap(
     }
 
     // Estilo claro u oscuro según el tema (S22); al cambiar de tema se recarga y se vuelven a agregar las capas.
-    val themedStyle = MapDefaults.styleFor(styleUrl, LocalAlertaColors.current.oscuro)
+    val oscuro = LocalAlertaColors.current.oscuro
+    val themedStyle = MapDefaults.styleFor(styleUrl, oscuro)
     LaunchedEffect(map, themedStyle) {
         val m = map ?: return@LaunchedEffect
         if (!MapDefaults.isAllowedStyle(themedStyle)) {
@@ -144,7 +162,7 @@ fun AlertaMap(
         }
         style = null
         m.setStyle(Style.Builder().fromUri(themedStyle)) { loaded ->
-            addOverlayLayers(loaded)
+            addOverlayLayers(loaded, oscuro)
             style = loaded
         }
     }
@@ -153,6 +171,7 @@ fun AlertaMap(
         val s = style ?: return@LaunchedEffect
         s.getSourceAs<GeoJsonSource>(SOURCE_INCIDENTS)?.setGeoJson(incidentsGeoJson(overlays.incidents))
         s.getSourceAs<GeoJsonSource>(SOURCE_ROUTE)?.setGeoJson(routeGeoJson(overlays.route))
+        s.getLayerAs<CircleLayer>(LAYER_SELECTED)?.setFilter(Expression.eq(Expression.get("id"), overlays.selectedId ?: ""))
     }
 
     LaunchedEffect(map, focus?.id) {
@@ -219,20 +238,26 @@ fun AlertaMap(
     }
 }
 
-/** Colores por categoría (§3.1), los mismos tonos de la dirección 03 Ruta segura. */
-private fun addOverlayLayers(style: Style) {
+/**
+ * Capas propias sobre el estilo (S22): legibles en `bright.json` y en `dark.json`. Ruta con el acento del tema (azul
+ * «Turno» con borde blanco en claro; menta «Radar» con halo en oscuro) y puntos con el color de su categoría
+ * ([CategoriaColores]) y un borde que los separa del fondo.
+ */
+private fun addOverlayLayers(style: Style, oscuro: Boolean) {
+    val acento = if (oscuro) Radar.Acc.toArgb() else Turno.Acc.toArgb()
     style.addSource(GeoJsonSource(SOURCE_ROUTE, routeGeoJson(emptyList())))
     style.addLayer(
         LineLayer(LAYER_ROUTE_CASING, SOURCE_ROUTE).withProperties(
-            PropertyFactory.lineColor(AndroidColor.WHITE),
-            PropertyFactory.lineWidth(9f),
+            PropertyFactory.lineColor(if (oscuro) acento else AndroidColor.WHITE),
+            PropertyFactory.lineOpacity(if (oscuro) 0.28f else 1f),
+            PropertyFactory.lineWidth(if (oscuro) 13f else 9f),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
             PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
         )
     )
     style.addLayer(
         LineLayer(LAYER_ROUTE, SOURCE_ROUTE).withProperties(
-            PropertyFactory.lineColor(AndroidColor.parseColor("#0B5A34")),
+            PropertyFactory.lineColor(acento),
             PropertyFactory.lineWidth(5f),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
             PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
@@ -240,18 +265,24 @@ private fun addOverlayLayers(style: Style) {
     )
     style.addSource(GeoJsonSource(SOURCE_INCIDENTS, incidentsGeoJson(emptyList())))
     style.addLayer(
+        CircleLayer(LAYER_SELECTED, SOURCE_INCIDENTS).withProperties(
+            PropertyFactory.circleRadius(15f),
+            PropertyFactory.circleColor(acento),
+            PropertyFactory.circleOpacity(0.35f),
+            PropertyFactory.circleStrokeWidth(2f),
+            PropertyFactory.circleStrokeColor(acento),
+        ).withFilter(Expression.eq(Expression.get("id"), ""))
+    )
+    style.addLayer(
         CircleLayer(LAYER_INCIDENTS, SOURCE_INCIDENTS).withProperties(
             PropertyFactory.circleRadius(8f),
-            PropertyFactory.circleStrokeWidth(2f),
-            PropertyFactory.circleStrokeColor(AndroidColor.WHITE),
+            PropertyFactory.circleStrokeWidth(2.5f),
+            PropertyFactory.circleStrokeColor(CategoriaColores.borde(oscuro)),
             PropertyFactory.circleColor(
                 Expression.match(
                     Expression.get("categoria"),
-                    Expression.color(AndroidColor.parseColor("#4B524C")),
-                    Expression.stop("AguaDrenaje", Expression.color(AndroidColor.parseColor("#1F5FBF"))),
-                    Expression.stop("TransitoVias", Expression.color(AndroidColor.parseColor("#B23C00"))),
-                    Expression.stop("ServiciosLimpieza", Expression.color(AndroidColor.parseColor("#6B4E16"))),
-                    Expression.stop("Riesgo", Expression.color(AndroidColor.parseColor("#A3162B"))),
+                    Expression.color(CategoriaColores.argb(null, oscuro)),
+                    *CategoriaColores.CONOCIDAS.map { Expression.stop(it, Expression.color(CategoriaColores.argb(it, oscuro))) }.toTypedArray(),
                 )
             ),
         )
