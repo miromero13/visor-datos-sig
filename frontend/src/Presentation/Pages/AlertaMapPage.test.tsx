@@ -5,6 +5,8 @@ import { App } from "@/App";
 import { engine, resetEngine } from "@/test/maplibreMock";
 import { resetGoogleIdentityLoader } from "@/Infrastructure/Google/googleIdentity";
 import { resetGsi } from "@/test/googleIdentityMock";
+import { LIMITES_BOLIVIA, ZOOM_MINIMO_BOLIVIA } from "@/Infrastructure/Maps/mapServer";
+import { CLAVE_TEMA } from "@/Presentation/Hooks/useTemaAlerta";
 
 vi.mock("maplibre-gl", async () => (await import("@/test/maplibreMock")).maplibreMock);
 vi.stubGlobal("ResizeObserver", class { observe = vi.fn(); disconnect = vi.fn(); });
@@ -93,8 +95,11 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.stubEnv("VITE_MAP_SERVER_URL", "https://maps.devhooh.com");
   vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "web-client");
+  // jsdom has no prefers-color-scheme: the original tests run on the light theme (bright style), saved as a choice.
+  window.localStorage.setItem(CLAVE_TEMA, "light");
 });
 afterEach(() => {
+  window.localStorage.clear();
   resetGsi();
   resetGoogleIdentityLoader();
   vi.unstubAllEnvs();
@@ -238,5 +243,82 @@ describe("Rain alert on the public map (T34, D8, E9.4)", () => {
     await openMap();
     const aviso = await screen.findByRole("region", { name: "Alerta de lluvia" });
     expect(await within(aviso).findByRole("alert")).toHaveTextContent("El servicio de alerta de lluvia no está disponible. Volvé a intentar en unos minutos.");
+  });
+});
+
+describe("diseño flotante y temas (T43c, S18-S20)", () => {
+  const raiz = () => screen.getByRole("region", { name: "Mapa de incidentes" }).parentElement as HTMLElement;
+
+  it("with the light theme saved uses the map server bright style, bounded to Bolivia", async () => {
+    window.localStorage.setItem(CLAVE_TEMA, "light");
+    const map = await openMap();
+    expect(map.options.style).toBe("https://maps.devhooh.com/styles/bright.json");
+    expect(map.options.maxBounds).toEqual(LIMITES_BOLIVIA);
+    expect(map.options.minZoom).toBe(ZOOM_MINIMO_BOLIVIA);
+    expect(raiz().style.getPropertyValue("--a-fondo")).toBe("#eef2f6");
+    expect(screen.getByRole("button", { name: "Cambiar a modo oscuro" })).toBeInTheDocument();
+  });
+
+  it("with the dark theme saved uses the map server dark style and the dark tokens on the page root", async () => {
+    window.localStorage.setItem(CLAVE_TEMA, "dark");
+    const map = await openMap();
+    expect(map.options.style).toBe("https://maps.devhooh.com/styles/dark.json");
+    expect(raiz().style.getPropertyValue("--a-fondo")).toBe("#0a0d11");
+    expect(raiz().style.getPropertyValue("--a-texto")).toBe("#e7edf3");
+    expect(raiz().className).toContain("h-[100dvh]");
+    expect(screen.queryByText(/modo feria/i)).not.toBeInTheDocument();
+  });
+
+  it("the theme button swaps the map style and redraws incidents and the route after style.load", async () => {
+    window.localStorage.setItem(CLAVE_TEMA, "dark");
+    incidentes = [feature("v1", "Validado")];
+    sesion = true;
+    const map = await openMap();
+    await screen.findByText("1 incidente validado en el área visible.");
+    await screen.findByText("Sesión iniciada como Ana Pérez");
+    fireEvent.click(screen.getByRole("button", { name: "Elegir origen en el mapa" }));
+    act(() => map.emit("click", { lngLat: { lat: -17.7834, lng: -63.1821 }, point: { x: 1, y: 1 } }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar a modo claro" }));
+    await waitFor(() => expect(map.setStyle).toHaveBeenCalledWith("https://maps.devhooh.com/styles/bright.json"));
+    expect(window.localStorage.getItem(CLAVE_TEMA)).toBe("light");
+    expect(raiz().style.getPropertyValue("--a-fondo")).toBe("#eef2f6");
+    // A new style drops every overlay: they must come back once it loads.
+    map.sources.clear();
+    map.layers.clear();
+    await act(async () => { map.emit("style.load"); });
+    await waitFor(() => expect(map.getSource("alerta-incidentes")?.data.features.map((f: { id: string }) => f.id)).toEqual(["v1"]));
+    expect(map.getSource("alerta-ruta-puntos")?.data.features.map((f: { properties: { rol: string } }) => f.properties.rol)).toEqual(["origen"]);
+    expect(screen.queryByText(/modo feria/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar a modo oscuro" }));
+    await waitFor(() => expect(map.setStyle).toHaveBeenLastCalledWith("https://maps.devhooh.com/styles/dark.json"));
+  });
+
+  it("replaces MapLibre's zoom control with floating buttons", async () => {
+    const map = await openMap();
+    expect(raiz().className).toContain("[&_.maplibregl-ctrl-top-left]:hidden");
+    const controles = screen.getByRole("group", { name: "Controles del mapa" });
+    fireEvent.click(within(controles).getByRole("button", { name: "Acercar" }));
+    expect(map.zoomIn).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(controles).getByRole("button", { name: "Alejar" }));
+    expect(map.zoomOut).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(controles).getByRole("button", { name: "Volver a Santa Cruz" }));
+    expect(map.easeTo).toHaveBeenCalledWith({ center: [-63.1821, -17.7833], zoom: 12 });
+  });
+
+  it("puts brand, rain level, theme button and the panel link on the glass top bar and the rest in one floating panel", async () => {
+    await openMap();
+    const barra = screen.getByRole("banner");
+    expect(within(barra).getByRole("heading", { level: 1, name: "Alerta Cruceña" })).toBeInTheDocument();
+    expect(within(barra).getByText("Mapa público de Santa Cruz de la Sierra")).toBeInTheDocument();
+    expect(await within(barra).findByText("Lluvia: Sin umbral calibrado")).toBeInTheDocument();
+    expect(within(barra).getByRole("button", { name: "Cambiar a modo oscuro" })).toBeInTheDocument();
+    expect(within(barra).getByRole("link", { name: "Panel del equipo" })).toHaveAttribute("href", "/panel");
+    const panel = screen.getByRole("complementary", { name: "Mapa público" });
+    expect(within(panel).getByRole("region", { name: "Incidentes" })).toBeInTheDocument();
+    expect(within(panel).getByRole("region", { name: "Alerta de lluvia" })).toBeInTheDocument();
+    expect(within(panel).getByRole("heading", { name: "Rutas que evitan los cortes" })).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "Aviso de privacidad" })).toBeInTheDocument();
   });
 });

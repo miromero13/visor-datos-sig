@@ -48,19 +48,19 @@ export default function PublicAccessibilityPanel({ map, styleVersion }: Props) {
     };
   }, [map]);
 
-  const muted = "text-slate-600";
+  const muted = "text-[var(--a-tenue)]";
   const pill = (activa: boolean) =>
     `rounded-lg border px-2.5 py-1 text-xs font-medium ${
       activa
-        ? "border-slate-900 bg-slate-900 text-white"
-        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+        ? "border-[var(--a-acento)] bg-[var(--a-acento)] text-[var(--a-tinta-acento)]"
+        : "border-[var(--a-borde-fuerte)] bg-[var(--a-control)] text-[var(--a-texto)] hover:bg-[var(--a-hover)]"
     }`;
 
   const celdas = datos?.resumen?.celdas ?? datos?.hexagonos.features.length ?? 0;
   const sinRuta = datos?.resumen?.celdasSinRuta ?? datos?.hexagonos.features.filter((f) => f.properties.costoMs === null).length ?? 0;
 
   return (
-    <div className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+    <div className="grid gap-2 rounded-xl border border-[var(--a-borde)] bg-[var(--a-panel)] p-3 text-xs text-[var(--a-texto)]">
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Tipo de servicio">
         {(["Hospital", "Bomberos"] as TipoServicio[]).map((tipo) => (
           <button key={tipo} type="button" aria-pressed={servicio === tipo} className={pill(servicio === tipo)} onClick={() => setServicio(tipo)}>
@@ -72,7 +72,7 @@ export default function PublicAccessibilityPanel({ map, styleVersion }: Props) {
       </div>
 
       {cargando && <p role="status" className={`m-0 ${muted}`}>Cargando accesibilidad…</p>}
-      {error && <p role="alert" className="m-0 text-red-600">{error}</p>}
+      {error && <p role="alert" className="m-0 text-[var(--a-tinta-peligro)]">{error}</p>}
 
       {datos && !cargando && (
         <>
@@ -86,7 +86,7 @@ export default function PublicAccessibilityPanel({ map, styleVersion }: Props) {
           ) : (
             <p className={`m-0 ${muted}`}>{datos.umbral.nota}</p>
           )}
-          <div className={`grid gap-0.5 border-t border-slate-200 pt-1.5 text-[11px] ${muted}`}>
+          <div className={`grid gap-0.5 border-t border-[var(--a-borde)] pt-1.5 text-[11px] ${muted}`}>
             {datos.fuentes.servicios.fuente && (
               <p className="m-0">{`Servicios: ${datos.fuentes.servicios.fuente}${datos.fuentes.servicios.fecha ? ` (${formatoFechaHora(datos.fuentes.servicios.fecha)})` : ""}`}</p>
             )}

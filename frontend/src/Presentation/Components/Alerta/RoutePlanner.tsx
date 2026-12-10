@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { MousePointerClick, Route as RouteIcon, X } from "lucide-react";
 import { AddressSearch } from "@/Presentation/Components/AddressSearch";
-import { Button } from "@/Presentation/Components/ui/button";
+import { ui } from "./temaAlerta";
 import { fechaInstantanea, formatoDistancia, formatoDuracion, pedirRuta, type Punto, type ResultadoRuta } from "@/Application/Services/alertaRutas";
 
 export type PuntoElegido = Punto & { label: string };
@@ -42,22 +42,27 @@ export function RoutePlanner({ origen, destino, eligiendo, onElegirEnMapa, onPun
   }
 
   const extremo = (nombre: Extremo, punto: PuntoElegido | null) => (
-    <fieldset className="grid gap-2 rounded-lg border border-slate-200 p-3">
-      <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{nombre === "origen" ? "Origen" : "Destino"}</legend>
+    <fieldset className="grid gap-2 rounded-lg border border-[var(--a-borde)] p-3">
+      <legend className={`px-1 ${ui.etiqueta}`}>{nombre === "origen" ? "Origen" : "Destino"}</legend>
       {punto ? (
         <p className="m-0 flex items-start justify-between gap-2 text-sm">
           <span>{punto.label}</span>
-          <button type="button" className="shrink-0 text-slate-500 hover:text-slate-900" aria-label={`Quitar ${nombre}`} onClick={() => { onPunto(nombre, null); onResultado(null); }}>
+          <button type="button" className="shrink-0 text-[var(--a-tenue)] hover:text-[var(--a-texto)]" aria-label={`Quitar ${nombre}`} onClick={() => { onPunto(nombre, null); onResultado(null); }}>
             <X size={15} aria-hidden="true" />
           </button>
         </p>
       ) : (
         <AddressSearch onSelect={(address) => { onPunto(nombre, { lat: address.lat, lon: address.lon, label: address.label }); onResultado(null); }} />
       )}
-      <Button type="button" variant="outline" size="sm" aria-pressed={eligiendo === nombre} onClick={() => onElegirEnMapa(eligiendo === nombre ? null : nombre)}>
+      <button
+        type="button"
+        aria-pressed={eligiendo === nombre}
+        className={`${ui.secundario} h-8 text-xs aria-pressed:border-[var(--a-acento)] aria-pressed:text-[var(--a-acento)]`}
+        onClick={() => onElegirEnMapa(eligiendo === nombre ? null : nombre)}
+      >
         <MousePointerClick size={14} aria-hidden="true" />
         {eligiendo === nombre ? "Tocá el mapa…" : `Elegir ${nombre} en el mapa`}
-      </Button>
+      </button>
     </fieldset>
   );
 
@@ -66,13 +71,13 @@ export function RoutePlanner({ origen, destino, eligiendo, onElegirEnMapa, onPun
     <section aria-label="Pedir una ruta" className="grid gap-3">
       {extremo("origen", origen)}
       {extremo("destino", destino)}
-      <Button type="button" className="bg-[#2563EB] text-white hover:bg-blue-700" disabled={!origen || !destino || pending} onClick={() => void calcular()}>
+      <button type="button" className={ui.primario} disabled={!origen || !destino || pending} onClick={() => void calcular()}>
         <RouteIcon size={15} aria-hidden="true" />
         {pending ? "Calculando ruta…" : "Calcular ruta"}
-      </Button>
-      {error && <p role="alert" className="m-0 text-sm text-red-700">{error}</p>}
+      </button>
+      {error && <p role="alert" className={ui.error}>{error}</p>}
       {resultado && (
-        <div role="status" className="grid gap-1 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+        <div role="status" className="grid gap-1 rounded-lg border border-[var(--a-borde)] bg-[var(--a-panel)] p-3 text-sm text-[var(--a-texto)]">
           {resultado.resultado === "Ruta" && (
             <>
               <p className="m-0 font-semibold">{formatoDistancia(resultado.ruta.distanciaM)} · {formatoDuracion(resultado.ruta.duracionS)}</p>
@@ -86,10 +91,10 @@ export function RoutePlanner({ origen, destino, eligiendo, onElegirEnMapa, onPun
               {resultado.nearestCm !== null ? `: la calle más cercana está a ${formatoDistancia(resultado.nearestCm / 100)}.` : ": no hay ninguna calle cerca."} Elegí un punto sobre una calle.
             </p>
           )}
-          {!resultado.osrmRespondio && <p className="m-0 text-slate-600">El servidor de rutas no respondió; la calculamos con el grafo propio.</p>}
-          <p className="m-0 text-slate-600">Motor: {motorTexto[resultado.motor]}</p>
-          {fecha && <p className="m-0 text-slate-600">Red vial: OpenStreetMap del {fecha}.</p>}
-          {resultado.resultado === "Ruta" && <p className="m-0 text-xs text-slate-500">Es una ayuda: respetá las señales y a los agentes de tránsito.</p>}
+          {!resultado.osrmRespondio && <p className={`m-0 ${ui.tenue}`}>El servidor de rutas no respondió; la calculamos con el grafo propio.</p>}
+          <p className={`m-0 ${ui.tenue}`}>Motor: {motorTexto[resultado.motor]}</p>
+          {fecha && <p className={`m-0 ${ui.tenue}`}>Red vial: OpenStreetMap del {fecha}.</p>}
+          {resultado.resultado === "Ruta" && <p className={`m-0 text-xs ${ui.debil}`}>Es una ayuda: respetá las señales y a los agentes de tránsito.</p>}
         </div>
       )}
     </section>
