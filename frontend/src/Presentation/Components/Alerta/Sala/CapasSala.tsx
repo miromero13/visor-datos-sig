@@ -15,7 +15,9 @@ export interface PanelCapasSala {
   /** Published Sentinel scenes (none until plan phase 7): a row appears only for a source given here. */
   sentinel?: Partial<Record<CapaSentinel, FuenteSentinel>>;
   /** Loading or error note under a row (analysis layers load on demand). */
-  estados?: Partial<Record<CapaPanelSala, { cargando?: boolean; error?: string }>>;
+  estados?: Partial<Record<CapaPanelSala, { cargando?: boolean; error?: string; nota?: string | null }>>;
+  /** Opens the full analysis (scenarios, computations and sources) in the Sala (D3: the former «Análisis» tab). */
+  onAbrirAnalisis?: () => void;
 }
 
 const CAPAS: Record<GrupoCapaSala, { etiqueta: string; descripcion: string }> = {
@@ -86,12 +88,18 @@ export function CapasSala({
                       <small className="block text-[11.5px] text-[var(--a-tenue)]">{fila.descripcion}</small>
                       {estado?.cargando && <small className="block text-[11.5px] text-[var(--a-debil)]">Cargando…</small>}
                       {estado?.error && <small className="block text-[11.5px] text-[var(--a-tinta-peligro)]">{estado.error}</small>}
+                      {estado?.nota && !estado.error && <small className="block text-[11.5px] text-[var(--a-debil)]">{estado.nota}</small>}
                     </span>
                   </label>
                 );
               })}
             </div>
           ))}
+          {panel.onAbrirAnalisis && (
+            <div className={`mx-1 mt-1.5 border-t ${sala.borde} pt-2`}>
+              <button type="button" className={`${sala.secondary} h-8 w-full text-xs`} onClick={panel.onAbrirAnalisis}>Abrir el análisis detallado: escenarios, cálculos y fuentes</button>
+            </div>
+          )}
         </div>
       )}
       <div className="flex flex-col">

@@ -131,22 +131,22 @@ En `/`, debajo de los incidentes:
   panel derecho de 320 px («Eventos en vivo»), controles de zoom, leyenda y avisos. La cámara
   usa `setPadding` para centrar en el área visible entre los paneles. Debajo de `lg` los paneles
   pasan a una hoja inferior con el selector «Bandeja / Eventos».
-- Eventos en vivo: cada evento del hub de la sesión (reportes, restricciones, cuadrillas,
-  lluvia), con filtros y «Pausar flujo». No hay historial en la API: la lista empieza vacía en
-  cada sesión.
-- Paleta ⌘K / Ctrl K: acciones, incidentes, órdenes y lugares (Photon del servidor de mapas).
-  Atajos: J/K siguiente y anterior, Esc cierra, L capas, ? ayuda; en la tarjeta del reporte
-  activo V valida, R abre los motivos de rechazo, F fusiona con el duplicado sugerido, B/P
-  eligen bloqueo o penalización y 1–4 la vigencia; ← → cambian de pestaña con el foco en las
-  pestañas. Órdenes, Análisis y Lluvia se abren desde el control compacto «Vistas de la Sala» y
-  desde la paleta (ya no con 1–4). «Capas» muestra
-  u oculta incidentes, restricciones, órdenes y puntos GPS de ejecuciones.
+- Eventos en vivo: cada evento del hub (reportes, restricciones, cuadrillas, lluvia), con
+  filtros y «Pausar flujo». Para Validador y Administrador la lista arranca con las últimas 6 h
+  de `GET /api/sala/eventos` (C5, T58) y se vuelve a pedir tras una reconexión; ver «Sala:
+  fases 3–5» abajo. La cuadrilla ve solo los eventos de la sesión.
+- Paleta ⌘K / Ctrl K o `/`: ver «Sala: fases 3–5» abajo. Atajos (la ayuda `?` lista
+  exactamente estos): ⌘K / Ctrl K / `/` paleta, J/K siguiente y anterior, V valida, R abre los
+  motivos de rechazo, F fusiona con el duplicado sugerido, B/P eligen bloqueo o penalización,
+  1–4 la vigencia, ← → cambian de pestaña con el foco en las pestañas, G vuelve a en vivo en la
+  línea de tiempo, L capas, Esc cierra, ? ayuda; con el foco en el mapa, flechas, + − y 0.
+  «Vistas de la Sala» ya no existe (D3, T58): Órdenes, Análisis y Lluvia se abren desde las
+  superficies del diseño 01 y desde la paleta.
 - Velocidad: `precargarMapa` (`mapServer.ts`) abre la conexión con el servidor de mapas, carga
   MapLibre, el estilo y la cabecera del PMTiles mientras se verifica la sesión (`/panel`) o al
   entrar al mapa público (`/`).
-- Partes del diseño 01 sin construir porque no hay datos reales ni API: línea de tiempo y
-  «Repetir 6 h», «Deshacer», posición GPS y «En ruta» de cuadrillas, capas Sentinel y
-  pronóstico de lluvia por hora (fases 3–7 de `docs/fair/PLAN_SALA_SITUACION.md`).
+- Parte del diseño 01 sin construir porque no hay datos reales: capas Sentinel-1 y Sentinel-2
+  (fase 7 de `docs/fair/PLAN_SALA_SITUACION.md`; la fila aparece solo con una escena publicada).
 - «Bandeja de reportes» (diseño 01, T53): pestañas **Pendientes / Validados / Duplicados** con
   contadores (total de la bandeja, incidentes Validado o Derivado del mapa y pares de
   duplicados) y el aviso «Atajos activos». Carga con esqueleto; un error se muestra en línea con
@@ -166,8 +166,13 @@ En `/`, debajo de los incidentes:
     ≤ 400 m y ≤ 60 min) con «Fusionar» (el más reciente se fusiona en el anterior, como la sugerencia del detalle). Vacía: «Sin
     duplicados sugeridos».
   - Debajo de las pestañas sigue el resumen de restricciones y las que hay que re-mapear.
-- Mapa: `GET /api/incidentes?estado=Pendiente,Validado,Derivado&pageSize=200`; color por
-  estado. Tocar un punto abre el incidente.
+- Mapa: `GET /api/incidentes?estado=Pendiente,Validado,Derivado&pageSize=200`, con los
+  símbolos del diseño 01 (T54, conectados en T58): forma por tipo (○ calle anegada, □ sumidero
+  tapado, ◇ canal desbordado, △ calle bloqueada; ○ para otros tipos) y relleno por estado
+  (pendiente con contorno cian, validado rojo, derivado violeta). Animaciones: pulso de los
+  pendientes, caída del reporte que llega, destello al elegir y al mandar una acción, trazo de
+  la restricción nueva; nada se mueve con `prefers-reduced-motion`. Tocar un símbolo abre el
+  incidente. Un reporte con envío demorado pendiente no se dibuja.
 - Restricciones en el mapa: `GET /api/restricciones/vigentes?geometria=1` dibuja cada
   restricción sobre su tramo (debajo de los puntos): **bloqueo** en línea continua roja
   (`#ff6b6b`) y **penalización** en línea punteada ámbar (`#f59e0b`), los mismos colores de la
@@ -184,9 +189,11 @@ En `/`, debajo de los incidentes:
   usa la cookie `alerta-crucena.access`, que el hub acepta en el negotiate y en el WebSocket;
   el token nunca queda en JavaScript. Si el primer intento falla se renueva la sesión una vez
   (`/api/auth/alerta/refresh`). `IncidenteReportado` entra a la bandeja en el momento con la
-  marca «Nuevo» y un aviso; los demás eventos recargan las listas (300 ms de espera) y el
-  detalle abierto. Estado visible: «En vivo», «Reconectando…», «Sin conexión en vivo» (con
-  «Reconectar»).
+  marca «Nuevo» y un aviso (y se vuelven a pedir los duplicados); los demás eventos recargan las
+  listas (300 ms de espera) y el detalle abierto. Estado visible en la barra (T58,
+  `IndicadorEnVivo` con `useConexionHub`): «En vivo · HH:MM:SS» o «Desconectado · datos de
+  HH:MM»; sin conexión, el banner «Sin conexión en tiempo real desde las HH:MM…» con
+  «Reintentar ahora».
 - Detalle: foto privada pedida con la sesión y mostrada como `blob:` (solo equipo),
   descripción, derivación, restricciones del incidente.
 - Acciones según estado y rol:
@@ -197,8 +204,10 @@ En `/`, debajo de los incidentes:
     en los tipos que lo admiten) y los tramos marcados; **fusionar** con la sugerencia de la API
     (o desde «Duplicados») y **rechazar** con uno de tres motivos, que se manda en `motivo`:
     «Falso o broma», «Fuera de zona» o «Sin información». «Siguiente J» pasa al próximo. Sin
-    conexión en tiempo real (hub reconectando o caído, o `conectado={false}`) no se valida:
-    «Sin conexión en tiempo real: reconectá antes de validar. No se guardó nada.»
+    conexión en tiempo real (`useConexionHub().estado` distinto de «conectado», o
+    `conectado={false}`) «Validar» queda deshabilitado (`aria-disabled`) y al tocarlo dice «Sin
+    conexión en tiempo real: reconectá antes de validar. No se guardó nada.» Validar, rechazar y
+    fusionar usan el envío demorado de 8 s (D2, abajo).
   - Validado (Validador o Administrador): **derivar** a una entidad activa de
     `GET /api/entidades/activas` (validadores y administradores por igual). Sin entidades:
     «Todavía no hay entidades responsables cargadas. Una persona administradora tiene que
@@ -229,10 +238,77 @@ En `/`, debajo de los incidentes:
     vigentes y sin re-mapear. Si otra persona re-validó la restricción que estás re-mapeando,
     el formulario se cierra y se avisa «Otra persona ya re-validó la restricción del tramo N.».
 
+## Sala: fases 3–5 del diseño 01 (T58, S29, S30 C5–C7, D2, D3)
+
+- **Envío demorado con «Deshacer» (D2, `useEnvioDemorado`).** Validar, Rechazar y Fusionar (en
+  la tarjeta y en «Duplicados») no se mandan al momento: aparece un aviso de 8 s con «Deshacer»
+  y «Cerrar aviso» (por ejemplo «AC-… validado con Bloqueo en 1 tramo. Se envía en 8 s; podés
+  deshacerlo.») y el reporte sale de la bandeja, del mapa y de los pares de duplicados. El
+  pedido sale cuando el aviso vence, se cierra o lo empuja uno nuevo (máximo 3), cuando la Sala
+  se desmonta, o enseguida con `fetch` `keepalive` al ocultar o cerrar la página (`pagehide`,
+  `visibilitychange` oculto). «Deshacer» no manda nada, vuelve a mostrar el reporte en su
+  tarjeta y anuncia «Validación de AC-… deshecha.». Los envíos pendientes siguen al pasar a otro
+  reporte. Confirmado por la API: el aviso flotante de siempre («Incidente AC-… validado y
+  publicado.») y la recarga. Si falla después de la demora: el reporte vuelve a su tarjeta con
+  el error en línea («No se pudo validar AC-…» y el mensaje de la API) y «Reintentar», que lo
+  vuelve a programar con otros 8 s.
+- **Eventos de las últimas 6 h (C5).** `GET /api/sala/eventos` llena «Eventos en vivo» con la
+  hora real de cada evento; después siguen los del hub. Como el hub no manda un id, una
+  publicación se reconoce por nombre y contenido: la misma no se lista dos veces (la copia
+  guardada y la entrega en vivo). Error: «No pudimos cargar los eventos de las últimas 6 horas.»
+  Vacía: «Sin eventos en las últimas 6 horas. Los nuevos aparecen acá en el momento.»
+- **Línea de tiempo (C6, `useLineaTiempo` + `LineaTiempoSala`).** Abajo entre los paneles
+  (oculta debajo de `lg`): `GET /api/sala/linea-tiempo` (últimas 6 h) con 36 barras de 10 min,
+  la curva punteada de lluvia observada de Open-Meteo (`lluviaObservada`; sin datos no hay
+  curva ni leyenda), el control deslizante de 0 a 360 min, «Repetir 6 h» (3 min cada 120 ms;
+  400 ms con movimiento reducido; «Pausar») y «En vivo G». Fuera de en vivo dice «Reproduciendo
+  HH:MM · acciones en pausa»: el mapa muestra en gris los reportes de ese momento y las
+  restricciones vigentes entonces, sin cuadrillas, y **todas** las acciones quedan en pausa
+  (la bandeja va en un `fieldset` deshabilitado, los atajos V R F B P 1–4 J K no hacen nada y
+  el mapa no elige tramos ni abre reportes). En vivo se vuelve a pedir con cada recarga.
+- **Cuadrillas en turno (C7, `useCuadrillasEnTurno`).** Debajo de los eventos:
+  `GET /api/cuadrillas/en-turno` y los eventos del hub `PosicionCuadrillaActualizada` (mueve o
+  suma) y `TurnoCuadrillaTerminado` (quita). Cada fila: iniciales y nombre real, «En ruta»,
+  «En turno» o «Sin conexión» (cuando el último punto tiene más de 120 s, también sin evento
+  nuevo), «N órdenes abiertas · posición de las HH:MM» o «última posición HH:MM · N ejecuciones
+  en cola». Tocarla vuela a la cuadrilla. Debajo de cada una, sus órdenes abiertas (abren el
+  detalle con reasignar y cancelar) y al final «Ver todas las órdenes» (con «· N observadas»).
+  En el mapa, un marcador por cuadrilla con sus iniciales (punteado sin conexión); la capa
+  «Cuadrillas» los oculta junto con los anillos de órdenes y los puntos de ejecuciones.
+- **Órdenes, Análisis y Lluvia (D3).** Ya no hay pestañas: «Ver todas las órdenes» (cuadrillas
+  en turno), «Abrir el análisis detallado: escenarios, cálculos y fuentes» (panel «Capas») y
+  «Ver pronóstico» de la isla de lluvia, con «Revisar órdenes preventivas» (modal) y «Ver la
+  lista priorizada». Las tres vistas también están en la paleta y vuelven con «Volver a la
+  bandeja».
+- **Capas** (panel del diseño 01): Reportes ciudadanos, Restricciones vigentes, Cuadrillas,
+  Servicios de emergencia (todas las categorías; abajo siguen las categorías una por una),
+  Índice de susceptibilidad por tramo, Concentración de reportes (Gi*) y Accesibilidad a
+  hospitales (estas tres se cargan al encenderlas con `cargarCapaAnalisisSala`, con «Cargando…»,
+  la nota de la API o el error). Sentinel solo con una escena publicada.
+- **Paleta** (⌘K, Ctrl K o `/`): Acciones (volver a en vivo, repetir 6 h, órdenes preventivas,
+  pronóstico, vistas, capas…), Reportes pendientes, **Otros reportes** (al abrir pide
+  `GET /api/incidentes?estado=Resuelto,Expirado,Rechazado,Fusionado&pageSize=200`; se buscan
+  también por estado, por ejemplo «rechazado»), Restricciones vigentes, Calles
+  (`GET /api/tramos/buscar` cerca del centro del mapa, cliente `buscarTramos` de
+  `alertaEquipo.ts`; sin grafo, sin resultados), Barrios (Photon), Servicios
+  (`GET /api/public/servicios`), Cuadrillas en turno, Órdenes y Capas.
+- **Accesibilidad recalculada.** Después de validar o resolver, alerta-core en WebAssembly
+  (`useAccesibilidadSala`, mismo grafo en caché que la Mesa) compara la accesibilidad a los
+  hospitales de `GET /api/public/servicios?tipos=Hospital` con y sin las restricciones vigentes
+  y lo anuncia en el feed («Accesibilidad recalculada»). Sin hospitales cargados o sin motor no
+  se muestra ninguna cifra.
+- **Mapa:** «Cargando capas desde el servidor de mapas propio…» hasta que carga; con el foco en
+  el mapa, flechas (8 % del mapa), + − y 0 (Santa Cruz); tooltip del tramo bajo el puntero
+  (nombre solo de la API, índice, clase, largo y restricción vigente). Leyenda por capa activa
+  (formas por tipo, restricciones, cuadrillas, clases de susceptibilidad, Gi* y minutos a
+  hospital). Pie de la línea de tiempo: «Datos: © OpenStreetMap contributors · reportes de
+  Alerta Cruceña · lluvia: Open-Meteo».
+- Sin variables de entorno nuevas.
+
 ## Órdenes de cuadrilla en la Sala (Etapa 7, T23)
 
 Solo para Validador y Administrador (la API responde 403 a Ciudadano y Cuadrilla; la Sala de
-una cuenta con rol Cuadrilla no pide `/api/cuadrillas/*`, no muestra la pestaña «Órdenes» ni
+una cuenta con rol Cuadrilla no pide `/api/cuadrillas/*`, no muestra «Cuadrillas en turno» ni
 el formulario). Contratos y mensajes: `backend/docs/cuadrillas.md`.
 
 - **Crear desde el incidente.** En el detalle de un incidente `Validado` cuyo tipo genera
@@ -251,8 +327,8 @@ el formulario). Contratos y mensajes: `backend/docs/cuadrillas.md`.
     tiene una orden abierta. Reasignala o cancelala antes de crear otra.»).
   - Si el incidente ya tiene una orden abierta (`Asignada` u `Observada`), en lugar del
     formulario se ve «Este incidente ya tiene una orden abierta: …» con «Ver orden».
-- **Pestaña «Órdenes»** (al lado de «Bandeja»; si hay órdenes observadas dice
-  «Órdenes · N observadas»): `GET /api/cuadrillas/ordenes` con filtros de estado (varios;
+- **«Ver todas las órdenes»** (en «Cuadrillas en turno» y en la paleta; si hay órdenes
+  observadas dice «Ver todas las órdenes · N observadas»): `GET /api/cuadrillas/ordenes` con filtros de estado (varios;
   por defecto `Asignada` y `Observada`), cuadrilla, «Desde» y «Hasta» (días de Santa Cruz,
   UTC−4: `desde` = 00:00 del día, incluido; `hasta` = 00:00 del día siguiente, excluido) y
   páginas de 20 («Anterior», «Siguiente», «Página N de M · T órdenes»). Una orden `Observada`
@@ -282,8 +358,9 @@ el formulario). Contratos y mensajes: `backend/docs/cuadrillas.md`.
 
 ## Lluvia en la Sala (E9.4, T34)
 
-Pestaña «Lluvia» de la Sala, solo para Validador y Administrador (como «Órdenes» y «Análisis»; la
-cuadrilla no la ve ni pide nada):
+«Ver la lista priorizada» (desde «Ver pronóstico» de la isla de lluvia o la paleta, T58) y el modal
+«Órdenes preventivas antes de la lluvia» («Revisar órdenes preventivas»), solo para Validador y
+Administrador (la cuadrilla ve el pronóstico público, sin estas acciones, y no pide nada):
 
 - `GET /api/clima/alerta/prioridades`: resumen de la alerta (nivel, mensaje, lluvia, fuente y fecha) y
   el `mensaje` de la lista tal cual (por ejemplo «Sin umbral calibrado: configurá los umbrales…» o
@@ -451,6 +528,12 @@ evento del hub).
   resaltada, ejecuciones con foto y GPS, cancelar con confirmación, reasignar, mapa y leyenda,
   eventos del hub, la cuadrilla no ve nada de esto).
 
+- T58: `alertaSala.test.ts`, `alertaCuadrillasEnTurno.test.ts` (C7 y `keepalive`),
+  `useEnvioDemorado.test.tsx`, `useCuadrillasEnTurno.test.tsx`, `useLineaTiempo.test.tsx`,
+  `useSalaHistorial.test.tsx`, `LineaTiempoSala.test.tsx`, `CuadrillasEnTurno.test.tsx` y
+  `SalaT58.test.tsx` (deshacer, envíos pendientes al navegar, `keepalive`, error tras la demora
+  con «Reintentar», duplicados, conexión del hub, historial, cuadrillas en lista y mapa,
+  repetición con acciones en pausa, paleta, teclado del mapa, accesibilidad recalculada).
 - Ruteo por dominio: `AppHostRouting.test.tsx`.
 - T34: `alertaClima.test.ts`, `alertaAdmin.test.ts`, la alerta de lluvia en `AlertaMapPage.test.tsx`
   (`/`, sin umbral calibrado, nivel activo con umbral, sin datos, error),

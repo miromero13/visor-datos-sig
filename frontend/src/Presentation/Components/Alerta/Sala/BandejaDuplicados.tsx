@@ -4,6 +4,7 @@ import { BandejaError } from "./BandejaError";
 import { BandejaEsqueleto } from "./BandejaEsqueleto";
 import { BandejaVacio } from "./BandejaVacio";
 import { bandeja } from "./Bandeja/bandejaEstilos";
+import type { EnvioDemorado } from "@/Presentation/Hooks/useEnvioDemorado";
 
 interface BandejaDuplicadosProps {
   /** Pairs of `GET /api/incidentes/duplicados` (C3); null while loading. */
@@ -11,6 +12,8 @@ interface BandejaDuplicadosProps {
   error: string;
   onReintentar: () => void;
   onHecho: (mensaje: string) => void;
+  /** Delayed send (D2, T58): «Fusionar» goes to the Sala behind the 8 s «Deshacer» notice. Without it, it is sent at once. */
+  onProgramar?: (envio: EnvioDemorado) => void;
 }
 
 /**
@@ -18,16 +21,26 @@ interface BandejaDuplicadosProps {
  * `b` the earlier one), with «Fusionar»: the newer joins the earlier, as the fusion suggestion of the detail does. The
  * grouping is described as it is, by distance and time.
  */
-export function BandejaDuplicados({ pares, error, onReintentar, onHecho }: BandejaDuplicadosProps) {
+export function BandejaDuplicados({ pares, error, onReintentar, onHecho, onProgramar }: BandejaDuplicadosProps) {
   const [enCurso, setEnCurso] = useState<string | null>(null);
   const [errorFusion, setErrorFusion] = useState("");
 
   async function fusionarPar({ a, b }: ParDuplicado) {
+    const hecho = `Incidente ${a.codigoSeguimiento} fusionado con ${b.codigoSeguimiento}.`;
+    if (onProgramar) {
+      setErrorFusion("");
+      onProgramar({
+        idIncidente: a.id, codigo: a.codigoSeguimiento, accion: "fusionar", hecho,
+        aviso: `${a.codigoSeguimiento} fusionado con ${b.codigoSeguimiento}. Se envía en 8 s.`,
+        enviar: (opciones) => fusionar(a.id, b.id, opciones),
+      });
+      return;
+    }
     setEnCurso(a.id);
     setErrorFusion("");
     try {
       await fusionar(a.id, b.id);
-      onHecho(`Incidente ${a.codigoSeguimiento} fusionado con ${b.codigoSeguimiento}.`);
+      onHecho(hecho);
     } catch (cause) {
       setErrorFusion(cause instanceof Error && cause.message ? cause.message : "No pudimos fusionar los reportes.");
     } finally {

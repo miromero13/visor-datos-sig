@@ -31,6 +31,10 @@ let postDetail = "";
 const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
   const url = String(input);
   const method = init?.method ?? "GET";
+  // S30 C5, C6, C7 (T58): history, timeline and crews on shift; empty unless a test sets them.
+  if (url.startsWith("/api/sala/eventos")) return json(200, { data: { items: [] }, meta: {} });
+  if (url === "/api/cuadrillas/en-turno") return json(200, { data: { items: [] }, meta: {} });
+  if (url.startsWith("/api/sala/linea-tiempo")) return json(200, { data: { desde: "2026-12-09T08:00:00Z", hasta: "2026-12-09T14:00:00Z", cubetas: [], incidentes: [], restricciones: [], lluviaObservada: [] } });
   if (url === "/api/public/tipos-incidente") return json(200, { data: { categorias: [], avisoSeguridad: { texto: "", numerosEmergencia: [], numerosVerificados: false } } });
   if (url.startsWith("/api/incidentes?")) return json(200, { data: { items: [], total: 0, page: 1, pageSize: 50, restriccionesSinRemapear: 0 } });
   if (url.startsWith("/api/restricciones/vigentes")) return json(200, { data: { restricciones: [] } });
@@ -50,7 +54,9 @@ async function abrirLluvia(roles = ["Validador"]) {
   await waitFor(() => expect(engine.maps).toHaveLength(1));
   const map = engine.maps[0];
   await act(async () => { map.emit("style.load"); map.emit("load"); });
-  fireEvent.click(await screen.findByRole("tab", { name: "Lluvia" }));
+  // D3 (T58): the prioritized list opens from the forecast popover of the rain island (the former «Lluvia» tab).
+  fireEvent.click(await screen.findByRole("button", { name: "Ver pronóstico" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Ver la lista priorizada" }));
   return map;
 }
 
@@ -137,6 +143,9 @@ describe("Sala de situación: lluvia (T34)", () => {
     await waitFor(() => expect(engine.maps).toHaveLength(1));
     await screen.findByText(/No hay reportes pendientes/);
     expect(screen.queryByRole("tab", { name: "Lluvia" })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Ver pronóstico" }));
+    expect(screen.queryByRole("button", { name: "Ver la lista priorizada" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Revisar órdenes preventivas" })).not.toBeInTheDocument();
     expect(llamadas("/api/clima/alerta/prioridades")).toBe(0);
     expect(screen.queryByRole("link", { name: "Administración" })).not.toBeInTheDocument();
   });

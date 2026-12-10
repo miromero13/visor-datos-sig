@@ -19,14 +19,17 @@ const formatoHora = (at: string) => hora.format(new Date(at));
 const chip = "h-7 rounded-full border px-2 text-xs";
 
 /**
- * «Eventos en vivo» of the Sala de situación (T41b): the hub events received in this session, newest first. There is
- * no history API, so the feed starts empty. Pausing freezes the list and counts what arrives until it is resumed.
+ * «Eventos en vivo» of the Sala de situación (T41b): the hub events, newest first. With `conHistorial` (reviewers, T58) the
+ * feed starts with the persisted events of the last 6 h (C5); otherwise with the events of this session. Pausing freezes the
+ * list and counts what arrives until it is resumed.
  */
-export function EventosEnVivo({ eventos, conexion, onAbrirIncidente, onAbrirOrden }: {
+export function EventosEnVivo({ eventos, conexion, onAbrirIncidente, onAbrirOrden, conHistorial = false, errorHistorial = "" }: {
   eventos: EventoSala[];
   conexion: EstadoConexion;
   onAbrirIncidente: (id: string) => void;
   onAbrirOrden?: (id: string) => void;
+  conHistorial?: boolean;
+  errorHistorial?: string;
 }) {
   const [filtro, setFiltro] = useState<GrupoEvento | null>(null);
   const [congelados, setCongelados] = useState<EventoSala[] | null>(null);
@@ -70,6 +73,7 @@ export function EventosEnVivo({ eventos, conexion, onAbrirIncidente, onAbrirOrde
           </button>
         ))}
       </div>
+      {errorHistorial && <p role="alert" className="m-0 px-3.5 py-1.5 text-xs text-[var(--a-tinta-peligro)]">{errorHistorial}</p>}
       <p role="status" className={`m-0 px-3.5 text-xs ${pausado ? "py-1.5" : ""} text-[var(--a-tinta-aviso)]`}>
         {pausado ? `${pendientes} ${pendientes === 1 ? "evento nuevo" : "eventos nuevos"} en pausa` : ""}
       </p>
@@ -103,11 +107,11 @@ export function EventosEnVivo({ eventos, conexion, onAbrirIncidente, onAbrirOrde
         </ol>
         {visibles.length === 0 ? (
           <div className="px-3.5 py-3 text-sm">
-            <p className={`m-0 ${sala.muted}`}>Todavía no llegaron eventos en esta sesión. Aparecen acá en el momento.</p>
+            <p className={`m-0 ${sala.muted}`}>{conHistorial ? "Sin eventos en las últimas 6 horas. Los nuevos aparecen acá en el momento." : "Todavía no llegaron eventos en esta sesión. Aparecen acá en el momento."}</p>
             {conexion === "desconectado" && <p className="m-0 mt-2 text-[var(--a-tinta-peligro)]">Sin conexión en vivo: los eventos se retoman al reconectar.</p>}
           </div>
         ) : (
-          lista.length === 0 && <p className={`m-0 px-3.5 py-3 text-sm ${sala.muted}`}>Sin eventos de este tipo en esta sesión.</p>
+          lista.length === 0 && <p className={`m-0 px-3.5 py-3 text-sm ${sala.muted}`}>{conHistorial ? "Sin eventos de este tipo en las últimas 6 horas." : "Sin eventos de este tipo en esta sesión."}</p>
         )}
       </div>
     </section>

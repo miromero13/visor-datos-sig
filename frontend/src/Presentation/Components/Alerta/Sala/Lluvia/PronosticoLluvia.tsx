@@ -9,6 +9,8 @@ interface PronosticoLluviaProps {
   onRevisarOrdenes?: () => void;
   /** Changes when the Sala reloads (for example `AlertaLluviaActualizada`). */
   version?: number;
+  /** Opens the prioritized list with its per-element orders in the Sala (D3: the former «Lluvia» tab). */
+  onVerLista?: () => void;
 }
 
 type Estado = { estado: "cargando" } | { estado: "listo"; datos: Pronostico } | { estado: "error"; mensaje: string };
@@ -19,7 +21,7 @@ const mmTexto = (valor: number) => valor.toLocaleString("es-BO", { maximumFracti
  * (`GET /api/public/clima/pronostico`), observed hours dimmed, bars at or over the calibrated hourly threshold in amber
  * with its dashed line; without a calibrated threshold it says so and draws none.
  */
-export function PronosticoLluvia({ onCerrar, onRevisarOrdenes, version = 0 }: PronosticoLluviaProps) {
+export function PronosticoLluvia({ onCerrar, onRevisarOrdenes, version = 0, onVerLista }: PronosticoLluviaProps) {
   const titulo = useId();
   const [estado, setEstado] = useState<Estado>({ estado: "cargando" });
   const [intento, setIntento] = useState(0);
@@ -89,7 +91,10 @@ export function PronosticoLluvia({ onCerrar, onRevisarOrdenes, version = 0 }: Pr
       {onRevisarOrdenes && (
         <>
           <p className={`my-3 text-[12.5px] ${sala.muted}`}>Con la alerta activa, el sistema prioriza sumideros y canales cerca de tramos con índice de susceptibilidad alto.</p>
-          <button type="button" className={sala.primary} onClick={onRevisarOrdenes}>Revisar órdenes preventivas</button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={sala.primary} onClick={onRevisarOrdenes}>Revisar órdenes preventivas</button>
+            {onVerLista && <button type="button" className={sala.secondary} onClick={onVerLista}>Ver la lista priorizada</button>}
+          </div>
         </>
       )}
     </section>

@@ -52,6 +52,10 @@ let duplicados: unknown[] = [];
 const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
   const url = String(input);
   const method = init?.method ?? "GET";
+  // S30 C5, C6, C7 (T58): history, timeline and crews on shift; empty unless a test sets them.
+  if (url.startsWith("/api/sala/eventos")) return json(200, { data: { items: [] }, meta: {} });
+  if (url === "/api/cuadrillas/en-turno") return json(200, { data: { items: [] }, meta: {} });
+  if (url.startsWith("/api/sala/linea-tiempo")) return json(200, { data: { desde: "2026-12-09T08:00:00Z", hasta: "2026-12-09T14:00:00Z", cubetas: [], incidentes: [], restricciones: [], lluviaObservada: [] } });
   if (url === "/api/public/tipos-incidente") return json(200, { data: catalogo });
   if (url.startsWith("/api/incidentes?") && url.includes("pageSize=200")) return json(200, { data: { items: mapa, total: mapa.length, page: 1, pageSize: 200, restriccionesSinRemapear: 0 } });
   if (url.startsWith("/api/incidentes?")) {
@@ -197,6 +201,8 @@ describe("Sala: bandeja de reportes con pestañas (T53)", () => {
     expect(buscar).toHaveAttribute("aria-expanded", "false");
 
     fireEvent.click(within(card).getByRole("button", { name: /^Validar/ }));
+    // D2 (T58): the request leaves when the «Deshacer» notice closes (or after 8 s).
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     await waitFor(() => expect(posts()).toEqual([["/api/incidentes/p1/validar", { tramos: [120001, 501] }]]));
     expect(await screen.findByText("Incidente AC-PEND1-00001 validado y publicado.")).toBeInTheDocument();
   });
@@ -232,6 +238,8 @@ describe("Sala: bandeja de reportes con pestañas (T53)", () => {
     expect(within(card).getByRole("button", { name: "2 h 1" })).toHaveAttribute("aria-pressed", "true");
     expect(within(card).getByText("vence a las 12:35")).toBeInTheDocument();
     tecla("v");
+    // D2 (T58): the request leaves when the «Deshacer» notice closes (or after 8 s).
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     await waitFor(() => expect(posts()).toEqual([["/api/incidentes/p1/validar", { tipoRestriccion: "Penalizacion", vigenciaHoras: 2, tramos: [120001] }]]));
   });
 
@@ -249,6 +257,8 @@ describe("Sala: bandeja de reportes con pestañas (T53)", () => {
     tecla("4");
     expect(within(card).getByText("se levanta al resolver")).toBeInTheDocument();
     fireEvent.click(within(card).getByRole("button", { name: /^Validar/ }));
+    // D2 (T58): the request leaves when the «Deshacer» notice closes (or after 8 s).
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     await waitFor(() => expect(posts()).toEqual([["/api/incidentes/p2/validar", { hastaResolver: true, tramos: [502] }]]));
   });
 
@@ -262,6 +272,8 @@ describe("Sala: bandeja de reportes con pestañas (T53)", () => {
     const motivos = within(card).getByRole("group", { name: "Motivo del rechazo (no se publica)" });
     expect(within(motivos).getAllByRole("button").map((b) => b.textContent)).toEqual(["Falso o broma", "Fuera de zona", "Sin información"]);
     fireEvent.click(within(motivos).getByRole("button", { name: "Fuera de zona" }));
+    // D2 (T58): the request leaves when the «Deshacer» notice closes (or after 8 s).
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     await waitFor(() => expect(posts()).toEqual([["/api/incidentes/p1/rechazar", { motivo: "Fuera de zona" }]]));
     expect(await screen.findByText("Incidente AC-PEND1-00001 rechazado.")).toBeInTheDocument();
   });
@@ -278,9 +290,12 @@ describe("Sala: bandeja de reportes con pestañas (T53)", () => {
     const card = await tarjeta();
     await within(card).findByText(/Posible duplicado de/);
     tecla("f");
+    // D2 (T58): the request leaves when the «Deshacer» notice closes (or after 8 s).
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     await waitFor(() => expect(posts()).toEqual([["/api/incidentes/p1/fusionar", { idIncidenteDestino: "p0" }]]));
     expect(await screen.findByText("Incidente AC-PEND1-00001 fusionado con AC-PREV0-00001.")).toBeInTheDocument();
-    fireEvent.click(within(card).getByRole("button", { name: "Siguiente reporte" }));
+    // The test inbox lists the report again after the reload: it is back on a new card.
+    fireEvent.click(within(await tarjeta()).getByRole("button", { name: "Siguiente reporte" }));
     expect(await tarjeta("AC-PEND2-00002")).toBeInTheDocument();
   });
 
@@ -302,6 +317,8 @@ describe("Sala: bandeja de reportes con pestañas (T53)", () => {
     const fila = await screen.findByRole("listitem", { name: "AC-PEND2-00002 y AC-PEND1-00001" });
     expect(fila).toHaveTextContent("Calle anegada · a 120 m · 15 min de diferencia");
     fireEvent.click(within(fila).getByRole("button", { name: "Fusionar AC-PEND2-00002 en AC-PEND1-00001" }));
+    // D2 (T58): the request leaves when the «Deshacer» notice closes (or after 8 s).
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     await waitFor(() => expect(posts()).toEqual([["/api/incidentes/p2/fusionar", { idIncidenteDestino: "p1" }]]));
     expect(await screen.findByText("Incidente AC-PEND2-00002 fusionado con AC-PEND1-00001.")).toBeInTheDocument();
   });

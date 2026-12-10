@@ -4,7 +4,8 @@ import {
   type Bandeja, type FiltroBandeja, type IncidenteEquipo, type ParDuplicado, type RestriccionSinRemapear, type RestriccionVigente,
 } from "@/Application/Services/alertaEquipo";
 import { RESULTADO_TEXTO, listarOrdenesAbiertas, nombreCuadrilla, type EjecucionOrden, type OrdenEquipo } from "@/Application/Services/alertaCuadrillas";
-import { conectarOperacion, type ConexionOperacion, type EstadoConexion, type EventoOperacion } from "@/Infrastructure/Realtime/operacionHub";
+import { listarEventosSala, type EventoOperacionGuardado } from "@/Application/Services/alertaSala";
+import { EVENTOS_OPERACION, conectarOperacion, type ConexionOperacion, type EstadoConexion, type EventoOperacion } from "@/Infrastructure/Realtime/operacionHub";
 
 /** Wait after a burst of hub events before reloading the lists once. */
 export const SALA_RECARGA_MS = 300;
@@ -13,8 +14,15 @@ export const SALA_MAPA_PAGE_SIZE = 200;
 export const SALA_EVENTOS_MAX = 100;
 
 export type GrupoEvento = "reportes" | "restricciones" | "cuadrillas" | "lluvia";
-/** One hub event as shown in «Eventos en vivo» (T41b). There is no history API: the feed starts empty each session. */
+/**
+ * One hub event as shown in «Eventos en vivo» (T41b). With `historial` the feed starts with the persisted events of the
+ * last 6 h (C5, T58). A live delivery and its persisted copy are listed once: the hub payload carries no id of its own, so
+ * the publication is identified by its event name and payload (`claveEvento`).
+ */
 export interface EventoSala { id: string; at: string; grupo: GrupoEvento; titulo: string; detalle: string | null; idIncidente: string | null; idOrden: string | null }
+/** A live delivery within this time of an already listed copy of the same publication is the same event. */
+export const SALA_DEDUPE_MS = 120_000;
+export const FALLO_HISTORIAL = "No pudimos cargar los eventos de las últimas 6 horas.";
 
 const mensaje = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
 const coincide = (filtro: FiltroBandeja, incidente: IncidenteEquipo) =>
@@ -83,13 +91,38 @@ export function eventoDeOperacion(nombre: EventoOperacion, payload: unknown): Om
 
 let secuenciaEvento = 0;
 
+/** Stable JSON (sorted keys) of a payload, so two deliveries of the same publication compare equal. */
+function estable(valor: unknown): string {
+  if (Array.isArray(valor)) return `[${valor.map(estable).join(",")}]`;
+  if (valor && typeof valor === "object")
+    return `{${Object.keys(valor as Record<string, unknown>).sort().map((k) => `${JSON.stringify(k)}:${estable((valor as Record<string, unknown>)[k])}`).join(",")}}`;
+  return JSON.stringify(valor) ?? "null";
+}
+export const claveEvento = (nombre: string, payload: unknown) => `${nombre}|${estable(payload)}`;
+const esEventoOperacion = (tipo: string): tipo is EventoOperacion => (EVENTOS_OPERACION as readonly string[]).includes(tipo);
+
+/** Feed entries of the persisted events (C5) with their publication key; unknown event names and crew positions are skipped. */
+export function eventosDeHistorial(items: EventoOperacionGuardado[]): Array<{ evento: EventoSala; clave: string }> {
+  return items.flatMap((item) => {
+    if (!esEventoOperacion(item.tipo) || item.tipo === "PosicionCuadrillaActualizada") return [];
+    return [{ evento: { id: `srv-${item.id}`, at: item.ocurridoEn, ...eventoDeOperacion(item.tipo, item.datos) }, clave: claveEvento(item.tipo, item.datos) }];
+  });
+}
+
 /**
  * State of the Sala de situación (PT-21): the inbox with its filters, the map of pending and active incidents, the
  * active and un-remapped restrictions, and the live hub `/hubs/operacion` that keeps them in sync. With `ordenes`
  * (Validador or Administrador, T23) it also loads every open crew order for the map and reacts to the order events; with
  * `duplicados` (same roles, T53) the suggested duplicate pairs of `GET /api/incidentes/duplicados` (C3).
  */
-export function useSala({ ordenes = false, duplicados: conDuplicados = false }: { ordenes?: boolean; duplicados?: boolean } = {}) {
+export function useSala({ ordenes = false, duplicados: conDuplicados = false, historial = false, alEvento }: {
+  ordenes?: boolean;
+  duplicados?: boolean;
+  /** Seed «Eventos en vivo» with `GET /api/sala/eventos` (C5; Validador or Administrador), again after a reconnection. */
+  historial?: boolean;
+  /** Every hub event, crew positions included (C7 markers), before the Sala handles it. */
+  alEvento?: (nombre: EventoOperacion, payload: unknown) => void;
+} = {}) {
   const [filtro, setFiltro] = useState<FiltroBandeja>({ estados: ["Pendiente"], categoria: null, idTipo: null });
   const [bandeja, setBandeja] = useState<Bandeja | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -114,8 +147,15 @@ export function useSala({ ordenes = false, duplicados: conDuplicados = false }: 
   /** Suggested duplicate pairs (C3); null until loaded or when the role cannot list them. */
   const [duplicados, setDuplicados] = useState<ParDuplicado[] | null>(null);
   const [errorDuplicados, setErrorDuplicados] = useState("");
-  /** Live events feed, newest first (T41b); starts empty each session. */
+  /** Live events feed, newest first (T41b), seeded from the last 6 h with `historial` (C5). */
   const [eventos, setEventos] = useState<EventoSala[]>([]);
+  const [historialCargado, setHistorialCargado] = useState(false);
+  const [errorHistorial, setErrorHistorial] = useState("");
+  const [semilla, setSemilla] = useState(0);
+  const alEventoRef = useRef(alEvento);
+  alEventoRef.current = alEvento;
+  /** Publication key of each listed entry (by id), to list a publication once. */
+  const claves = useRef(new Map<string, string>());
 
   const recargar = useCallback(() => setVersion((value) => value + 1), []);
 
@@ -144,25 +184,66 @@ export function useSala({ ordenes = false, duplicados: conDuplicados = false }: 
       listarOrdenesAbiertas()
         .then((result) => { if (activo) setOrdenesAbiertas(result); })
         .catch(() => { if (activo) setOrdenesAbiertas(null); });
-    if (conDuplicados)
-      listarDuplicados()
-        .then((result) => { if (activo) { setDuplicados(result); setErrorDuplicados(""); } })
-        .catch((cause) => { if (activo) setErrorDuplicados(mensaje(cause, "No pudimos cargar los duplicados sugeridos.")); });
     return () => { activo = false; };
-  }, [version, ordenes, conDuplicados]);
+  }, [version, ordenes]);
+
+  // Duplicate pairs (C3): also read again when a new report arrives, which may pair with a pending one (T58).
+  const [versionDuplicados, setVersionDuplicados] = useState(0);
+  useEffect(() => {
+    if (!conDuplicados) return;
+    let activo = true;
+    listarDuplicados()
+      .then((result) => { if (activo) { setDuplicados(result); setErrorDuplicados(""); } })
+      .catch((cause) => { if (activo) setErrorDuplicados(mensaje(cause, "No pudimos cargar los duplicados sugeridos.")); });
+    return () => { activo = false; };
+  }, [version, conDuplicados, versionDuplicados]);
+
+  useEffect(() => {
+    if (!historial) return;
+    const control = new AbortController();
+    listarEventosSala(undefined, control.signal)
+      .then((items) => {
+        if (control.signal.aborted) return;
+        const historicos = eventosDeHistorial(items);
+        setEventos((actuales) => {
+          const ids = new Set(actuales.map((e) => e.id));
+          const listadas = new Set(actuales.map((e) => claves.current.get(e.id)).filter(Boolean));
+          const nuevos = historicos.filter(({ evento, clave }) => !ids.has(evento.id) && !listadas.has(clave));
+          nuevos.forEach(({ evento, clave }) => claves.current.set(evento.id, clave));
+          return [...actuales, ...nuevos.map((n) => n.evento)].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, SALA_EVENTOS_MAX);
+        });
+        setErrorHistorial("");
+      })
+      .catch(() => { if (!control.signal.aborted) setErrorHistorial(FALLO_HISTORIAL); })
+      .finally(() => { if (!control.signal.aborted) setHistorialCargado(true); });
+    return () => control.abort();
+  }, [historial, semilla]);
 
   useEffect(() => {
     let timer: number | undefined;
+    let timerDuplicados: number | undefined;
     const programar = () => { window.clearTimeout(timer); timer = window.setTimeout(recargar, SALA_RECARGA_MS); };
+    const programarDuplicados = () => {
+      window.clearTimeout(timerDuplicados);
+      timerDuplicados = window.setTimeout(() => setVersionDuplicados((v) => v + 1), SALA_RECARGA_MS);
+    };
     const onEvento = (nombre: EventoOperacion, payload: unknown) => {
+      alEventoRef.current?.(nombre, payload);
       // A crew position arrives every few seconds: it moves markers (T58), it is not news for the feed nor a reload.
       if (nombre === "PosicionCuadrillaActualizada") return;
-      const evento: EventoSala = { id: `ev-${++secuenciaEvento}-${Date.now()}`, at: new Date().toISOString(), ...eventoDeOperacion(nombre, payload) };
-      setEventos((previous) => [evento, ...previous].slice(0, SALA_EVENTOS_MAX));
+      const ahora = Date.now();
+      const evento: EventoSala = { id: `ev-${++secuenciaEvento}-${ahora}`, at: new Date(ahora).toISOString(), ...eventoDeOperacion(nombre, payload) };
+      const clave = claveEvento(nombre, payload);
+      setEventos((previous) => {
+        if (previous.some((e) => claves.current.get(e.id) === clave && Math.abs(ahora - Date.parse(e.at)) <= SALA_DEDUPE_MS)) return previous;
+        claves.current.set(evento.id, clave);
+        return [evento, ...previous].slice(0, SALA_EVENTOS_MAX);
+      });
       if (nombre === "IncidenteReportado") {
         const incidente = (payload as { incidente?: IncidenteEquipo }).incidente;
         if (!incidente) return;
         setAnuncio(`Nuevo reporte: ${incidente.tipo ?? "incidente"} (${incidente.codigoSeguimiento}).`);
+        programarDuplicados();
         setNuevos((previous) => [incidente.id, ...previous]);
         setMapa((previous) => (previous.some((item) => item.id === incidente.id) ? previous : [incidente, ...previous]));
         if (coincide(filtroRef.current, incidente))
@@ -191,10 +272,11 @@ export function useSala({ ordenes = false, duplicados: conDuplicados = false }: 
       if (afectado) setCambio((previous) => ({ id: afectado, n: (previous?.n ?? 0) + 1 }));
       programar();
     };
-    const conexion = conectarOperacion({ onEvento, onEstado: setConexion, onReconectado: recargar });
+    const conexion = conectarOperacion({ onEvento, onEstado: setConexion, onReconectado: () => { recargar(); setSemilla((n) => n + 1); } });
     conexionRef.current = conexion;
     return () => {
       window.clearTimeout(timer);
+      window.clearTimeout(timerDuplicados);
       conexionRef.current = null;
       void conexion.detener();
     };
@@ -210,7 +292,21 @@ export function useSala({ ordenes = false, duplicados: conDuplicados = false }: 
     }
   }, [bandeja]);
 
+  /** A local entry of the feed (for example the accessibility recompute after validating). */
+  const agregarEvento = useCallback((entrada: Omit<EventoSala, "id" | "at">) => {
+    const ahora = Date.now();
+    setEventos((previous) => [{ ...entrada, id: `local-${++secuenciaEvento}-${ahora}`, at: new Date(ahora).toISOString() }, ...previous].slice(0, SALA_EVENTOS_MAX));
+  }, []);
+
+  /** Takes a report out of the inbox at once (its action was confirmed; the reload that follows agrees). */
+  const quitarDeBandeja = useCallback((id: string) => {
+    setBandeja((previous) => (previous && previous.items.some((item) => item.id === id)
+      ? { ...previous, items: previous.items.filter((item) => item.id !== id), total: Math.max(0, previous.total - 1) }
+      : previous));
+  }, []);
+
   return {
+    agregarEvento, quitarDeBandeja, historialCargado, errorHistorial,
     filtro, setFiltro, bandeja, cargando, error, mapa, vigentes, sinRemapear, grafoNoDisponible, conexion, anuncio, setAnuncio, nuevos, cambio,
     ordenesAbiertas, cambioOrden, duplicados, errorDuplicados, eventos, version, recargar, cargarMas, reconectar: () => void conexionRef.current?.reintentar(),
   };

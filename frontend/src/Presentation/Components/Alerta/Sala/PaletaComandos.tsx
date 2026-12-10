@@ -164,7 +164,8 @@ export function PaletaComandos({
       .filter((a) => coincide(tokens, a.etiqueta))
       .map((a): Resultado => ({ clave: `accion-${a.id}`, etiqueta: a.etiqueta, atajo: a.atajo, ejecutar: a.ejecutar }));
     const reporte = (i: IncidenteEquipo): Resultado => ({ clave: `incidente-${i.id}`, etiqueta: `${i.codigoSeguimiento} · ${i.tipo ?? "Sin tipo"}`, detalle: i.estado, ejecutar: () => onAbrirIncidente(i.id) });
-    const camposIncidente = [(i: IncidenteEquipo) => i.codigoSeguimiento, (i: IncidenteEquipo) => i.tipo, (i: IncidenteEquipo) => i.categoria, (i: IncidenteEquipo) => i.descripcion];
+    // The state too, so «rechazado» or «resuelto» browse the other reports (T58).
+    const camposIncidente = [(i: IncidenteEquipo) => i.codigoSeguimiento, (i: IncidenteEquipo) => i.tipo, (i: IncidenteEquipo) => i.categoria, (i: IncidenteEquipo) => i.descripcion, (i: IncidenteEquipo) => i.estado];
     const pendientes = filtrar(incidentes.filter((i) => i.estado === "Pendiente"), ...camposIncidente).map(reporte);
     const otros = conConsulta ? filtrar(incidentes.filter((i) => i.estado !== "Pendiente"), ...camposIncidente).map(reporte) : [];
     const deRestricciones = filtrar(restricciones, (r) => r.nombre, (r) => `tramo ${r.idTramo}`, tipoRestriccion).map((r): Resultado => ({

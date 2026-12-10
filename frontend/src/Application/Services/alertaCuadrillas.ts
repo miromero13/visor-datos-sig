@@ -108,6 +108,38 @@ export const obtenerOrden = (id: string) => leer<OrdenConEjecuciones>(orden(id))
 export const cancelarOrden = (id: string, motivo?: string) => post<OrdenEquipo>(`${orden(id)}/cancelar`, motivo ? { motivo } : {});
 export const reasignarOrden = (id: string, idCuenta: string) => post<OrdenEquipo>(`${orden(id)}/reasignar`, { idCuenta });
 
+/**
+ * A crew on shift (S30 C7, D1; `backend/docs/cuadrillas-posicion.md`): its last GPS point only, as the API gives it.
+ * `estado`: EnRuta (recent point and an open order), EnTurno (recent point), SinConexion (last point older than 120 s).
+ */
+export type EstadoCuadrillaTurno = "EnRuta" | "EnTurno" | "SinConexion";
+export interface CuadrillaEnTurno {
+  idCuenta: string;
+  nombre: string | null;
+  lat: number;
+  lon: number;
+  ultimaPosicionEn: string;
+  ejecucionesEnCola: number;
+  estado: EstadoCuadrillaTurno;
+  ordenesAbiertas: number;
+  idOrdenEnCurso?: string | null;
+}
+
+/** A crew whose last point is older than this is «Sin conexión» (C7: 120 s exactly is still online). */
+export const SIN_CONEXION_MS = 120_000;
+
+/** `GET /api/cuadrillas/en-turno` (Validador or Administrador). */
+export async function listarCuadrillasEnTurno(): Promise<CuadrillaEnTurno[]> {
+  return (await leer<{ items: CuadrillaEnTurno[] }>("/api/cuadrillas/en-turno")).items ?? [];
+}
+
+/** The state now: the API's state, turned into SinConexion once the last point is older than 120 s (no new event comes). */
+export function estadoCuadrillaAhora(c: Pick<CuadrillaEnTurno, "estado" | "ultimaPosicionEn">, ahora: Date): EstadoCuadrillaTurno {
+  if (c.estado === "SinConexion") return "SinConexion";
+  const edad = ahora.getTime() - Date.parse(c.ultimaPosicionEn);
+  return Number.isFinite(edad) && edad > SIN_CONEXION_MS ? "SinConexion" : c.estado;
+}
+
 /** Santa Cruz is UTC−4 all year (no daylight saving time). */
 const ZONA_SANTA_CRUZ = "-04:00";
 

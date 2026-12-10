@@ -56,6 +56,10 @@ let postDetail = "";
 const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
   const url = String(input);
   const method = init?.method ?? "GET";
+  // S30 C5, C6, C7 (T58): history, timeline and crews on shift; empty unless a test sets them.
+  if (url.startsWith("/api/sala/eventos")) return json(200, { data: { items: [] }, meta: {} });
+  if (url === "/api/cuadrillas/en-turno") return json(200, { data: { items: [] }, meta: {} });
+  if (url.startsWith("/api/sala/linea-tiempo")) return json(200, { data: { desde: "2026-12-09T08:00:00Z", hasta: "2026-12-09T14:00:00Z", cubetas: [], incidentes: [], restricciones: [], lluviaObservada: [] } });
   if (url === "/api/public/tipos-incidente") return json(200, { data: catalogo });
   if (url.startsWith("/api/incidentes?")) return json(200, { data: { items: incidentes, total: incidentes.length, page: 1, pageSize: 50, restriccionesSinRemapear: 0 } });
   if (url.startsWith("/api/restricciones/vigentes")) return json(200, { data: { restricciones: [] } });
@@ -99,8 +103,9 @@ async function abrirIncidente(codigo: string) {
   return screen.findByRole("article", { name: `Incidente ${codigo}` });
 }
 
+/** D3 (T58): every crew order opens from «Cuadrillas en turno» (the former «Órdenes» tab). */
 async function abrirOrdenes() {
-  fireEvent.click(await screen.findByRole("tab", { name: /^Órdenes/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Ver todas las órdenes/ }));
   return screen.findByRole("list", { name: "Órdenes de cuadrilla" });
 }
 
@@ -165,7 +170,8 @@ describe("Sala de situación: órdenes de cuadrilla (T23)", () => {
     await abrirSala(["Cuadrilla"]);
     const detalle = await abrirIncidente("AC-SUMI1-00001");
     expect(within(detalle).queryByRole("form", { name: "Crear orden de cuadrilla" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: /^Órdenes/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Ver todas las órdenes/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Cuadrillas en turno" })).not.toBeInTheDocument();
     expect(llamadas("/api/cuadrillas/")).toEqual([]);
   });
 
@@ -300,7 +306,7 @@ describe("Sala de situación: órdenes de cuadrilla (T23)", () => {
     expect(within(leyenda).getByText("Orden de cuadrilla abierta")).toBeInTheDocument();
     expect(within(leyenda).getByText("Orden observada: necesita atención")).toBeInTheDocument();
     expect(within(leyenda).getByText("Punto GPS de una ejecución")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Órdenes · 1 observada" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver todas las órdenes · 1 observada" })).toBeInTheDocument();
   });
 
   it("reloads the orders when the hub announces an order change and flags an observed execution", async () => {

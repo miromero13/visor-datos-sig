@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { Map as GLMap } from "maplibre-gl";
 import type { CuentaAlerta } from "@/Application/Services/alertaAuth";
@@ -9,34 +9,46 @@ import {
   type ServicioPublicoApi,
   type TipoServicioCatalogoApi,
 } from "@/Application/Services/alertaAnalisis";
-import { CAPA_SERVICIOS, dibujarServiciosEmergencia } from "@/Infrastructure/Maps/analisisLayers";
-import { ROLES_REVISORES, type RestriccionSinRemapear, type TramosGeoJson } from "@/Application/Services/alertaEquipo";
+import { CAPA_SERVICIOS, CAPA_SUSCEPTIBILIDAD, dibujarServiciosEmergencia } from "@/Infrastructure/Maps/analisisLayers";
+import {
+  ApiError, ROLES_REVISORES, buscarTramos, listarBandeja,
+  type IncidenteEquipo, type RestriccionSinRemapear, type RestriccionVigente, type TramosGeoJson,
+} from "@/Application/Services/alertaEquipo";
+import type { OrdenEquipo } from "@/Application/Services/alertaCuadrillas";
 import { cargarAlertaCore } from "@/Infrastructure/Engine/alertaCore";
 import { crearCacheGrafo } from "@/Infrastructure/Storage/grafoCache";
 import { useMotorSala, type DependenciasMotorSala } from "@/Presentation/Hooks/useMotorSala";
 import { useBaseMap } from "@/Presentation/Hooks/useBaseMap";
 import { useSala } from "@/Presentation/Hooks/useSala";
 import { useAtajosSala } from "@/Presentation/Hooks/useAtajosSala";
+import { useAvisosSala } from "@/Presentation/Hooks/useAvisosSala";
+import { useConexionHub } from "@/Presentation/Hooks/useConexionHub";
+import { useEnvioDemorado, type EnvioDemorado } from "@/Presentation/Hooks/useEnvioDemorado";
+import { useCuadrillasEnTurno } from "@/Presentation/Hooks/useCuadrillasEnTurno";
+import { incidentesEn, restriccionesEn, useLineaTiempo } from "@/Presentation/Hooks/useLineaTiempo";
+import { useAccesibilidadSala } from "@/Presentation/Hooks/useAccesibilidadSala";
 import { SANTA_CRUZ_CENTER } from "@/Infrastructure/Maps/photon";
 import { LIMITES_BOLIVIA, ZOOM_MINIMO_BOLIVIA } from "@/Infrastructure/Maps/mapServer";
 import { useTemaAlerta } from "@/Presentation/Hooks/useTemaAlerta";
 import { estiloMapaDe, estiloTema } from "../temaAlerta";
 import { BotonTema } from "../BotonTema";
 import {
-  CAPA_ORDENES, CAPA_SALA, COLOR_EJECUCION, COLOR_ORDEN_ABIERTA, COLOR_ORDEN_OBSERVADA, COLOR_SALA_BLOQUEO, COLOR_SALA_PENALIZACION, COLOR_SALA_TRAMO_PROPUESTO,
-  aplicarVisibilidadSala, dibujarEjecucionesSala, dibujarIncidentesSala, dibujarOrdenesSala, dibujarRestriccionesSala, dibujarTramosPropuestos,
-  type GrupoCapaSala,
+  CAPA_ORDENES, CAPA_SALA_PULSO, CAPA_SALA_SIMBOLOS, COLOR_SALA_ACENTO, COLOR_SALA_BLOQUEO,
+  aplicarVisibilidadSala, dibujarEjecucionesSala, dibujarIncidentesSimbolosSala, dibujarOrdenesSala, dibujarRestriccionesSala, dibujarTramosPropuestos,
+  type CapaPanelSala,
 } from "@/Infrastructure/Maps/alertaLayers";
+import { AnimacionesSala, prefiereMovimientoReducido } from "@/Infrastructure/Maps/salaSimbolosAnimacion";
+import type { EventoOperacion } from "@/Infrastructure/Realtime/operacionHub";
 import { AtajosSala } from "./AtajosSala";
 import { CapasSala } from "./CapasSala";
 import { EventosEnVivo } from "./EventosEnVivo";
-import { PaletaComandos, type AccionPaleta } from "./PaletaComandos";
+import { PaletaComandos, type AccionPaleta, type CallePaleta, type RestriccionPaleta, type ServicioPaleta } from "./PaletaComandos";
 import { BandejaDuplicados } from "./BandejaDuplicados";
 import { BandejaError } from "./BandejaError";
 import { BandejaEsqueleto } from "./BandejaEsqueleto";
 import { BandejaLista } from "./BandejaLista";
 import { BandejaPestanas, type PestanaBandeja, type PestanaConContador } from "./BandejaPestanas";
-import { BandejaTarjeta } from "./BandejaTarjeta";
+import { BandejaTarjeta, type ErrorEnvioTarjeta } from "./BandejaTarjeta";
 import { BandejaVacio } from "./BandejaVacio";
 import { BandejaValidados } from "./BandejaValidados";
 import { lineasDe, type ToqueMapa } from "./Bandeja/bandejaFormato";
@@ -44,24 +56,39 @@ import { ControlesMapaAlerta } from "@/Presentation/Components/Alerta/ControlesM
 import { IncidenteDetalle } from "./IncidenteDetalle";
 import { LluviaIsla } from "./LluviaIsla";
 import { LluviaPanel } from "./LluviaPanel";
+import { PronosticoLluvia } from "./Lluvia/PronosticoLluvia";
+import { OrdenesPreventivasModal } from "./Lluvia/OrdenesPreventivasModal";
 import { OrdenDetalle, type PuntoEjecucion } from "./OrdenDetalle";
 import { OrdenesPanel } from "./OrdenesPanel";
 import { RemapearForm } from "./RemapearForm";
 import { RestriccionesResumen } from "./RestriccionesResumen";
-import { COLOR_ESTADO, sala } from "./salaStyles";
+import { IndicadorEnVivo } from "./Conexion/IndicadorEnVivo";
+import { BannerDesconexion } from "./Conexion/BannerDesconexion";
+import { AvisosSala } from "./Avisos/AvisosSala";
+import { TooltipTramo } from "./Mapa/TooltipTramo";
+import { useTooltipTramo } from "./Mapa/useTooltipTramo";
+import { useTecladoMapa } from "./Mapa/useTecladoMapa";
+import { LeyendaSala } from "./Mapa/LeyendaSala";
+import { etiquetasCapasSala } from "./Mapa/capasSala";
+import { cargarCapaAnalisisSala, esCapaAnalisisSala, limpiarCapaAnalisisSala, SERVICIO_ACCESIBILIDAD, type CapaAnalisisSala } from "./Mapa/capasAnalisisSala";
+import { CuadrillasEnTurno } from "./Cuadrillas/CuadrillasEnTurno";
+import { useMarcadoresCuadrillas } from "./Cuadrillas/useMarcadoresCuadrillas";
+import { LineaTiempoSala } from "./LineaTiempo/LineaTiempoSala";
+import { sala } from "./salaStyles";
 
 const AnalisisPanel = lazy(() => import("./AnalisisPanel"));
 
-const textoConexion = { conectando: "Conectando…", "en-vivo": "En vivo", reconectando: "Reconectando…", desconectado: "Sin conexión en vivo" };
-const colorConexion = { conectando: "#f5b04a", "en-vivo": "#62d69e", reconectando: "#f5b04a", desconectado: "#ff6b6b" };
-
-const TITULO_VISTA = { bandeja: "Bandeja", ordenes: "Órdenes", analisis: "Análisis", lluvia: "Lluvia" };
+type Vista = "bandeja" | "ordenes" | "analisis" | "lluvia";
+const TITULO_VISTA: Record<Vista, string> = { bandeja: "Bandeja de reportes", ordenes: "Órdenes de cuadrilla", analisis: "Análisis espacial", lluvia: "Lluvia: elementos priorizados" };
 const HORA_SANTA_CRUZ = new Intl.DateTimeFormat("es-BO", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/La_Paz" });
 /** Camera padding so `easeTo` centres in the map area the floating panels leave visible (design 01). */
 const PADDING_ESCRITORIO = { left: 392, right: 352, top: 84, bottom: 76 };
 const ESCRITORIO = "(min-width: 1024px)";
-const VISTAS = ["bandeja", "ordenes", "analisis", "lluvia"] as const;
-const TODAS_LAS_CAPAS: Record<GrupoCapaSala, boolean> = { incidentes: true, restricciones: true, ordenes: true, ejecuciones: true };
+/** States the palette «Otros reportes» browses (the map and the inbox already have the others). */
+const ESTADOS_OTROS = ["Resuelto", "Expirado", "Rechazado", "Fusionado"];
+const CAPAS_INICIALES: Partial<Record<CapaPanelSala, boolean>> = { reportes: true, restricciones: true, cuadrillas: true };
+const VERBO_FALLO = { validar: "validar", rechazar: "rechazar", fusionar: "fusionar" } as const;
+const DESHECHO = { validar: "Validación", rechazar: "Rechazo", fusionar: "Fusión" } as const;
 
 interface Remapeo { restriccion: RestriccionSinRemapear; tramos: number[] }
 
@@ -75,26 +102,40 @@ function useHoraSantaCruz() {
   return { texto: HORA_SANTA_CRUZ.format(ahora), iso: ahora.toISOString(), fecha: ahora };
 }
 
+/** Bounds of a set of lines, for `fitBounds`. */
+function limites(lineas: GeoJSON.Position[][]): [[number, number], [number, number]] | null {
+  const puntos = lineas.flat();
+  if (!puntos.length) return null;
+  const lons = puntos.map((p) => p[0]);
+  const lats = puntos.map((p) => p[1]);
+  return [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
+}
+
 /**
  * Sala de situación of `/panel` (PT-21, design 01): live inbox and map in sync, incident detail and the review
  * actions, restrictions drawn on their segments and the re-validation of the ones a graph reload could not re-map.
  * `children` is the account box (session, local link, account deletion). `dependenciasMotor` loads alerta-core in
- * WebAssembly, only when someone picks segments on the map. The left panel is the «Bandeja de reportes» of design 01
- * (T53): Pendientes with the active report card and the queue, Validados and Duplicados. `conectado` (default true) lets
- * the realtime connection state of the Sala block validation; the hub state of `useSala` blocks it too. `lineaTiempo` is
- * the slot of the bottom timeline (design 01 `.scrubber`).
+ * WebAssembly when someone picks segments on the map or after a validation (accessibility recompute). The left panel is the
+ * «Bandeja de reportes» (T53); T58 wires the modules of T54 and the data of S30: the hub state, the 8 s delayed send with
+ * «Deshacer» (D2), the events seeded from the last 6 h (C5), the 6 h timeline (C6), the crews on shift (C7) and the former
+ * Órdenes, Análisis and Lluvia tabs inside the artboard surfaces (D3). `conectado` (default true) can also block validation.
  */
-export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado = true, lineaTiempo }: {
+export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado = true }: {
   cuenta: CuentaAlerta;
   children?: ReactNode;
   dependenciasMotor?: DependenciasMotorSala;
   conectado?: boolean;
-  lineaTiempo?: ReactNode;
 }) {
   const revisa = cuenta.roles.some((rol) => ROLES_REVISORES.includes(rol));
-  const s = useSala({ ordenes: revisa, duplicados: revisa });
   const administra = cuenta.roles.includes("Administrador");
-  const [vista, setVista] = useState<"bandeja" | "ordenes" | "analisis" | "lluvia">("bandeja");
+  const alEventoRef = useRef<(nombre: EventoOperacion, payload: unknown) => void>(() => {});
+  const s = useSala({ ordenes: revisa, duplicados: revisa, historial: revisa, alEvento: (nombre, payload) => alEventoRef.current(nombre, payload) });
+  const hub = useConexionHub();
+  const avisos = useAvisosSala();
+  const crews = useCuadrillasEnTurno({ activo: revisa, version: s.version });
+  const linea = useLineaTiempo({ activo: revisa, version: s.version });
+  const enVivo = linea.enVivo;
+  const [vista, setVista] = useState<Vista>("bandeja");
   const [ordenSeleccionada, setOrdenSeleccionada] = useState<string | null>(null);
   const [puntosEjecucion, setPuntosEjecucion] = useState<PuntoEjecucion[] | null>(null);
   const [catalogo, setCatalogo] = useState<CatalogoIncidentes | null>(null);
@@ -112,11 +153,18 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const [paletaAbierta, setPaletaAbierta] = useState(false);
   const [capasAbiertas, setCapasAbiertas] = useState(false);
   const [ayudaAbierta, setAyudaAbierta] = useState(false);
-  const [capasVisibles, setCapasVisibles] = useState(TODAS_LAS_CAPAS);
+  const [pronosticoAbierto, setPronosticoAbierto] = useState(false);
+  const [preventivasAbierto, setPreventivasAbierto] = useState(false);
+  const [capas, setCapas] = useState<Partial<Record<CapaPanelSala, boolean>>>(CAPAS_INICIALES);
+  const [estadosCapas, setEstadosCapas] = useState<Partial<Record<CapaPanelSala, { cargando?: boolean; error?: string; nota?: string | null }>>>({});
   const [tiposServicio, setTiposServicio] = useState<TipoServicioCatalogoApi[]>([]);
   const [serviciosVisibles, setServiciosVisibles] = useState<Record<string, boolean>>({});
   const [serviciosMapa, setServiciosMapa] = useState<ServicioPublicoApi[]>([]);
   const [servicioSeleccionado, setServicioSeleccionado] = useState<ServicioPublicoApi | null>(null);
+  const [serviciosPaleta, setServiciosPaleta] = useState<ServicioPaleta[]>([]);
+  const [otrosReportes, setOtrosReportes] = useState<IncidenteEquipo[]>([]);
+  const [hospitales, setHospitales] = useState<Array<{ lat: number; lon: number }> | null>(null);
+  const [erroresEnvio, setErroresEnvio] = useState<Record<string, ErrorEnvioTarjeta>>({});
   const serviciosMapaRef = useRef<ServicioPublicoApi[]>([]);
   serviciosMapaRef.current = serviciosMapa;
   const navigate = useNavigate();
@@ -126,6 +174,9 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const motor = useMotorSala(deps);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<GLMap | null>(null);
+  const animaciones = useRef<AnimacionesSala | null>(null);
+  const enVivoRef = useRef(enVivo);
+  enVivoRef.current = enVivo;
   const { map, lib, error: mapError, styleVersion } = useBaseMap(containerRef, {
     center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat],
     zoom: 12,
@@ -134,6 +185,8 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     maxBounds: LIMITES_BOLIVIA,
     minZoom: ZOOM_MINIMO_BOLIVIA,
     onClick: (point, screen) => {
+      // While the timeline replays the past every action pauses, map picks included (plan phase 3).
+      if (!enVivoRef.current) return;
       if (eligiendoTarjeta) {
         if (motor.estado.estado !== "listo") return;
         const ajuste = motor.estado.motor.ajustar(point);
@@ -152,9 +205,12 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
         setRemapeo({ ...remapeo, tramos: tramos.includes(ajuste.idTramo) ? tramos.filter((t) => t !== ajuste.idTramo) : [...tramos, ajuste.idTramo] });
         return;
       }
-      const hits = mapRef.current?.queryRenderedFeatures([screen.x, screen.y], { layers: [CAPA_SALA, CAPA_ORDENES, CAPA_SERVICIOS] }) ?? [];
+      const actual = mapRef.current;
+      // Only layers that exist: MapLibre answers nothing at all when one of the requested layers is missing.
+      const capasClic = [CAPA_SALA_SIMBOLOS, CAPA_SALA_PULSO, CAPA_ORDENES, CAPA_SERVICIOS].filter((id) => !actual?.getLayer || actual.getLayer(id));
+      const hits = actual?.queryRenderedFeatures([screen.x, screen.y], { layers: capasClic }) ?? [];
       // An incident point wins over the ring of its order or service markers.
-      const hit = hits.find((h) => h.layer?.id === CAPA_SALA)
+      const hit = hits.find((h) => h.layer?.id === CAPA_SALA_SIMBOLOS || h.layer?.id === CAPA_SALA_PULSO)
         ?? hits.find((h) => h.layer?.id === CAPA_ORDENES)
         ?? hits[0];
       if (!hit?.properties?.id) return;
@@ -188,6 +244,14 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     return () => consulta?.removeEventListener?.("change", aplicar);
   }, [map]);
 
+  // Map animations of design 01 (pulse, drop, flash, draw-in); nothing moves with reduced motion.
+  useEffect(() => {
+    if (!map) return;
+    const anim = new AnimacionesSala(map, { movimientoReducido: () => prefiereMovimientoReducido() || typeof requestAnimationFrame !== "function" });
+    animaciones.current = anim;
+    return () => { anim.detener(); animaciones.current = null; };
+  }, [map]);
+
   useEffect(() => {
     getCatalogo().then(setCatalogo).catch(() => { /* filters by category stay empty */ });
     getTiposServicioPublicos().then(setTiposServicio).catch(() => { /* service layers remain optional */ });
@@ -215,17 +279,73 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     dibujarServiciosEmergencia(map, serviciosMapa.length > 0 ? serviciosMapa : null, colores);
   }, [map, serviciosMapa, tiposServicio, styleVersion]);
 
-  // One effect, in drawing order: segment lines below the incident points.
+  /* ---------- delayed send with «Deshacer» (D2) ---------- */
+  const envios = useEnvioDemorado({
+    avisar: avisos.avisar,
+    cerrar: avisos.cerrar,
+    alHecho: (envio) => {
+      s.quitarDeBandeja(envio.idIncidente);
+      setErroresEnvio(({ [envio.idIncidente]: _quitado, ...resto }) => resto);
+      s.setAnuncio(envio.hecho);
+      if (envio.accion === "validar") pedirAccesibilidad();
+      s.recargar();
+    },
+    alFallar: (envio, mensaje) => {
+      setErroresEnvio((previos) => ({ ...previos, [envio.idIncidente]: { accion: envio.accion, mensaje, reintentar: () => programar(envio) } }));
+      s.setAnuncio(`No se pudo ${VERBO_FALLO[envio.accion]} ${envio.codigo}.`);
+      volverAlReporte(envio.idIncidente);
+    },
+    alDeshacer: (envio) => {
+      s.setAnuncio(`${DESHECHO[envio.accion]} de ${envio.codigo} deshech${envio.accion === "rechazar" ? "o" : "a"}.`);
+      volverAlReporte(envio.idIncidente);
+    },
+  });
+  const ocultos = envios.ocultos;
+
+  const nombreTipo = useCallback((idTipo: number) => (catalogo?.categorias ?? []).flatMap((c) => c.tipos).find((t) => t.idTipo === idTipo)?.nombre ?? null, [catalogo]);
+
+  // One effect, in drawing order: segment lines below the incident symbols. While replaying, the past of the timeline.
+  const momento = !enVivo && linea.datos && linea.instante ? { datos: linea.datos, instante: linea.instante } : null;
   useEffect(() => {
     if (!map) return;
-    dibujarRestriccionesSala(map, s.vigentes ?? []);
-    dibujarTramosPropuestos(map, "sugeridos", sugeridos);
-    dibujarTramosPropuestos(map, "remapeo", remapeo ? geometriaRemapeo : null);
-    dibujarOrdenesSala(map, s.ordenesAbiertas ?? [], ordenSeleccionada);
-    dibujarIncidentesSala(map, s.mapa, seleccionado);
-    dibujarEjecucionesSala(map, ordenSeleccionada ? puntosEjecucion : null);
-    aplicarVisibilidadSala(map, capasVisibles);
-  }, [map, s.mapa, s.vigentes, s.ordenesAbiertas, seleccionado, sugeridos, remapeo, geometriaRemapeo, ordenSeleccionada, puntosEjecucion, capasVisibles, styleVersion]);
+    if (momento) {
+      dibujarRestriccionesSala(map, restriccionesEn(momento.datos, momento.instante).map((r) => ({ idTramo: r.id, tipo: r.tipo, geometria: r.geometria })));
+      dibujarTramosPropuestos(map, "sugeridos", null);
+      dibujarTramosPropuestos(map, "remapeo", null);
+      dibujarOrdenesSala(map, [], null);
+      dibujarIncidentesSimbolosSala(map, incidentesEn(momento.datos, momento.instante).map((i) => ({ id: i.id, lat: i.lat, lon: i.lon, estado: "Historico", tipo: nombreTipo(i.idTipo) })), null);
+      dibujarEjecucionesSala(map, null);
+    } else {
+      dibujarRestriccionesSala(map, s.vigentes ?? []);
+      dibujarTramosPropuestos(map, "sugeridos", sugeridos);
+      dibujarTramosPropuestos(map, "remapeo", remapeo ? geometriaRemapeo : null);
+      dibujarOrdenesSala(map, s.ordenesAbiertas ?? [], ordenSeleccionada);
+      dibujarIncidentesSimbolosSala(map, s.mapa.filter((i) => !ocultos.includes(i.id)), seleccionado);
+      dibujarEjecucionesSala(map, ordenSeleccionada ? puntosEjecucion : null);
+    }
+    animaciones.current?.iniciarPulso();
+    aplicarVisibilidadSala(map, { incidentes: capas.reportes !== false, restricciones: capas.restricciones !== false, ordenes: capas.cuadrillas !== false, ejecuciones: capas.cuadrillas !== false });
+  }, [map, s.mapa, s.vigentes, s.ordenesAbiertas, seleccionado, sugeridos, remapeo, geometriaRemapeo, ordenSeleccionada, puntosEjecucion, capas, styleVersion, momento?.datos, momento?.instante?.getTime(), ocultos, nombreTipo]);
+
+  // A restriction that just appeared is drawn in (design 01 `restrin`); not on the first load.
+  const vigentesPrevias = useRef<Set<number> | null>(null);
+  useEffect(() => {
+    if (!s.vigentes) return;
+    const previas = vigentesPrevias.current;
+    vigentesPrevias.current = new Set(s.vigentes.map((r) => r.idTramo));
+    if (!previas || !enVivo) return;
+    const nuevas = s.vigentes.filter((r) => !previas.has(r.idTramo));
+    if (nuevas.length) animaciones.current?.dibujarRestricciones(nuevas);
+  }, [s.vigentes, enVivo]);
+
+  // Hub events the Sala reacts to beyond its lists: crew positions (C7) and the drop of a new report.
+  alEventoRef.current = (nombre, payload) => {
+    if (nombre === "PosicionCuadrillaActualizada" || nombre === "TurnoCuadrillaTerminado") crews.aplicarEvento(nombre, payload);
+    if (nombre === "IncidenteReportado") {
+      const id = (payload as { incidente?: { id?: string } } | null)?.incidente?.id;
+      if (id && enVivoRef.current) window.setTimeout(() => animaciones.current?.caida(id), 0);
+    }
+  };
 
   // Someone else re-validated the restriction being re-mapped (hub → reload): close the form and say so.
   useEffect(() => {
@@ -235,6 +355,42 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     // Only a new list decides it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.sinRemapear]);
+
+  /* ---------- accessibility recompute after validating or resolving (T54 module, plan phase 1 item 15) ---------- */
+  const accesibilidadPendiente = useRef(false);
+  const accesibilidad = useAccesibilidadSala({ motor: motor.estado.estado === "listo" ? motor.estado.motor : null, servicios: hospitales });
+  const pedirAccesibilidad = () => {
+    accesibilidadPendiente.current = true;
+    void motor.cargar();
+    if (hospitales === null) {
+      getServiciosPublicos({ tipos: [SERVICIO_ACCESIBILIDAD] })
+        .then((r) => setHospitales((r.items ?? []).map((h) => ({ lat: h.lat, lon: h.lon }))))
+        .catch(() => setHospitales([]));
+    }
+  };
+  useEffect(() => {
+    if (!accesibilidadPendiente.current || !s.vigentes) return;
+    if (motor.estado.estado === "error" || (hospitales && hospitales.length === 0)) { accesibilidadPendiente.current = false; return; }
+    if (motor.estado.estado !== "listo" || !hospitales) return;
+    accesibilidadPendiente.current = false;
+    const r = accesibilidad.recalcular(s.vigentes);
+    if (r) s.agregarEvento({ grupo: "restricciones", titulo: "Accesibilidad recalculada", detalle: r.texto.replace(/^Accesibilidad a hospitales recalculada: /, ""), idIncidente: null, idOrden: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.vigentes, motor.estado, hospitales]);
+
+  function volverAlReporte(id: string) {
+    setVista("bandeja");
+    setPestana("pendientes");
+    setOrdenSeleccionada(null);
+    setSeleccionado(id);
+  }
+  function programar(envio: EnvioDemorado) {
+    setErroresEnvio(({ [envio.idIncidente]: _quitado, ...resto }) => resto);
+    const item = s.mapa.find((i) => i.id === envio.idIncidente) ?? s.bandeja?.items.find((i) => i.id === envio.idIncidente);
+    if (item) animaciones.current?.destello(item.lat, item.lon, envio.accion === "validar" ? COLOR_SALA_BLOQUEO : COLOR_SALA_ACENTO);
+    if (seleccionado === envio.idIncidente) setSeleccionado(null);
+    envios.programar(envio);
+  }
 
   function cerrarRemapeo() {
     setRemapeo(null);
@@ -255,13 +411,20 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     s.recargar();
   };
 
+  const items = (s.bandeja?.items ?? []).filter((item) => !ocultos.includes(item.id));
+  const totalPendientes = s.bandeja ? Math.max(0, s.bandeja.total - (s.bandeja.items.length - items.length)) : null;
+  const candidatos = [...s.mapa, ...items.filter((item) => !s.mapa.some((m) => m.id === item.id)), ...otrosReportes.filter((o) => !s.mapa.some((m) => m.id === o.id) && !items.some((i) => i.id === o.id))];
+
   const abrir = (id: string) => {
     setOrdenSeleccionada(null);
     setSeleccionado(id);
-    const item = s.mapa.find((candidate) => candidate.id === id) ?? s.bandeja?.items.find((candidate) => candidate.id === id);
+    const item = candidatos.find((candidate) => candidate.id === id);
     // A pending report opens on the active card of «Pendientes».
     if (revisa && item?.estado === "Pendiente") { setVista("bandeja"); setPestana("pendientes"); }
-    if (map && item) map.easeTo({ center: [item.lon, item.lat] });
+    if (map && item) {
+      map.easeTo({ center: [item.lon, item.lat] });
+      animaciones.current?.destello(item.lat, item.lon);
+    }
   };
 
   const abrirOrden = (id: string) => {
@@ -275,26 +438,34 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     setServicioSeleccionado(null);
   };
   const verPunto = (lat: number, lon: number) => map?.easeTo({ center: [lon, lat], zoom: 17 });
-  const observadas = s.ordenesAbiertas?.filter((o) => o.estado === "Observada").length ?? 0;
+  const centrar = () => map?.easeTo({ center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 12 });
+  const verCuadrilla = (c: { lat?: number | null; lon?: number | null; estadoAhora?: string; estado?: string | null }) => {
+    if (!map || typeof c.lat !== "number" || typeof c.lon !== "number") return;
+    map.easeTo({ center: [c.lon, c.lat], zoom: 16 });
+    animaciones.current?.destello(c.lat, c.lon, (c.estadoAhora ?? c.estado) === "SinConexion" ? "#f5b04a" : "#e7edf3");
+  };
+  const verLineas = (lineas: GeoJSON.Position[][]) => {
+    const caja = limites(lineas);
+    if (map && caja) map.fitBounds(caja, { padding: 80, maxZoom: 17 });
+  };
   const ordenDeSeleccionado = (id: string) => s.ordenesAbiertas?.find((o) => o.incidente?.id === id) ?? null;
-  const vistaChip = "h-7 rounded-full border border-[var(--a-borde-fuerte)] px-2.5 text-[11.5px] font-medium text-[var(--a-tenue)] hover:text-[var(--a-texto)] aria-selected:border-transparent aria-selected:bg-[var(--a-acento)] aria-selected:text-[var(--a-tinta-acento)]";
 
-  const items = s.bandeja?.items ?? [];
-  const candidatos = [...s.mapa, ...items.filter((item) => !s.mapa.some((m) => m.id === item.id))];
   const validados = s.mapa.filter((item) => item.estado === "Validado" || item.estado === "Derivado");
   const elegido = seleccionado ? candidatos.find((item) => item.id === seleccionado) ?? null : null;
-  const elegidoPendiente = elegido?.estado === "Pendiente";
+  const elegidoPendiente = elegido?.estado === "Pendiente" && !ocultos.includes(elegido.id);
   // Reviewers work a pending report on the active card; anything else (or a crew member) opens the full detail.
-  const conDetalle = (ordenSeleccionada && revisa) || (seleccionado && !(revisa && elegidoPendiente));
+  const conDetalle = (ordenSeleccionada && revisa) || (seleccionado && !(revisa && elegidoPendiente) && !ocultos.includes(seleccionado));
   const activo = revisa ? (elegidoPendiente ? elegido : items.find((item) => item.estado === "Pendiente") ?? null) : null;
   const enBandeja = !revisa || vista === "bandeja";
   const conTarjeta = !!activo && enBandeja && pestana === "pendientes" && !conDetalle;
-  const enVivo = conectado && s.conexion !== "desconectado" && s.conexion !== "reconectando";
+  const puedeValidar = conectado && hub.estado === "conectado";
   const actualEnCola = conTarjeta ? activo?.id ?? null : seleccionado;
+  const pares = s.duplicados ? s.duplicados.filter((p) => !ocultos.includes(p.a.id) && !ocultos.includes(p.b.id)) : null;
 
   // Picking on the map belongs to one card: a new active report starts without it.
   const idActivo = conTarjeta ? activo?.id : undefined;
   useEffect(() => { setEligiendoTarjeta(false); setAvisoMapa(""); }, [idActivo]);
+  useEffect(() => { if (!enVivo) { setEligiendoTarjeta(false); setEligiendo(false); } }, [enVivo]);
   const elegirTarjeta = (valor: boolean) => {
     setEligiendoTarjeta(valor);
     setAvisoMapa("");
@@ -312,34 +483,123 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     setSeleccionado(null);
     s.recargar();
   };
+  const hechoResolver = (mensaje: string) => { s.setAnuncio(mensaje); pedirAccesibilidad(); s.recargar(); };
+  const irAVista = (v: Vista) => { setVista(v); cerrarDetalle(); };
   useAtajosSala({
-    siguiente: () => moverSeleccion(1),
-    anterior: () => moverSeleccion(-1),
-    cerrar: () => { if (capasAbiertas) setCapasAbiertas(false); else cerrarDetalle(); },
-    // 1–4 choose the duration on the active report card (design 01); the views stay on their tabs and in the palette.
+    siguiente: () => { if (enVivo) moverSeleccion(1); },
+    anterior: () => { if (enVivo) moverSeleccion(-1); },
+    cerrar: () => {
+      if (capasAbiertas) setCapasAbiertas(false);
+      else if (pronosticoAbierto) setPronosticoAbierto(false);
+      else cerrarDetalle();
+    },
+    // 1–4 choose the duration on the active report card (design 01).
     vista: () => {},
     capas: () => setCapasAbiertas((abierta) => !abierta),
     ayuda: () => setAyudaAbierta(true),
     paleta: () => setPaletaAbierta(true),
+    enVivo: linea.volverEnVivo,
   });
-  const pestanas: PestanaConContador[] = [
-    { id: "pendientes", etiqueta: "Pendientes", n: s.bandeja ? s.bandeja.total : null },
-    { id: "validados", etiqueta: "Validados", n: validados.length },
-    ...(revisa ? [{ id: "duplicados" as const, etiqueta: "Duplicados", n: s.duplicados ? s.duplicados.length : null }] : []),
-  ];
+
+  /* ---------- layers panel (D3: analysis layers live here) ---------- */
+  const serviciosActivos = Object.values(serviciosVisibles).some(Boolean);
+  const visiblesPanel: Partial<Record<CapaPanelSala, boolean>> = { ...capas, servicios: serviciosActivos };
+  const cambiarCapa = (capa: CapaPanelSala, visible: boolean) => {
+    if (capa === "servicios") {
+      const todos: Record<string, boolean> = {};
+      for (const t of tiposServicio) todos[t.codigo] = visible;
+      setServiciosVisibles(todos);
+      return;
+    }
+    setCapas((previas) => ({ ...previas, [capa]: visible }));
+    if (!esCapaAnalisisSala(capa) || !map) return;
+    if (!visible) {
+      limpiarCapaAnalisisSala(map, capa);
+      setEstadosCapas((previos) => ({ ...previos, [capa]: {} }));
+      return;
+    }
+    setEstadosCapas((previos) => ({ ...previos, [capa]: { cargando: true } }));
+    cargarCapaAnalisisSala(map, capa as CapaAnalisisSala)
+      .then(({ nota }) => setEstadosCapas((previos) => ({ ...previos, [capa]: { nota } })))
+      .catch((causa) => {
+        setCapas((previas) => ({ ...previas, [capa]: false }));
+        setEstadosCapas((previos) => ({ ...previos, [capa]: { error: causa instanceof Error && causa.message ? causa.message : "No pudimos cargar la capa." } }));
+      });
+  };
+  const etiquetasCapas = etiquetasCapasSala().filter((c) => revisa || !["cuadrillas", "susceptibilidad", "concentracion", "accesibilidad"].includes(c.capa));
+
+  /* ---------- crews on shift (C7) ---------- */
+  useMarcadoresCuadrillas({ map, lib, cuadrillas: crews.cuadrillas, visible: revisa && enVivo && capas.cuadrillas !== false, onElegir: verCuadrilla });
+
+  /* ---------- palette data, loaded when it opens ---------- */
+  useEffect(() => {
+    if (!paletaAbierta) return;
+    let vigente = true;
+    listarBandeja({ estados: ESTADOS_OTROS, pageSize: 200 })
+      .then((r) => { if (vigente) setOtrosReportes(r.items); })
+      .catch(() => { /* «Otros reportes» keeps what it had */ });
+    if (!serviciosPaleta.length)
+      getServiciosPublicos()
+        .then((r) => { if (vigente) setServiciosPaleta((r.items ?? []).map((v) => ({ id: v.id, nombre: v.nombre ?? v.tipo, tipo: tiposServicio.find((t) => t.codigo === v.tipo)?.nombre ?? v.tipo, lat: v.lat, lon: v.lon }))); })
+        .catch(() => { /* the «Servicios» group stays empty */ });
+    return () => { vigente = false; };
+    // Only opening the palette asks again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paletaAbierta]);
+
+  const buscarCalles = useCallback(async (consulta: string, signal: AbortSignal): Promise<CallePaleta[]> => {
+    const centro = mapRef.current?.getCenter?.();
+    try {
+      const items = await buscarTramos(centro ? { q: consulta, lat: centro.lat, lon: centro.lng } : { q: consulta }, signal);
+      return items.map((t) => ({ idTramo: t.idTramo, nombre: t.nombre, clase: t.clase, distanciaM: t.distanciaM ?? null, geometria: t.geometria }));
+    } catch (causa) {
+      // Without a published graph (503) there are no streets to offer; that is not an error of the palette.
+      if (causa instanceof ApiError && causa.status === 503) return [];
+      throw causa;
+    }
+  }, []);
+
+  const restriccionesPaleta: RestriccionPaleta[] = (s.vigentes ?? []).map((r: RestriccionVigente) => ({ idTramo: r.idTramo, tipo: r.tipo, factor: r.factor, hasta: r.hasta, geometria: r.geometria ?? null }));
   const acciones: AccionPaleta[] = [
-    ...(revisa ? VISTAS.map((v) => ({ id: `vista-${v}`, etiqueta: `Ir a ${TITULO_VISTA[v]}`, ejecutar: () => setVista(v) })) : []),
+    ...(!enVivo ? [{ id: "en-vivo", etiqueta: "Volver a en vivo", atajo: "G", ejecutar: linea.volverEnVivo }] : []),
+    ...(revisa && linea.datos ? [{ id: "repetir", etiqueta: "Repetir las últimas 6 horas", ejecutar: () => { if (!linea.reproduciendo) linea.alternarRepetir(); } }] : []),
+    ...(revisa && enVivo ? [{ id: "preventivas", etiqueta: "Revisar órdenes preventivas por lluvia", ejecutar: () => setPreventivasAbierto(true) }] : []),
+    { id: "pronostico", etiqueta: "Ver el pronóstico de lluvia", ejecutar: () => setPronosticoAbierto(true) },
+    ...(revisa ? [
+      { id: "vista-ordenes", etiqueta: "Ver todas las órdenes de cuadrilla", ejecutar: () => irAVista("ordenes") },
+      { id: "vista-analisis", etiqueta: "Abrir el análisis detallado", ejecutar: () => irAVista("analisis") },
+      { id: "vista-lluvia", etiqueta: "Ver la lista priorizada por lluvia", ejecutar: () => irAVista("lluvia") },
+    ] : []),
+    ...(revisa && vista !== "bandeja" ? [{ id: "vista-bandeja", etiqueta: "Volver a la bandeja", ejecutar: () => irAVista("bandeja") }] : []),
     { id: "capas", etiqueta: "Mostrar u ocultar capas del mapa", atajo: "L", ejecutar: () => setCapasAbiertas(true) },
-    { id: "centrar", etiqueta: "Volver a Santa Cruz", ejecutar: () => map?.easeTo({ center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 12 }) },
+    { id: "centrar", etiqueta: "Volver a Santa Cruz", ejecutar: centrar },
     { id: "escenarios", etiqueta: "Abrir la Mesa de escenarios", ejecutar: () => navigate("/panel/escenarios") },
     ...(administra ? [{ id: "admin", etiqueta: "Abrir Administración", ejecutar: () => navigate("/panel/admin") }] : []),
-    ...(s.conexion === "desconectado" ? [{ id: "reconectar", etiqueta: "Reconectar en vivo", ejecutar: s.reconectar }] : []),
+    ...(hub.estado === "desconectado" ? [{ id: "reconectar", etiqueta: "Reconectar en vivo", ejecutar: () => void hub.reintentar() }] : []),
     { id: "atajos", etiqueta: "Ver atajos de teclado", atajo: "?", ejecutar: () => setAyudaAbierta(true) },
   ];
+
+  const pestanas: PestanaConContador[] = [
+    { id: "pendientes", etiqueta: "Pendientes", n: totalPendientes },
+    { id: "validados", etiqueta: "Validados", n: validados.length },
+    ...(revisa ? [{ id: "duplicados" as const, etiqueta: "Duplicados", n: pares ? pares.length : null }] : []),
+  ];
+
+  const tooltip = useTooltipTramo({
+    map,
+    capas: ["sala-restricciones-line", "sala-restricciones-penalizadas-line", "sala-sugeridos-line", "sala-remapeo-line", CAPA_SUSCEPTIBILIDAD],
+    restricciones: s.vigentes ?? [],
+    pista: eligiendoTarjeta ? "Clic para asociar o quitar del reporte actual" : undefined,
+    activo: enVivo,
+  });
+  useTecladoMapa({ map, contenedor: containerRef, alCentrar: centrar });
+
   const boton = `inline-flex h-9 items-center gap-2 rounded-lg border ${sala.bordeFuerte} px-3 text-sm ${sala.texto} ${sala.hover}`;
   const tecla = `rounded border ${sala.bordeFuerte} px-1.5 font-mono text-[11px] ${sala.muted}`;
   const hojaMovil = "inset-x-2 bottom-2 h-[55dvh]";
   const segmento = `h-8 rounded-full px-3 text-xs font-medium ${sala.muted} aria-pressed:bg-[var(--a-acento)] aria-pressed:text-[var(--a-tinta-acento)]`;
+  const conLineaTiempo = revisa;
+  const ordenesCuadrillas: OrdenEquipo[] | null = s.ordenesAbiertas;
 
   return (
     <div
@@ -353,10 +613,17 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
         // The attribution sits on glass of the active theme so it stays readable on dark.json and bright.json.
         "[&_.maplibregl-ctrl-attrib]:!bg-[var(--a-vidrio)] [&_.maplibregl-ctrl-attrib]:!text-[var(--a-tenue)] [&_.maplibregl-ctrl-attrib_a]:!text-[var(--a-tenue)] " +
         "[&_.maplibregl-ctrl-attrib]:rounded-md [&_.maplibregl-ctrl-attrib]:border [&_.maplibregl-ctrl-attrib]:border-[var(--a-borde)] " +
-        "lg:[&_.maplibregl-ctrl-bottom-right]:bottom-[52px] lg:[&_.maplibregl-ctrl-bottom-right]:right-[352px]"
+        `lg:[&_.maplibregl-ctrl-bottom-right]:right-[352px] ${conLineaTiempo ? "lg:[&_.maplibregl-ctrl-bottom-right]:bottom-[140px]" : "lg:[&_.maplibregl-ctrl-bottom-right]:bottom-[52px]"}`
       }
     >
-      <div ref={containerRef} className="absolute inset-0" role="region" aria-label="Mapa de incidentes pendientes y activos" />
+      <div ref={containerRef} tabIndex={0} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--a-acento)]"
+        role="region" aria-label="Mapa de incidentes pendientes y activos" aria-describedby="sala-mapa-teclado" />
+      <p id="sala-mapa-teclado" className="sr-only">Con el foco en el mapa: flechas para moverlo, + y − para acercar o alejar, 0 para volver a Santa Cruz.</p>
+      {!map && !mapError && (
+        <p role="status" className="pointer-events-none absolute inset-x-2 top-[40%] z-[9] m-0 text-center text-[13px] text-[var(--a-tenue)] lg:left-[392px] lg:right-[352px]">
+          Cargando capas desde el servidor de mapas propio…
+        </p>
+      )}
 
       <header className="pointer-events-none absolute inset-x-2 top-2 z-20 flex flex-wrap items-start gap-2 lg:inset-x-4 lg:top-4 lg:flex-nowrap lg:gap-3">
         <div className={`${sala.glass} pointer-events-auto flex h-[52px] w-full shrink-0 items-center gap-2.5 pl-2.5 pr-3.5 lg:w-[360px]`}>
@@ -369,19 +636,24 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
             <p className="m-0 truncate text-[15px] font-semibold leading-tight tracking-[0.01em]">Alerta Cruceña</p>
             <h1 className={`m-0 truncate text-[12.5px] font-normal leading-tight ${sala.muted}`}>Sala de situación</h1>
           </div>
-          <div className={`ml-auto flex shrink-0 items-center gap-2 text-xs ${sala.muted}`}>
-            <span className="inline-flex items-center gap-2" data-testid="estado-conexion">
-              <span aria-hidden="true" className="size-2 rounded-full" style={{ background: colorConexion[s.conexion] }} />
-              {textoConexion[s.conexion]}
-            </span>
-            {s.conexion === "desconectado" && <button type="button" className={sala.secondary} onClick={s.reconectar}>Reconectar</button>}
-            <time dateTime={hora.iso} title="Hora de Santa Cruz" className="font-mono tabular-nums">{hora.texto}</time>
+          <div className="ml-auto shrink-0">
+            <IndicadorEnVivo estado={hub.estado} ultimoDato={hub.ultimoDato} />
           </div>
         </div>
 
         <div className="pointer-events-none hidden min-w-0 flex-1 justify-center lg:flex">
-          <div className="pointer-events-auto min-w-0">
-            <LluviaIsla version={s.version} onAbrir={revisa ? () => setVista("lluvia") : undefined} />
+          <div className="pointer-events-auto relative min-w-0">
+            <LluviaIsla version={s.version} onVerPronostico={() => setPronosticoAbierto((abierto) => !abierto)} pronosticoAbierto={pronosticoAbierto} idPronostico="sala-pronostico" />
+            {pronosticoAbierto && (
+              <div id="sala-pronostico" className="absolute left-1/2 top-[calc(100%+8px)] z-30 -translate-x-1/2">
+                <PronosticoLluvia
+                  version={s.version}
+                  onCerrar={() => setPronosticoAbierto(false)}
+                  onRevisarOrdenes={revisa && enVivo ? () => { setPronosticoAbierto(false); setPreventivasAbierto(true); } : undefined}
+                  onVerLista={revisa ? () => { setPronosticoAbierto(false); irAVista("lluvia"); } : undefined}
+                />
+              </div>
+            )}
           </div>
         </div>
 
@@ -417,26 +689,22 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
       >
         <div className="flex shrink-0 items-center justify-between gap-2 px-3.5 pb-2 pt-3">
           <h2 className="m-0 text-[13px] font-semibold tracking-[0.02em] text-[var(--a-tenue)]">{enBandeja ? "Bandeja de reportes" : TITULO_VISTA[vista]}</h2>
-          {revisa && enBandeja && <span className="text-xs text-[var(--a-tenue)]">Atajos activos</span>}
+          {revisa && enBandeja && <span className="text-xs text-[var(--a-tenue)]">{enVivo ? "Atajos activos" : "Atajos en pausa"}</span>}
+          {revisa && !enBandeja && <button type="button" className={`${sala.secondary} h-7 text-xs`} onClick={() => irAVista("bandeja")}>Volver a la bandeja</button>}
         </div>
-        {revisa && (
-          // Órdenes, Análisis and Lluvia stay reachable as a compact control until they move into the design 01 surfaces (D3, T58).
-          <div role="tablist" aria-label="Vistas de la Sala" className="flex shrink-0 flex-wrap gap-1 px-2.5 pb-2">
-            <button type="button" role="tab" aria-selected={vista === "bandeja"} className={vistaChip} onClick={() => setVista("bandeja")}>Bandeja</button>
-            <button type="button" role="tab" aria-selected={vista === "ordenes"} className={vistaChip} onClick={() => setVista("ordenes")}>
-              {observadas > 0 ? `Órdenes · ${observadas === 1 ? "1 observada" : `${observadas} observadas`}` : "Órdenes"}
-            </button>
-            <button type="button" role="tab" aria-selected={vista === "analisis"} className={vistaChip} onClick={() => setVista("analisis")}>Análisis</button>
-            <button type="button" role="tab" aria-selected={vista === "lluvia"} className={vistaChip} onClick={() => setVista("lluvia")}>Lluvia</button>
-          </div>
+        {!enVivo && (
+          <p role="status" className="m-0 mx-3 mb-2 rounded-lg border border-[var(--a-aviso)]/50 bg-[color-mix(in_srgb,var(--a-aviso)_12%,var(--a-panel))] px-3 py-2 text-xs text-[var(--a-tinta-aviso)]">
+            Acciones en pausa mientras se repiten las últimas 6 horas. Volvé a en vivo con G.
+          </p>
         )}
         {enBandeja && <BandejaPestanas pestanas={pestanas} activa={pestana} onCambiar={setPestana} panel="bandeja-cuerpo" />}
 
-        <div
+        <fieldset
           id="bandeja-cuerpo"
+          disabled={!enVivo}
           role={enBandeja ? "tabpanel" : undefined}
           aria-labelledby={enBandeja ? `bandeja-pestana-${pestana}` : undefined}
-          className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]"
+          className="m-0 min-h-0 min-w-0 flex-1 overflow-y-auto border-0 p-0 [scrollbar-width:thin]"
         >
           {conDetalle && (
             <section aria-label="Detalle del incidente" className={`${sala.panel} relative m-3 p-3 pt-10`}>
@@ -517,9 +785,9 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
                 incidente={activo}
                 catalogo={catalogo}
                 cambio={s.cambio?.id === activo.id ? s.cambio.n : 0}
-                conectado={enVivo}
+                conectado={puedeValidar}
                 ahora={hora.fecha}
-                atajos={!paletaAbierta && !ayudaAbierta}
+                atajos={!paletaAbierta && !ayudaAbierta && !preventivasAbierto && enVivo}
                 onHecho={hechoEnTarjeta}
                 onAviso={s.setAnuncio}
                 onSiguiente={() => moverSeleccion(1)}
@@ -529,6 +797,8 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
                 motor={motor.estado}
                 avisoMapa={avisoMapa}
                 toqueMapa={toque}
+                onProgramar={programar}
+                errorEnvio={erroresEnvio[activo.id] ?? null}
               />
             )}
             {s.bandeja && items.length === 0 && (
@@ -539,17 +809,17 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
               />
             )}
             {items.length > 0 && (
-              <BandejaLista items={items} total={s.bandeja?.total ?? items.length} actual={actualEnCola} nuevos={s.nuevos} ahora={hora.fecha} onSeleccionar={abrir} />
+              <BandejaLista items={items} total={totalPendientes ?? items.length} actual={actualEnCola} nuevos={s.nuevos} ahora={hora.fecha} onSeleccionar={abrir} />
             )}
-            {s.bandeja && items.length < s.bandeja.total && (
+            {s.bandeja && s.bandeja.items.length < s.bandeja.total && (
               <div className="px-3.5 pb-3"><button type="button" className={sala.secondary} onClick={() => void s.cargarMas()}>Cargar más</button></div>
             )}
           </>)}
           {pestana === "validados" && (
-            <BandejaValidados incidentes={validados} ahora={hora.fecha} puedeResolver onAbrir={abrir} onHecho={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }} />
+            <BandejaValidados incidentes={validados} ahora={hora.fecha} puedeResolver onAbrir={abrir} onHecho={hechoResolver} />
           )}
           {pestana === "duplicados" && revisa && (
-            <BandejaDuplicados pares={s.duplicados} error={s.errorDuplicados} onReintentar={s.recargar} onHecho={hechoEnTarjeta} />
+            <BandejaDuplicados pares={pares} error={s.errorDuplicados} onReintentar={s.recargar} onHecho={hechoEnTarjeta} onProgramar={programar} />
           )}
           <div className={`${sala.panel} m-3 p-3`}>
             <h2 className={`${sala.label} m-0 mb-2`}>Restricciones</h2>
@@ -580,25 +850,38 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
             />
           </div>
           </>)}
-        </div>
+        </fieldset>
       </section>
 
       <aside
         aria-label="Panel de eventos"
         className={`${sala.glass} absolute ${hojaMovil} z-10 ${movil === "eventos" ? "flex" : "hidden"} flex-col overflow-hidden lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-[84px] lg:flex lg:h-auto lg:w-[320px]`}
       >
-        <div className="flex min-h-0 flex-1 flex-col p-3">
-          <EventosEnVivo eventos={s.eventos} conexion={s.conexion} onAbrirIncidente={abrir} onAbrirOrden={revisa ? abrirOrden : undefined} />
+        <div className="flex min-h-0 flex-1 flex-col p-3 pb-0">
+          <EventosEnVivo eventos={s.eventos} conexion={s.conexion} onAbrirIncidente={abrir} onAbrirOrden={revisa ? abrirOrden : undefined}
+            conHistorial={revisa} errorHistorial={s.errorHistorial} />
         </div>
+        {revisa && (
+          <div className="max-h-[42%] shrink-0 overflow-y-auto [scrollbar-width:thin]">
+            <CuadrillasEnTurno cuadrillas={crews.cuadrillas} error={crews.error} ordenes={ordenesCuadrillas}
+              onVerCuadrilla={verCuadrilla} onAbrirOrden={(id) => { setVista("bandeja"); abrirOrden(id); }} onVerOrdenes={() => irAVista("ordenes")} />
+          </div>
+        )}
       </aside>
 
       <div className="absolute right-2 top-[136px] z-30 w-[min(340px,calc(100%-1rem))] lg:right-4 lg:top-[76px]">
         <CapasSala
           abierta={capasAbiertas}
           onCerrar={() => setCapasAbiertas(false)}
-          visibles={capasVisibles}
-          onCambiar={(grupo, visible) => setCapasVisibles((previas) => ({ ...previas, [grupo]: visible }))}
-          grupos={revisa ? ["incidentes", "restricciones", "ordenes", "ejecuciones"] : ["incidentes", "restricciones"]}
+          panel={{
+            visibles: visiblesPanel,
+            onCambiar: (capa, visible) => {
+              if (!revisa && ["cuadrillas", "susceptibilidad", "concentracion", "accesibilidad"].includes(capa)) return;
+              cambiarCapa(capa, visible);
+            },
+            estados: estadosCapas,
+            onAbrirAnalisis: revisa ? () => { setCapasAbiertas(false); irAVista("analisis"); } : undefined,
+          }}
           tiposServicio={tiposServicio}
           serviciosVisibles={serviciosVisibles}
           onCambiarServicio={(codigo, visible) => setServiciosVisibles((prev) => ({ ...prev, [codigo]: visible }))}
@@ -616,49 +899,51 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
         ordenes={revisa ? s.ordenesAbiertas : null}
         acciones={acciones}
         onAbrirIncidente={abrir}
-        onAbrirOrden={abrirOrden}
+        onAbrirOrden={(id) => { setVista("bandeja"); abrirOrden(id); }}
         onIrA={(lugar) => map?.easeTo({ center: [lugar.lon, lugar.lat], zoom: 16 })}
+        restricciones={restriccionesPaleta}
+        onVerRestriccion={(r) => { setVista("bandeja"); setPestana("validados"); if (r.geometria) verLineas(lineasDe(r.geometria)); }}
+        buscarCalles={buscarCalles}
+        onVerCalle={(c) => { if (c.geometria) verLineas(lineasDe(c.geometria)); }}
+        servicios={serviciosPaleta}
+        cuadrillas={revisa ? (crews.cuadrillas ?? []).map((c) => ({ idCuenta: c.idCuenta, nombre: c.nombre, estado: c.estadoAhora, lat: c.lat, lon: c.lon })) : []}
+        onVerCuadrilla={(c) => verCuadrilla(c)}
+        capas={etiquetasCapas.map((c) => ({ id: c.capa, etiqueta: c.etiqueta, visible: Boolean(visiblesPanel[c.capa]) }))}
+        onAlternarCapa={(id) => {
+          const capa = id as CapaPanelSala;
+          const visible = !visiblesPanel[capa];
+          cambiarCapa(capa, visible);
+          avisos.avisar(`Capa ${visible ? "activada" : "desactivada"}: ${etiquetasCapas.find((c) => c.capa === capa)?.etiqueta ?? capa}`);
+        }}
       />
       <AtajosSala abierta={ayudaAbierta} onCerrar={() => setAyudaAbierta(false)} />
+      {revisa && <OrdenesPreventivasModal abierto={preventivasAbierto} onCerrar={() => setPreventivasAbierto(false)} onEnviadas={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }} />}
 
-      <ControlesMapaAlerta map={map} lib={lib} zoomInicio={12} onAviso={s.setAnuncio} className="absolute bottom-[calc(55dvh+1rem)] right-2 z-10 lg:bottom-[88px] lg:right-[352px]" />
+      <ControlesMapaAlerta map={map} lib={lib} zoomInicio={12} onAviso={s.setAnuncio}
+        className={`absolute bottom-[calc(55dvh+1rem)] right-2 z-10 lg:right-[352px] ${conLineaTiempo ? "lg:bottom-[176px]" : "lg:bottom-[88px]"}`} />
 
-      {lineaTiempo && (
-        <div className={`${sala.glass} absolute bottom-4 left-[392px] right-[352px] z-10 hidden h-[112px] px-3.5 pb-2 pt-2.5 lg:block`}>{lineaTiempo}</div>
+      {conLineaTiempo && (
+        <div className="absolute bottom-4 left-[392px] right-[352px] z-10 hidden h-[112px] lg:block">
+          <LineaTiempoSala datos={linea.datos} error={linea.error} minuto={linea.minuto} enVivo={enVivo} reproduciendo={linea.reproduciendo}
+            onRepetir={linea.alternarRepetir} onIrA={linea.irA} onEnVivo={linea.volverEnVivo} />
+        </div>
       )}
-      <ul
-        aria-label="Leyenda del mapa"
-        className={
-          `pointer-events-none absolute left-[392px] z-[9] m-0 hidden max-w-[680px] list-none flex-wrap gap-1.5 p-0 text-[11.5px] lg:flex ${lineaTiempo ? "bottom-[140px]" : "bottom-4"} ` +
-          "[&>li]:pointer-events-auto [&>li]:rounded-full [&>li]:border [&>li]:border-[var(--a-borde)] [&>li]:bg-[var(--a-vidrio)] [&>li]:px-2.5 [&>li]:py-1 [&>li]:text-[var(--a-texto)]"
-        }
-      >
-        <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: COLOR_ESTADO.Pendiente }} />Pendiente</li>
-        <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: COLOR_ESTADO.Validado }} />Validado</li>
-        <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: COLOR_ESTADO.Derivado }} />Derivado</li>
-        <li className="flex items-center gap-2"><span aria-hidden="true" className="h-1 w-4 rounded" style={{ background: COLOR_SALA_BLOQUEO }} />Tramo bloqueado</li>
-        <li className="flex items-center gap-2"><span aria-hidden="true" className="h-0 w-4 border-t-4 border-dashed" style={{ borderColor: COLOR_SALA_PENALIZACION }} />Tramo penalizado</li>
-        <li className="flex items-center gap-2"><span aria-hidden="true" className="h-0 w-4 border-t-2 border-dashed" style={{ borderColor: COLOR_SALA_TRAMO_PROPUESTO }} />Tramo sugerido o elegido</li>
-        {revisa && (
-          <>
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="size-3 rounded-full border-[3px]" style={{ borderColor: COLOR_ORDEN_ABIERTA }} />Orden de cuadrilla abierta</li>
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="size-3 rounded-full border-[3px]" style={{ borderColor: COLOR_ORDEN_OBSERVADA }} />Orden observada: necesita atención</li>
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full border-2 border-[var(--a-fondo)]" style={{ background: COLOR_EJECUCION }} />Punto GPS de una ejecución</li>
-          </>
-        )}
-      </ul>
+      <LeyendaSala visibles={visiblesPanel} revisa={revisa} enVivo={enVivo} conLineaTiempo={conLineaTiempo} />
 
-      <div className="pointer-events-none absolute inset-x-2 top-[136px] z-10 grid justify-items-center gap-2 lg:left-[392px] lg:right-[352px] lg:top-[84px] [&>*]:pointer-events-auto">
+      <div className="pointer-events-none absolute inset-x-2 top-[136px] z-[15] grid justify-items-center gap-2 lg:left-[392px] lg:right-[352px] lg:top-[84px] [&>*]:pointer-events-auto">
+        <BannerDesconexion estado={hub.estado} ultimoDato={hub.ultimoDato} reintentando={hub.reintentando} onReintentar={() => void hub.reintentar()} />
         {remapeo && eligiendo && (
           <p role="status" className={`${sala.glass} m-0 p-3 text-sm ${sala.acento}`}>Tocá el mapa para marcar o desmarcar tramos.</p>
         )}
         {mapError && <p role="alert" className={`${sala.glass} m-0 p-3 text-sm ${sala.peligroTexto}`}>{mapError}</p>}
       </div>
 
+      <TooltipTramo tooltip={tooltip} />
+      <AvisosSala avisos={avisos.avisos} onAccion={avisos.ejecutarAccion} onCerrar={avisos.cerrar} />
       <p
         role="status"
         aria-live="polite"
-        className={`${sala.glass} absolute bottom-[calc(55dvh+3rem)] left-1/2 z-20 m-0 w-max max-w-[calc(100%-1rem)] -translate-x-1/2 px-4 py-2.5 text-sm ${sala.acento} empty:hidden lg:bottom-[76px] lg:left-[calc(50%+20px)] lg:max-w-[min(520px,calc(100%-760px))]`}
+        className={`${sala.glass} absolute bottom-[calc(55dvh+3rem)] left-1/2 z-20 m-0 w-max max-w-[calc(100%-1rem)] -translate-x-1/2 px-4 py-2.5 text-sm ${sala.acento} empty:hidden lg:left-[calc(50%+20px)] lg:max-w-[min(520px,calc(100%-760px))] ${conLineaTiempo ? "lg:bottom-[140px]" : "lg:bottom-[76px]"}`}
       >
         {s.anuncio}
       </p>

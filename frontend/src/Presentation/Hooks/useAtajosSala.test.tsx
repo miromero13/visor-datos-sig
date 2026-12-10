@@ -76,6 +76,21 @@ describe("useAtajosSala", () => {
     expect(h.siguiente).toHaveBeenCalledTimes(1);
   });
 
+  it("goes back live with G and opens the palette with /, but not while typing (T58)", () => {
+    const enVivo = vi.fn();
+    renderHook(() => useAtajosSala({ ...h, enVivo }));
+    const barra = tecla("/");
+    tecla("g");
+    expect(barra.defaultPrevented).toBe(true);
+    expect(h.paleta).toHaveBeenCalledTimes(1);
+    expect(enVivo).toHaveBeenCalledTimes(1);
+    const { container } = render(<input aria-label="campo" />);
+    fireEvent.keyDown(container.querySelector("input")!, { key: "/" });
+    fireEvent.keyDown(container.querySelector("input")!, { key: "g" });
+    expect(h.paleta).toHaveBeenCalledTimes(1);
+    expect(enVivo).toHaveBeenCalledTimes(1);
+  });
+
   it("uses the latest handlers without re-subscribing", () => {
     const primero = { ...h, siguiente: vi.fn() };
     const segundo = { ...h, siguiente: vi.fn() };
@@ -84,5 +99,20 @@ describe("useAtajosSala", () => {
     tecla("j");
     expect(primero.siguiente).not.toHaveBeenCalled();
     expect(segundo.siguiente).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes back live with G and opens the palette with /, but not while typing (T58)", () => {
+    const enVivo = vi.fn();
+    renderHook(() => useAtajosSala({ ...h, enVivo }));
+    const barra = tecla("/");
+    tecla("g");
+    expect(barra.defaultPrevented).toBe(true);
+    expect(h.paleta).toHaveBeenCalledTimes(1);
+    expect(enVivo).toHaveBeenCalledTimes(1);
+    const { container } = render(<input aria-label="campo" />);
+    fireEvent.keyDown(container.querySelector("input")!, { key: "/" });
+    fireEvent.keyDown(container.querySelector("input")!, { key: "g" });
+    expect(h.paleta).toHaveBeenCalledTimes(1);
+    expect(enVivo).toHaveBeenCalledTimes(1);
   });
 });

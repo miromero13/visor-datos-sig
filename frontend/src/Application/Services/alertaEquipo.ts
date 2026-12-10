@@ -88,7 +88,10 @@ export async function leer<T>(path: string, init?: RequestInit): Promise<T> {
   return ((await response.json()) as { data: T }).data;
 }
 
-const post = <T>(path: string, body: unknown) => leer<T>(path, { method: "POST", body: JSON.stringify(body) });
+/** `keepalive` lets a delayed send (D2) leave while the page is being hidden or closed. */
+export interface OpcionesEnvio { keepalive?: boolean }
+const post = <T>(path: string, body: unknown, opciones: OpcionesEnvio = {}) =>
+  leer<T>(path, opciones.keepalive ? { method: "POST", body: JSON.stringify(body), keepalive: true } : { method: "POST", body: JSON.stringify(body) });
 
 export function listarBandeja(filtro: FiltroBandeja): Promise<Bandeja> {
   const params = new URLSearchParams({ estado: filtro.estados.join(",") });
@@ -115,10 +118,10 @@ export async function obtenerFoto(fotoUrl: string): Promise<Blob> {
 
 type Resultado = { incidente: IncidenteEquipo; restricciones: RestriccionIncidente[] };
 const accion = (id: string, nombre: string) => `/api/incidentes/${encodeURIComponent(id)}/${nombre}`;
-export const validar = (id: string, solicitud: SolicitudValidacion) => post<Resultado>(accion(id, "validar"), solicitud);
+export const validar = (id: string, solicitud: SolicitudValidacion, opciones?: OpcionesEnvio) => post<Resultado>(accion(id, "validar"), solicitud, opciones);
 export const derivar = (id: string, idEntidad: number) => post<Resultado>(accion(id, "derivar"), { idEntidad });
-export const rechazar = (id: string, motivo?: string) => post<Resultado>(accion(id, "rechazar"), motivo ? { motivo } : {});
-export const fusionar = (id: string, idIncidenteDestino: string) => post<Resultado>(accion(id, "fusionar"), { idIncidenteDestino });
+export const rechazar = (id: string, motivo?: string, opciones?: OpcionesEnvio) => post<Resultado>(accion(id, "rechazar"), motivo ? { motivo } : {}, opciones);
+export const fusionar = (id: string, idIncidenteDestino: string, opciones?: OpcionesEnvio) => post<Resultado>(accion(id, "fusionar"), { idIncidenteDestino }, opciones);
 export const resolver = (id: string) => post<Resultado>(accion(id, "resolver"), {});
 
 /** Active entities to derive to (Validador or Administrador; 403 for anyone else). */

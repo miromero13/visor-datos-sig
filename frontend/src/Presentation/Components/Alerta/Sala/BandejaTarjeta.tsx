@@ -12,6 +12,7 @@ import {
   type OpcionTramo, type ToqueMapa,
 } from "./Bandeja/bandejaFormato";
 import { useAtajosBandeja } from "./Bandeja/useAtajosBandeja";
+import type { EnvioDemorado } from "@/Presentation/Hooks/useEnvioDemorado";
 
 interface BandejaTarjetaProps {
   incidente: IncidenteEquipo;
@@ -33,7 +34,16 @@ interface BandejaTarjetaProps {
   motor: EstadoMotorSala;
   avisoMapa: string;
   toqueMapa: ToqueMapa | null;
+  /**
+   * Delayed send (D2, T58): Validar, Rechazar and Fusionar go to the Sala, which sends them after the 8 s «Deshacer» notice.
+   * Without it the card sends at once.
+   */
+  onProgramar?: (envio: EnvioDemorado) => void;
+  /** A delayed send of this report failed after the delay: the inline error with «Reintentar». */
+  errorEnvio?: ErrorEnvioTarjeta | null;
 }
+
+export interface ErrorEnvioTarjeta { accion: "validar" | "rechazar" | "fusionar"; mensaje: string; reintentar: () => void }
 
 type Vigencia = number | "resolver" | null;
 type Accion = "validar" | "rechazar" | "fusionar";
@@ -60,7 +70,7 @@ function sugeridos(detalle: DetalleIncidente): OpcionTramo[] {
  * and Validar V / Rechazar R (three reasons) / Siguiente J. Only real fields: what the API does not know says «a verificar».
  */
 export function BandejaTarjeta(props: BandejaTarjetaProps) {
-  const { incidente, catalogo, cambio, conectado, ahora, atajos, onHecho, onAviso, onSiguiente, onTramos, eligiendo, onEligiendo, motor, avisoMapa, toqueMapa } = props;
+  const { incidente, catalogo, cambio, conectado, ahora, atajos, onHecho, onAviso, onSiguiente, onTramos, eligiendo, onEligiendo, motor, avisoMapa, toqueMapa, onProgramar, errorEnvio } = props;
   const [detalle, setDetalle] = useState<DetalleIncidente | null>(null);
   const [errorCarga, setErrorCarga] = useState("");
   const [foto, setFoto] = useState<{ url: string } | { error: string } | null>(null);
@@ -172,11 +182,16 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
   const horas = vigencia === "resolver" ? null : vigencia ?? horasDelTipo;
   const hasta = vigencia === "resolver" ? "se levanta al resolver" : horas !== null ? `vence a las ${momentoLaPaz(new Date(ahora.getTime() + horas * 3_600_000), ahora)}` : "la del tipo de incidente";
 
-  async function ejecutar(accion: Accion, enviar: () => Promise<unknown>, mensaje: string, reintentar: () => void) {
+  async function ejecutar(accion: Accion, enviar: (opciones: { keepalive: boolean }) => Promise<unknown>, mensaje: string, reintentar: () => void, aviso: string) {
+    if (onProgramar) {
+      setErrorAccion(null);
+      onProgramar({ idIncidente: incidente.id, codigo, accion, aviso, hecho: mensaje, enviar });
+      return;
+    }
     setEnCurso(accion);
     setErrorAccion(null);
     try {
-      await enviar();
+      await enviar({ keepalive: false });
       onHecho(mensaje);
     } catch (cause) {
       if (montado.current) setErrorAccion({ accion, mensaje: cause instanceof Error && cause.message ? cause.message : "Volvé a intentar en un momento.", reintentar });
@@ -200,19 +215,26 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
     }
     if (vigencia === "resolver") solicitud.hastaResolver = true;
     else if (vigencia !== null) solicitud.vigenciaHoras = vigencia;
-    void ejecutar("validar", () => validar(incidente.id, solicitud), `Incidente ${codigo} validado y publicado.`, validarReporte);
+    const tramos = solicitud.tramos?.length ?? 0;
+    const conRestriccion = restringe && tramos > 0
+      ? ` con ${(tipo ?? sugerido) === "Bloqueo" ? "Bloqueo" : "Penalización"} en ${tramos === 1 ? "1 tramo" : `${tramos} tramos`}`
+      : "";
+    void ejecutar("validar", (opciones) => validar(incidente.id, solicitud, opciones), `Incidente ${codigo} validado y publicado.`, validarReporte,
+      `${codigo} validado${conRestriccion}. Se envía en 8 s; podés deshacerlo.`);
   }
 
   function rechazarReporte(motivo: string) {
     if (enCurso) return;
-    void ejecutar("rechazar", () => rechazar(incidente.id, motivo), `Incidente ${codigo} rechazado.`, () => rechazarReporte(motivo));
+    void ejecutar("rechazar", (opciones) => rechazar(incidente.id, motivo, opciones), `Incidente ${codigo} rechazado.`, () => rechazarReporte(motivo),
+      `${codigo} rechazado: ${motivo.toLocaleLowerCase("es")}. No se publica. Se envía en 8 s.`);
   }
 
   function fusionarReporte() {
     if (enCurso || !detalle) return;
     const destino = detalle.sugerenciaFusion;
     if (!destino) { onAviso("Este reporte no tiene un duplicado sugerido."); return; }
-    void ejecutar("fusionar", () => fusionar(incidente.id, destino.id), `Incidente ${codigo} fusionado con ${destino.codigoSeguimiento}.`, fusionarReporte);
+    void ejecutar("fusionar", (opciones) => fusionar(incidente.id, destino.id, opciones), `Incidente ${codigo} fusionado con ${destino.codigoSeguimiento}.`, fusionarReporte,
+      `${codigo} fusionado con ${destino.codigoSeguimiento}. Se envía en 8 s.`);
   }
 
   const corregirTipo = (nuevo: number) => {
@@ -339,7 +361,8 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
       )}
 
       <div className={bandeja.decidir}>
-        <button type="button" className={bandeja.botonPrimario} aria-busy={enCurso === "validar"} disabled={!detalle} onClick={validarReporte}>
+        <button type="button" className={`${bandeja.botonPrimario} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-busy={enCurso === "validar"} disabled={!detalle}
+          aria-disabled={!conectado || undefined} title={!conectado ? "Validar se habilita al reconectar." : undefined} onClick={validarReporte}>
           {enCurso === "validar" ? "Validando…" : <>Validar {tecla("V", true)}</>}
         </button>
         <button type="button" className={bandeja.botonPeligro} aria-expanded={motivos} onClick={alternarMotivos}>Rechazar {tecla("R")}</button>
@@ -356,12 +379,15 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
       {sinConexion && !conectado && (
         <div role="alert" className={bandeja.errorEnLinea}><p>Sin conexión en tiempo real: reconectá antes de validar. No se guardó nada.</p></div>
       )}
-      {errorAccion && (
-        <div role="alert" className={bandeja.errorEnLinea}>
-          <p><b>No se pudo {VERBO[errorAccion.accion]} {codigo}.</b> {errorAccion.mensaje}</p>
-          <button type="button" className={bandeja.boton} onClick={errorAccion.reintentar}>Reintentar</button>
-        </div>
-      )}
+      {(errorAccion ?? errorEnvio) && (() => {
+        const error = (errorAccion ?? errorEnvio)!;
+        return (
+          <div role="alert" className={bandeja.errorEnLinea}>
+            <p><b>No se pudo {VERBO[error.accion]} {codigo}.</b> {error.mensaje}</p>
+            <button type="button" className={bandeja.boton} onClick={error.reintentar}>Reintentar</button>
+          </div>
+        );
+      })()}
     </article>
   );
 }

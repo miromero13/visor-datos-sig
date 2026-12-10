@@ -27,6 +27,10 @@ const catalogo = {
 
 const fetchMock = vi.fn(async (input: string) => {
   const url = String(input);
+  // S30 C5, C6, C7 (T58): history, timeline and crews on shift; empty unless a test sets them.
+  if (url.startsWith("/api/sala/eventos")) return json(200, { data: { items: [] }, meta: {} });
+  if (url === "/api/cuadrillas/en-turno") return json(200, { data: { items: [] }, meta: {} });
+  if (url.startsWith("/api/sala/linea-tiempo")) return json(200, { data: { desde: "2026-12-09T08:00:00Z", hasta: "2026-12-09T14:00:00Z", cubetas: [], incidentes: [], restricciones: [], lluviaObservada: [] } });
   if (url === "/api/public/tipos-incidente") return json(200, { data: catalogo });
   if (url.startsWith("/api/incidentes?")) return json(200, { data: { items: [], total: 0, page: 1, pageSize: 50, restriccionesSinRemapear: 0 } });
   if (url.startsWith("/api/restricciones/vigentes")) return json(200, { data: { restricciones: [] } });
@@ -145,6 +149,12 @@ async function abrirSala(cuenta = cuentaValidador): Promise<FakeMap> {
   return map;
 }
 
+/** D3 (T58): the full analysis opens from the «Capas» panel (the former «Análisis» tab). */
+async function abrirAnalisis() {
+  fireEvent.click(screen.getByRole("button", { name: /^Capas/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Abrir el análisis detallado: escenarios, cálculos y fuentes" }));
+}
+
 const fuente = (map: FakeMap, id: string) => map.getSource(id)?.data as GeoJSON.FeatureCollection | undefined;
 
 beforeEach(() => {
@@ -159,11 +169,14 @@ describe("Sala de situación — Análisis espacial (E9)", () => {
   it("hides the Análisis tab from Cuadrilla accounts (requires Validador or Administrador)", async () => {
     await abrirSala(cuentaCuadrilla);
     expect(screen.queryByRole("tab", { name: "Análisis" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Capas/ }));
+    expect(await screen.findByRole("dialog", { name: "Capas del mapa" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /análisis detallado/ })).not.toBeInTheDocument();
   });
 
   it("loads accessibility (Actual/Base/Saved), draws H3 hexagons, shows threshold population and D8 sources", async () => {
     const map = await abrirSala(cuentaValidador);
-    fireEvent.click(screen.getByRole("tab", { name: "Análisis" }));
+    await abrirAnalisis();
 
     const panel = await screen.findByRole("region", { name: "Análisis espacial" });
     expect(await within(panel).findByText(/1 hexágono H3 · sin ruta: 0/)).toBeInTheDocument();
@@ -181,7 +194,7 @@ describe("Sala de situación — Análisis espacial (E9)", () => {
 
   it("loads Gi* concentration and AHP susceptibility onto the Sala map with honest method disclaimers", async () => {
     const map = await abrirSala(cuentaValidador);
-    fireEvent.click(screen.getByRole("tab", { name: "Análisis" }));
+    await abrirAnalisis();
     const panel = await screen.findByRole("region", { name: "Análisis espacial" });
 
     fireEvent.click(within(panel).getByRole("button", { name: "Concentración (Gi*)" }));

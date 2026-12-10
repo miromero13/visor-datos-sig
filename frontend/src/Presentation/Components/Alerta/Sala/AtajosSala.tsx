@@ -1,14 +1,25 @@
 import { useEffect, useRef, type KeyboardEvent, type SyntheticEvent } from "react";
 import { sala } from "./salaStyles";
 
-/** Keyboard shortcuts help of the Sala (design 01, T41c): exactly the shortcuts `useAtajosSala` handles. */
+/**
+ * Keyboard shortcuts help of the Sala (design 01, T41c; T58): exactly the shortcuts the Sala handles (`useAtajosSala`, the
+ * active report card, the inbox tabs and the map). V, R, F, B, P, 1–4 and J / K pause while the timeline replays.
+ */
 
 const ATAJOS: Array<{ accion: string; teclas: string[]; separador?: string }> = [
-  { accion: "Abrí la paleta de comandos", teclas: ["⌘K", "Ctrl K"], separador: " / " },
+  { accion: "Abrí la paleta de comandos", teclas: ["⌘K", "Ctrl K", "/"], separador: " / " },
   { accion: "Pasá al reporte siguiente / anterior", teclas: ["J", "K"], separador: " / " },
-  { accion: "Cerrá el detalle o el panel abierto", teclas: ["Esc"] },
-  { accion: "Cambiá de vista: Bandeja, Órdenes, Análisis, Lluvia", teclas: ["1", "4"], separador: " a " },
+  { accion: "Validá el reporte actual", teclas: ["V"] },
+  { accion: "Rechazá el reporte (elegí el motivo)", teclas: ["R"] },
+  { accion: "Fusioná con el duplicado sugerido", teclas: ["F"] },
+  { accion: "Elegí Bloqueo o Penalización", teclas: ["B", "P"], separador: " / " },
+  { accion: "Elegí la vigencia: 2 h, 6 h, 12 h o al resolver", teclas: ["1", "4"], separador: " a " },
+  { accion: "Cambiá de pestaña de la bandeja (con el foco en las pestañas)", teclas: ["←", "→"], separador: " / " },
+  { accion: "Volvé a en vivo en la línea de tiempo", teclas: ["G"] },
   { accion: "Mostrá u ocultá las capas del mapa", teclas: ["L"] },
+  { accion: "Mové el mapa (con el foco en el mapa)", teclas: ["← ↑ → ↓"] },
+  { accion: "Acercá, alejá o volvé a Santa Cruz (con el foco en el mapa)", teclas: ["+", "−", "0"], separador: " / " },
+  { accion: "Cerrá el detalle o el panel abierto", teclas: ["Esc"] },
   { accion: "Mirá esta ayuda", teclas: ["?"] },
 ];
 

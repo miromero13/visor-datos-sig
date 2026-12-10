@@ -1,6 +1,9 @@
 import { useEffect, useRef } from "react";
 
-/** Handlers of the Sala keyboard shortcuts (T41c); `vista` 1–4 are Bandeja, Órdenes, Análisis and Lluvia. */
+/**
+ * Handlers of the Sala keyboard shortcuts (T41c; T58). `vista` receives 1–4 (the Sala leaves them to the active report
+ * card's duration); `enVivo` is G (back to live on the timeline).
+ */
 export interface AtajosSalaHandlers {
   siguiente(): void;
   anterior(): void;
@@ -9,6 +12,7 @@ export interface AtajosSalaHandlers {
   capas(): void;
   ayuda(): void;
   paleta(): void;
+  enVivo?(): void;
 }
 
 function escribiendo(target: EventTarget | null): boolean {
@@ -21,7 +25,8 @@ function escribiendo(target: EventTarget | null): boolean {
 const hayDialogoAbierto = () => document.querySelector("dialog[open]") !== null;
 
 /**
- * Global shortcuts of the Sala: J/K next/previous, Escape close, 1–4 view, L layers, ? help, ⌘K/Ctrl+K palette.
+ * Global shortcuts of the Sala: J/K next/previous, Escape close, 1–4 view, L layers, ? help, ⌘K/Ctrl+K and / palette,
+ * G live.
  * While typing in a field or with a dialog open only Escape and ⌘K/Ctrl+K work; other Ctrl/Meta/Alt combos are ignored.
  */
 export function useAtajosSala(h: AtajosSalaHandlers, activo = true): void {
@@ -47,6 +52,8 @@ export function useAtajosSala(h: AtajosSalaHandlers, activo = true): void {
       if (k === "j") hs.siguiente();
       else if (k === "k") hs.anterior();
       else if (k === "l") hs.capas();
+      else if (k === "g") hs.enVivo?.();
+      else if (k === "/") { e.preventDefault(); hs.paleta(); }
       else if (e.key === "?") hs.ayuda();
       else if (e.key === "1" || e.key === "2" || e.key === "3" || e.key === "4") hs.vista(Number(e.key) as 1 | 2 | 3 | 4);
     };

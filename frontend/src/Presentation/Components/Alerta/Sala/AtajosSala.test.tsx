@@ -24,12 +24,21 @@ describe("AtajosSala", () => {
     render(<Envoltorio abierta onCerrar={vi.fn()} />);
     const dialogo = screen.getByRole("dialog", { name: "Atajos de teclado" });
     const filas = within(dialogo).getAllByRole("listitem").map((li) => li.textContent);
+    // T58: the real shortcuts of the Sala per design 01 (card keys V R F B P 1–4, G, /, map keys); views left the tabs (D3).
     expect(filas).toEqual([
-      "Abrí la paleta de comandos⌘K / Ctrl K",
+      "Abrí la paleta de comandos⌘K / Ctrl K / /",
       "Pasá al reporte siguiente / anteriorJ / K",
-      "Cerrá el detalle o el panel abiertoEsc",
-      "Cambiá de vista: Bandeja, Órdenes, Análisis, Lluvia1 a 4",
+      "Validá el reporte actualV",
+      "Rechazá el reporte (elegí el motivo)R",
+      "Fusioná con el duplicado sugeridoF",
+      "Elegí Bloqueo o PenalizaciónB / P",
+      "Elegí la vigencia: 2 h, 6 h, 12 h o al resolver1 a 4",
+      "Cambiá de pestaña de la bandeja (con el foco en las pestañas)← / →",
+      "Volvé a en vivo en la línea de tiempoG",
       "Mostrá u ocultá las capas del mapaL",
+      "Mové el mapa (con el foco en el mapa)← ↑ → ↓",
+      "Acercá, alejá o volvé a Santa Cruz (con el foco en el mapa)+ / − / 0",
+      "Cerrá el detalle o el panel abiertoEsc",
       "Mirá esta ayuda?",
     ]);
   });

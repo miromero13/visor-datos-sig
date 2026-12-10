@@ -52,6 +52,10 @@ let revalidarStatus = 200;
 const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
   const url = String(input);
   const method = init?.method ?? "GET";
+  // S30 C5, C6, C7 (T58): history, timeline and crews on shift; empty unless a test sets them.
+  if (url.startsWith("/api/sala/eventos")) return json(200, { data: { items: [] }, meta: {} });
+  if (url === "/api/cuadrillas/en-turno") return json(200, { data: { items: [] }, meta: {} });
+  if (url.startsWith("/api/sala/linea-tiempo")) return json(200, { data: { desde: "2026-12-09T08:00:00Z", hasta: "2026-12-09T14:00:00Z", cubetas: [], incidentes: [], restricciones: [], lluviaObservada: [] } });
   if (url === "/api/public/tipos-incidente") return json(200, { data: catalogo });
   if (url === "/api/public/clima/alerta") return json(200, { data: lluviaPublica });
   if (url.startsWith("/api/incidentes?") && url.includes("pageSize=200")) return json(200, { data: { items: [p1, v1], total: 2, page: 1, pageSize: 200, restriccionesSinRemapear: 1 } });
@@ -144,8 +148,9 @@ describe("Sala de situación (PT-21)", () => {
     expect(within(lista).getByText("AC-PEND1-00001")).toBeInTheDocument();
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain("/api/incidentes?estado=Pendiente&page=1&pageSize=50");
     expect(signalr.urls[0]).toEqual({ url: "/hubs/operacion", options: { withCredentials: true } });
-    expect(await screen.findByText("En vivo")).toBeInTheDocument();
-    await waitFor(() => expect(map.getSource("sala-incidentes")?.data.features).toHaveLength(2));
+    // T58: the hub indicator of design 01 («En vivo · HH:MM:SS»).
+    await waitFor(() => expect(screen.getAllByRole("status").find((el) => el.hasAttribute("data-estado"))).toHaveTextContent(/^En vivo · \d\d:\d\d:\d\d$/));
+    await waitFor(() => expect(map.getSource("sala-incidentes-simbolos")?.data.features).toHaveLength(2));
     expect(await screen.findByText(/Tramos con restricción vigente: 3 \(Bloqueo 2 · Penalización 1\)/)).toBeInTheDocument();
     const alerta = screen.getByRole("alert");
     expect(alerta).toHaveTextContent("1 restricción no se pudo re-mapear a la red vial nueva. El ruteo no las aplica.");
@@ -164,7 +169,7 @@ describe("Sala de situación (PT-21)", () => {
     expect(within(lista).getAllByRole("listitem")[0]).toHaveTextContent("AC-NUEVO-00001");
     expect(within(lista).getAllByRole("listitem")[0]).toHaveTextContent("Nuevo");
     expect(screen.getByText("Nuevo reporte: Calle anegada (AC-NUEVO-00001).")).toBeInTheDocument();
-    await waitFor(() => expect(map.getSource("sala-incidentes").data.features.map((f: { id: string }) => f.id)).toContain("n1"));
+    await waitFor(() => expect(map.getSource("sala-incidentes-simbolos").data.features.map((f: { id: string }) => f.id)).toContain("n1"));
   });
 
   it("reloads the lists after a state change pushed by the hub", async () => {
@@ -187,6 +192,10 @@ describe("Sala de situación (PT-21)", () => {
     fireEvent.click(within(detalle).getByRole("button", { name: "6 h 2" }));
     const antes = bandejaCalls();
     fireEvent.click(within(detalle).getByRole("button", { name: /^Validar/ }));
+    // D2 (T58): nothing leaves during the 8 s of «Deshacer»; closing the notice sends it at once.
+    expect(screen.getByText("AC-PEND1-00001 validado con Bloqueo en 1 tramo. Se envía en 8 s; podés deshacerlo.")).toBeInTheDocument();
+    expect(posts()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     expect(await screen.findByText("Incidente AC-PEND1-00001 validado y publicado.")).toBeInTheDocument();
     expect(posts()).toEqual([["/api/incidentes/p1/validar", { vigenciaHoras: 6, tramos: [120001] }]]);
     await waitFor(() => expect(bandejaCalls()).toBeGreaterThan(antes));
@@ -201,6 +210,7 @@ describe("Sala de situación (PT-21)", () => {
     fireEvent.click(within(detalle).getByRole("button", { name: "Al resolver 4" }));
     expect(within(detalle).queryByRole("checkbox", { name: "Tramo 120001" })).not.toBeInTheDocument();
     fireEvent.click(within(detalle).getByRole("button", { name: /^Validar/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     await waitFor(() => expect(posts()).toEqual([["/api/incidentes/p1/validar", { idTipo: 4, hastaResolver: true }]]));
   });
 
@@ -213,7 +223,10 @@ describe("Sala de situación (PT-21)", () => {
     fireEvent.change(within(detalle).getByRole("combobox", { name: "Tipo de incidente" }), { target: { value: "7" } });
     expect(within(detalle).getByText("Este tipo no crea restricciones de ruteo.")).toBeInTheDocument();
     fireEvent.click(within(detalle).getByRole("button", { name: /^Validar/ }));
-    expect(await within(detalle).findByRole("alert")).toHaveTextContent("El incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intentar.");
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+    // D2 (T58): the failure arrives after the delay; the report comes back on its card with the inline error.
+    const deNuevo = await screen.findByRole("article", { name: "Incidente AC-PEND1-00001" });
+    expect(await within(deNuevo).findByRole("alert")).toHaveTextContent("El incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intentar.");
     expect(posts()).toEqual([["/api/incidentes/p1/validar", { idTipo: 7 }]]);
   });
 
@@ -223,9 +236,13 @@ describe("Sala de situación (PT-21)", () => {
     const detalle = await abrirIncidente("AC-PEND1-00001");
     expect(await within(detalle).findByText(/a 35 m/)).toBeInTheDocument();
     fireEvent.click(within(detalle).getByRole("button", { name: "Fusionar F" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     await screen.findByText("Incidente AC-PEND1-00001 fusionado con AC-PREV0-00001.");
-    fireEvent.click(within(detalle).getByRole("button", { name: "Rechazar R" }));
-    fireEvent.click(within(detalle).getByRole("button", { name: "Fuera de zona" }));
+    // The test inbox still lists the report after the reload: it comes back on a new card.
+    const otra = await screen.findByRole("article", { name: "Incidente AC-PEND1-00001" });
+    fireEvent.click(within(otra).getByRole("button", { name: "Rechazar R" }));
+    fireEvent.click(within(otra).getByRole("button", { name: "Fuera de zona" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     await screen.findByText("Incidente AC-PEND1-00001 rechazado.");
     expect(posts()).toEqual([["/api/incidentes/p1/fusionar", { idIncidenteDestino: "p0" }], ["/api/incidentes/p1/rechazar", { motivo: "Fuera de zona" }]]);
   });
@@ -283,7 +300,7 @@ describe("Sala de situación (PT-21)", () => {
 
   it("selects an incident by clicking it on the map", async () => {
     const { map } = await abrirSala();
-    await waitFor(() => expect(map.getSource("sala-incidentes")?.data.features).toHaveLength(2));
+    await waitFor(() => expect(map.getSource("sala-incidentes-simbolos")?.data.features).toHaveLength(2));
     map.hits = [{ properties: { id: "v1" } }];
     act(() => map.emit("click", { lngLat: { lat: -17.78, lng: -63.18 }, point: { x: 10, y: 10 } }));
     expect(await screen.findByRole("article", { name: "Incidente AC-VALI1-00001" })).toBeInTheDocument();
@@ -311,9 +328,10 @@ describe("Sala de situación (PT-21)", () => {
     expect(map.getLayer("sala-restricciones-penalizadas-line").paint["line-dasharray"]).toBeDefined();
     expect(map.getLayer("sala-restricciones-penalizadas-line").filter).toEqual(["==", ["get", "tipo"], "Penalizacion"]);
     expect(map.getLayer("sala-restricciones-line").filter).toEqual(["==", ["get", "tipo"], "Bloqueo"]);
-    await waitFor(() => expect(map.getSource("sala-incidentes")?.data.features).toHaveLength(2));
-    for (const f of map.getSource("sala-incidentes").data.features) expect(f.properties).not.toHaveProperty("restringe");
-    expect(JSON.stringify(map.getLayer("sala-incidentes-circle").paint["circle-stroke-color"])).not.toContain("#ff6b6b");
+    await waitFor(() => expect(map.getSource("sala-incidentes-simbolos")?.data.features).toHaveLength(2));
+    for (const f of map.getSource("sala-incidentes-simbolos").data.features) expect(f.properties).not.toHaveProperty("restringe");
+    // T58: the symbol of design 01 depends on the type (shape) and the state (fill) only, never on the restriction.
+    expect(map.getSource("sala-incidentes-simbolos").data.features.map((f: GeoJSON.Feature) => [f.id, f.properties!.forma, f.properties!.variante])).toEqual([["p1", "circulo", "pendiente"], ["v1", "circulo", "validado"]]);
     const leyenda = screen.getByRole("list", { name: "Leyenda del mapa" });
     expect(within(leyenda).getByText("Tramo bloqueado")).toBeInTheDocument();
     expect(within(leyenda).getByText("Tramo penalizado")).toBeInTheDocument();
@@ -445,17 +463,28 @@ describe("Sala de situación: mapa a pantalla completa y paneles flotantes (T41a
     expect(within(panel).getByRole("article", { name: "Incidente AC-PEND1-00001" })).toBeInTheDocument();
   });
 
-  it("shows the public rain state in the top island and opens the «Lluvia» tab for a reviewer", async () => {
+  // D3 (T58): «Lluvia» moved to the forecast popover of the island («Revisar órdenes preventivas», prioritized list).
+  it("shows the public rain state in the top island and opens the forecast with the rain actions for a reviewer", async () => {
     await abrirSala();
     expect(await screen.findByText("Alerta naranja")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Ver lluvia" }));
-    expect(screen.getByRole("tab", { name: "Lluvia" })).toHaveAttribute("aria-selected", "true");
+    const pronostico = screen.getByRole("button", { name: "Ver pronóstico" });
+    fireEvent.click(pronostico);
+    expect(pronostico).toHaveAttribute("aria-expanded", "true");
+    const popover = await screen.findByRole("region", { name: "Pronóstico horario de lluvia" });
+    expect(within(popover).getByRole("button", { name: "Revisar órdenes preventivas" })).toBeInTheDocument();
+    fireEvent.click(within(popover).getByRole("button", { name: "Ver la lista priorizada" }));
+    expect(screen.getByRole("heading", { name: "Lluvia: elementos priorizados" })).toBeInTheDocument();
+    expect(screen.queryByRole("tablist", { name: "Vistas de la Sala" })).not.toBeInTheDocument();
   });
 
-  it("does not offer «Ver lluvia» to a crew member", async () => {
+  it("does not offer the rain actions to a crew member", async () => {
     await abrirSala(["Cuadrilla"]);
     expect(await screen.findByText("Alerta naranja")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Ver lluvia" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ver pronóstico" }));
+    const popover = await screen.findByRole("region", { name: "Pronóstico horario de lluvia" });
+    expect(within(popover).queryByRole("button", { name: "Revisar órdenes preventivas" })).not.toBeInTheDocument();
+    expect(within(popover).queryByRole("button", { name: "Ver la lista priorizada" })).not.toBeInTheDocument();
   });
 
   it("zooms in, out and back to Santa Cruz with the floating map controls", async () => {
@@ -497,9 +526,10 @@ describe("Sala de situación: mapa a pantalla completa y paneles flotantes (T41a
     const anuncio = screen.getAllByRole("status").find((el) => el.textContent === "Nuevo reporte: Calle anegada (AC-NUEVO-00001).");
     expect(anuncio).toHaveAttribute("aria-live", "polite");
     const leyenda = screen.getByRole("list", { name: "Leyenda del mapa" });
+    // T58: the legend of design 01 (shapes by type, crews on shift).
     expect(within(leyenda).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Pendiente", "Validado", "Derivado", "Tramo bloqueado", "Tramo penalizado", "Tramo sugerido o elegido",
-      "Orden de cuadrilla abierta", "Orden observada: necesita atención", "Punto GPS de una ejecución",
+      "Pendiente", "Validado", "Derivado", "○ anegada □ sumidero ◇ canal △ bloqueada", "Tramo bloqueado", "Tramo penalizado", "Tramo sugerido o elegido",
+      "Cuadrilla en turno", "Cuadrilla sin conexión", "Orden de cuadrilla abierta", "Orden observada: necesita atención", "Punto GPS de una ejecución",
     ]);
     expect(screen.getByRole("complementary", { name: "Panel de eventos" })).toBeInTheDocument();
   });
@@ -527,7 +557,8 @@ describe("Sala de situación: integración de eventos, paleta y capas (T41e, S15
     const { map } = await abrirSala();
     const panel = screen.getByRole("complementary", { name: "Panel de eventos" });
     expect(within(panel).getByRole("heading", { name: "Eventos en vivo" })).toBeInTheDocument();
-    expect(within(panel).getByText("Todavía no llegaron eventos en esta sesión. Aparecen acá en el momento.")).toBeInTheDocument();
+    // T58: reviewers' feed starts from the last 6 h (C5); this test history is empty.
+    expect(await within(panel).findByText("Sin eventos en las últimas 6 horas. Los nuevos aparecen acá en el momento.")).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     expect(await screen.findByRole("combobox", { name: "Buscar o ejecutar" })).toBeInTheDocument();
@@ -537,9 +568,9 @@ describe("Sala de situación: integración de eventos, paleta y capas (T41e, S15
     (map as unknown as { getStyle: () => unknown }).getStyle = () => ({ layers: [...map.layers.values()].map((l: { id: string }) => ({ id: l.id })) });
     fireEvent.click(screen.getByRole("button", { name: /^Capas/ }));
     const capas = await screen.findByRole("dialog", { name: "Capas del mapa" });
-    fireEvent.click(within(capas).getByRole("button", { name: /Restricciones de ruteo/ }));
+    fireEvent.click(within(capas).getByRole("checkbox", { name: /Restricciones vigentes/ }));
     await waitFor(() => expect(map.setLayoutProperty).toHaveBeenCalledWith("sala-restricciones-line", "visibility", "none"));
-    expect(map.setLayoutProperty).not.toHaveBeenCalledWith("sala-incidentes-circle", "visibility", "none");
+    expect(map.setLayoutProperty).not.toHaveBeenCalledWith("sala-incidentes-simbolos-icono", "visibility", "none");
   });
 });
 
@@ -575,11 +606,11 @@ describe("Sala de situación: modo claro y oscuro (T43a, S18-S20)", () => {
 
   it("swaps to the bright style with «Cambiar a modo claro» and draws the overlays and the layer visibility again", async () => {
     const { map } = await abrirSala();
-    await waitFor(() => expect(map.getSource("sala-incidentes")?.data.features).toHaveLength(2));
+    await waitFor(() => expect(map.getSource("sala-incidentes-simbolos")?.data.features).toHaveLength(2));
     (map as unknown as { getStyle: () => unknown }).getStyle = () => ({ layers: [...map.layers.values()].map((l: { id: string }) => ({ id: l.id })) });
     fireEvent.click(screen.getByRole("button", { name: /^Capas/ }));
     const capas = await screen.findByRole("dialog", { name: "Capas del mapa" });
-    fireEvent.click(within(capas).getByRole("button", { name: /Restricciones de ruteo/ }));
+    fireEvent.click(within(capas).getByRole("checkbox", { name: /Restricciones vigentes/ }));
     await waitFor(() => expect(map.setLayoutProperty).toHaveBeenCalledWith("sala-restricciones-line", "visibility", "none"));
 
     fireEvent.click(screen.getByRole("button", { name: "Cambiar a modo claro" }));
@@ -592,9 +623,9 @@ describe("Sala de situación: modo claro y oscuro (T43a, S18-S20)", () => {
     map.layers.clear();
     map.setLayoutProperty.mockClear();
     await act(async () => { map.emit("style.load"); });
-    await waitFor(() => expect(map.getSource("sala-incidentes")?.data.features).toHaveLength(2));
+    await waitFor(() => expect(map.getSource("sala-incidentes-simbolos")?.data.features).toHaveLength(2));
     await waitFor(() => expect(map.getSource("sala-restricciones")?.data.features).toHaveLength(2));
     expect(map.setLayoutProperty).toHaveBeenCalledWith("sala-restricciones-line", "visibility", "none");
-    expect(map.setLayoutProperty).toHaveBeenCalledWith("sala-incidentes-circle", "visibility", "visible");
+    expect(map.setLayoutProperty).toHaveBeenCalledWith("sala-incidentes-simbolos-icono", "visibility", "visible");
   });
 });

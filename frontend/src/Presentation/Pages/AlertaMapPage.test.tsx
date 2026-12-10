@@ -152,7 +152,7 @@ describe("Alerta Cruceña public map at / (D24, PT-43)", () => {
     expect(fetchMock.mock.calls.some(([url]) => ["/api/auth/session", "/api/auth/refresh"].includes(String(url)))).toBe(false);
   });
 
-  it("with a Google session picks origin and destination on the map, asks OSRM, confirms with the API and draws the route", async () => {
+  it("with a Google session picks origin and destination on the map, asks the API first (graph-first, 030a2a9), falls back to OSRM and draws the route", async () => {
     sesion = true;
     const map = await openMap();
     expect(await screen.findByText("Sesión iniciada como Ana Pérez")).toBeInTheDocument();
@@ -169,7 +169,7 @@ describe("Alerta Cruceña public map at / (D24, PT-43)", () => {
     expect(within(box).getByText("Motor: OSRM (servidor de mapas)")).toBeInTheDocument();
     expect(within(box).getByText("Red vial: OpenStreetMap del 07/12/2026.")).toBeInTheDocument();
     const rutas = fetchMock.mock.calls.find(([url]) => String(url) === "/api/rutas")!;
-    expect(JSON.parse(String(rutas[1]!.body))).toEqual({ origen: { lat: -17.7834, lon: -63.1821 }, destino: { lat: -17.832, lon: -63.126 }, osrm: osrmLine, canal: "Web" });
+    expect(JSON.parse(String(rutas[1]!.body))).toEqual({ origen: { lat: -17.7834, lon: -63.1821 }, destino: { lat: -17.832, lon: -63.126 }, canal: "Web" });
     await waitFor(() => expect(map.getSource("alerta-ruta").data.features[0].geometry).toEqual(osrmLine));
     expect(map.getSource("alerta-ruta-puntos").data.features.map((f: { properties: { rol: string } }) => f.properties.rol)).toEqual(["origen", "destino"]);
     expect(map.fitBounds).toHaveBeenCalledWith([[-63.1821, -17.832], [-63.126, -17.7834]], { padding: 60, maxZoom: 16 });

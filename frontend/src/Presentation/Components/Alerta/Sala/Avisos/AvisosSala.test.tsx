@@ -25,4 +25,16 @@ describe("AvisosSala", () => {
     fireEvent.click(within(region).getByRole("button", { name: "Deshacer" }));
     expect(onAccion).toHaveBeenCalledWith(1);
   });
+
+  it("closes a notice with an action (a delayed send then leaves at once, D2); a plain notice has no close button", () => {
+    const onCerrar = vi.fn();
+    render(<AvisosSala avisos={[
+      { id: 4, mensaje: "AC-0012 rechazado: fuera de zona. No se publica.", accion: { etiqueta: "Deshacer", ejecutar: vi.fn() } },
+      { id: 5, mensaje: "Capa activada: Cuadrillas" },
+    ]} onAccion={vi.fn()} onCerrar={onCerrar} />);
+    const botones = screen.getAllByRole("button", { name: "Cerrar aviso" });
+    expect(botones).toHaveLength(1);
+    fireEvent.click(botones[0]);
+    expect(onCerrar).toHaveBeenCalledWith(4);
+  });
 });
