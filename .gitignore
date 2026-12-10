@@ -26,3 +26,6 @@ client_secret_*.json
 
 # Credenciales de servicio de Firebase (nunca se versionan; van al volumen alerta-fcm-data del servidor)
 *firebase-adminsdk*.json
+
+# Arnés local de la Sala (auditoría visual; datos de prueba, no se publica)
+frontend/.sala-harness/
