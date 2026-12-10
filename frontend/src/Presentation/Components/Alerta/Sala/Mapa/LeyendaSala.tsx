@@ -52,7 +52,7 @@ export function LeyendaSala({ visibles, revisa, enVivo, conLineaTiempo, servicio
   return (
     <ul aria-label="Leyenda del mapa"
       className={
-        `pointer-events-none absolute left-[392px] right-[352px] z-[9] m-0 hidden list-none flex-nowrap gap-1.5 overflow-x-auto whitespace-nowrap p-0 text-[11.5px] lg:flex ${conLineaTiempo ? "bottom-[140px]" : "bottom-4"} ` +
+        `pointer-events-none absolute left-[392px] right-[412px] z-[9] m-0 hidden list-none flex-nowrap gap-1.5 overflow-x-auto whitespace-nowrap p-0 text-[11.5px] lg:flex ${conLineaTiempo ? "bottom-[166px]" : "bottom-4"} ` +
         "[&>li]:pointer-events-auto [&>li]:flex [&>li]:flex-none [&>li]:items-center [&>li]:gap-2.5 [&>li]:rounded-full [&>li]:border [&>li]:border-[var(--a-borde)] [&>li]:bg-[var(--a-vidrio)] [&>li]:px-2.5 [&>li]:py-1 [&>li]:text-[var(--a-texto)]"
       }>
       {reportes && !enVivo && (

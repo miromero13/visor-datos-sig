@@ -41,7 +41,7 @@ export function LluviaIsla({ onAbrir, version, onVerPronostico, pronosticoAbiert
     <span>Lluvia: sin datos ahora</span>
   ) : (
     <>
-      <span className="font-semibold">{textoNivel(alerta.nivel)}</span>
+      <span className="shrink-0 whitespace-nowrap font-semibold">{textoNivel(alerta.nivel)}</span>
       {lluvia && (
         <span className={`truncate rounded-full border px-2 py-0.5 text-[11px] ${activa ? "border-[var(--a-aviso)]/40 text-[var(--a-tinta-aviso)]" : "border-[var(--a-borde-fuerte)] text-[var(--a-tenue)]"}`}>{lluvia}</span>
       )}
