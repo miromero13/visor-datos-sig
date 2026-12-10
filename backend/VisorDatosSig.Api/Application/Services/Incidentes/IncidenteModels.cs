@@ -189,7 +189,8 @@ public sealed record TipoIncidente(
     int VigenciaPorDefectoHoras,
     bool VigenciaHastaResolver,
     int? IdEntidadSugerida,
-    bool MuestraAvisoSeguridad);
+    bool MuestraAvisoSeguridad,
+    int? Prioridad = null);
 
 /// <summary>Catalog of §3.1 (D23, D29, D31, D39, D41): the 15 types seeded by <c>14_Incidentes.sql</c>.</summary>
 public static class CatalogoIncidentes
@@ -230,8 +231,11 @@ public sealed record EntidadResponsable(
 /// <summary>Values written by <c>POST/PUT /api/admin/entidades</c>.</summary>
 public sealed record DatosEntidad(string Nombre, string? CanalOficialUrl, string? CanalOficialTexto, bool Verificado, string? FuenteVerificacion, bool Activa);
 
-/// <summary>Values changed by <c>PUT /api/admin/tipos-incidente/{id}</c>; null keeps the current value.</summary>
-public sealed record CambioTipoIncidente(int? FactorPenalizacion, int? RadioPenalizacionM, int? VigenciaPorDefectoHoras);
+/// <summary>Null preserves the routing defaults. For priority, <c>CambiarPrioridad</c> distinguishes preserve from clear.</summary>
+public sealed record CambioTipoIncidente(int? FactorPenalizacion, int? RadioPenalizacionM, int? VigenciaPorDefectoHoras,
+    bool CambiarPrioridad = false, int? Prioridad = null);
+
+public sealed record ActualizacionTipoIncidente(TipoIncidente Tipo, bool Modificado);
 
 /// <summary>A row of <c>dbo.Incidentes</c> (§7.3). <see cref="Lat"/>/<see cref="Lon"/> are the POINT of <c>Geom</c> (SRID 4326).</summary>
 public sealed record Incidente(
@@ -283,7 +287,7 @@ public sealed record Bbox(double MinLon, double MinLat, double MaxLon, double Ma
 }
 
 /// <summary>Filters of the team inbox. Empty <see cref="Estados"/> or <see cref="IdTipos"/> means "any".</summary>
-public sealed record FiltroIncidentes(IReadOnlyCollection<string> Estados, IReadOnlyCollection<int> IdTipos, Bbox? Bbox, int Page, int PageSize);
+public sealed record FiltroIncidentes(IReadOnlyCollection<string> Estados, IReadOnlyCollection<int> IdTipos, Bbox? Bbox, int Page, int PageSize, bool OrdenarPorPrioridad = false);
 
 public sealed record PaginaIncidentes(IReadOnlyList<Incidente> Items, int Total, int Page, int PageSize);
 
@@ -298,8 +302,8 @@ public interface IIncidenteRepository
 {
     Task<IReadOnlyList<TipoIncidente>> ListarTiposAsync(CancellationToken cancellationToken);
 
-    /// <summary>Applies the non-null values; null when the type does not exist.</summary>
-    Task<TipoIncidente?> ActualizarTipoAsync(int idTipo, CambioTipoIncidente cambio, DateTimeOffset ahora, CancellationToken cancellationToken);
+    /// <summary>Applies the requested changes; null when the type does not exist.</summary>
+    Task<ActualizacionTipoIncidente?> ActualizarTipoAsync(int idTipo, CambioTipoIncidente cambio, DateTimeOffset ahora, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<EntidadResponsable>> ListarEntidadesAsync(CancellationToken cancellationToken);
     Task<EntidadResponsable> CrearEntidadAsync(DatosEntidad datos, DateTimeOffset ahora, CancellationToken cancellationToken);
@@ -310,7 +314,7 @@ public interface IIncidenteRepository
     Task InsertarAsync(Incidente incidente, CancellationToken cancellationToken);
     Task<Incidente?> ObtenerAsync(Guid idIncidente, CancellationToken cancellationToken);
 
-    /// <summary>Team inbox, newest report first.</summary>
+    /// <summary>Team inbox, newest first unless ordered by type priority and then oldest first.</summary>
     Task<PaginaIncidentes> ListarAsync(FiltroIncidentes filtro, CancellationToken cancellationToken);
 
     /// <summary>Reports of an account, newest first.</summary>

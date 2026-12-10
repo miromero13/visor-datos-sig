@@ -10,7 +10,7 @@ namespace VisorDatosSig.Api;
 /// </summary>
 public sealed class SqlIncidenteRepository(IConfiguration configuration) : IIncidenteRepository
 {
-    private const string ColumnasTipo = "IdTipo, Codigo, Categoria, Nombre, RestriccionRuteo, FactorPenalizacion, RadioPenalizacionM, VigenciaPorDefectoHoras, VigenciaHastaResolver, IdEntidadSugerida, MuestraAvisoSeguridad";
+    private const string ColumnasTipo = "IdTipo, Codigo, Categoria, Nombre, RestriccionRuteo, FactorPenalizacion, RadioPenalizacionM, VigenciaPorDefectoHoras, VigenciaHastaResolver, IdEntidadSugerida, MuestraAvisoSeguridad, Prioridad";
     private const string ColumnasEntidad = "IdEntidad, Nombre, CanalOficialUrl, CanalOficialTexto, Verificado, FuenteVerificacion, Activa";
     private const string ColumnasIncidente = """
         i.IdIncidente, i.CodigoSeguimiento, i.IdTipo, i.Estado, i.Geom.STY, i.Geom.STX, i.CeldaH3, i.Descripcion, i.FotoClave, i.FotoEliminadaEn,
@@ -40,7 +40,7 @@ public sealed class SqlIncidenteRepository(IConfiguration configuration) : IInci
         return result;
     }
 
-    public async Task<TipoIncidente?> ActualizarTipoAsync(int idTipo, CambioTipoIncidente cambio, DateTimeOffset ahora, CancellationToken cancellationToken)
+    public async Task<ActualizacionTipoIncidente?> ActualizarTipoAsync(int idTipo, CambioTipoIncidente cambio, DateTimeOffset ahora, CancellationToken cancellationToken)
     {
         await using var connection = await AbrirAsync(cancellationToken);
         await using var command = connection.CreateCommand();
@@ -49,17 +49,30 @@ public sealed class SqlIncidenteRepository(IConfiguration configuration) : IInci
             SET FactorPenalizacion = COALESCE(@factor, FactorPenalizacion),
                 RadioPenalizacionM = COALESCE(@radio, RadioPenalizacionM),
                 VigenciaPorDefectoHoras = COALESCE(@vigencia, VigenciaPorDefectoHoras),
+                Prioridad = CASE WHEN @cambiarPrioridad = 1 THEN @prioridad ELSE Prioridad END,
                 FechaActualizacion = @ahora
             OUTPUT {string.Join(", ", ColumnasTipo.Split(", ").Select(c => "INSERTED." + c))}
-            WHERE IdTipo = @id;
+            WHERE IdTipo = @id AND (@cambiarPrioridad = 0 OR EXISTS (
+                SELECT @prioridad, COALESCE(@factor, FactorPenalizacion), COALESCE(@radio, RadioPenalizacionM), COALESCE(@vigencia, VigenciaPorDefectoHoras)
+                EXCEPT
+                SELECT Prioridad, FactorPenalizacion, RadioPenalizacionM, VigenciaPorDefectoHoras
+            ));
+            IF @@ROWCOUNT = 0
+                SELECT {ColumnasTipo} FROM dbo.TiposIncidente WHERE IdTipo = @id;
             """;
         command.Parameters.Add("@id", SqlDbType.Int).Value = idTipo;
         command.Parameters.Add("@factor", SqlDbType.Int).Value = Db(cambio.FactorPenalizacion);
         command.Parameters.Add("@radio", SqlDbType.Int).Value = Db(cambio.RadioPenalizacionM);
         command.Parameters.Add("@vigencia", SqlDbType.Int).Value = Db(cambio.VigenciaPorDefectoHoras);
+        command.Parameters.Add("@cambiarPrioridad", SqlDbType.Bit).Value = cambio.CambiarPrioridad;
+        command.Parameters.Add("@prioridad", SqlDbType.Int).Value = Db(cambio.Prioridad);
         command.Parameters.Add("@ahora", SqlDbType.DateTime2).Value = ahora.UtcDateTime;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken) ? LeerTipo(reader) : null;
+        if (await reader.ReadAsync(cancellationToken)) return new(LeerTipo(reader), Modificado: true);
+        // The UPDATE returned no row; read the current type, if it exists, without updating its timestamp.
+        return await reader.NextResultAsync(cancellationToken) && await reader.ReadAsync(cancellationToken)
+            ? new(LeerTipo(reader), Modificado: false)
+            : null;
     }
 
     public async Task<IReadOnlyList<EntidadResponsable>> ListarEntidadesAsync(CancellationToken cancellationToken)
@@ -250,12 +263,16 @@ public sealed class SqlIncidenteRepository(IConfiguration configuration) : IInci
     public async Task<PaginaIncidentes> ListarAsync(FiltroIncidentes filtro, CancellationToken cancellationToken)
     {
         var (where, parametros) = Filtro(filtro.Estados, filtro.IdTipos, filtro.Bbox);
+        var join = filtro.OrdenarPorPrioridad ? "JOIN dbo.TiposIncidente t ON t.IdTipo = i.IdTipo" : "";
+        var orden = filtro.OrdenarPorPrioridad
+            ? "CASE WHEN t.Prioridad IS NULL THEN 1 ELSE 0 END, t.Prioridad, i.FechaReporte, i.IdIncidente"
+            : "i.FechaReporte DESC, i.IdIncidente";
         await using var connection = await AbrirAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
             SELECT COUNT(*) FROM dbo.Incidentes i WHERE {where};
-            SELECT {ColumnasIncidente} FROM dbo.Incidentes i WHERE {where}
-            ORDER BY i.FechaReporte DESC, i.IdIncidente
+            SELECT {ColumnasIncidente} FROM dbo.Incidentes i {join} WHERE {where}
+            ORDER BY {orden}
             OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY;
             """;
         parametros(command);
@@ -379,7 +396,7 @@ public sealed class SqlIncidenteRepository(IConfiguration configuration) : IInci
     private static TipoIncidente LeerTipo(SqlDataReader r) => new(
         r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),
         r.IsDBNull(5) ? null : r.GetInt32(5), r.IsDBNull(6) ? null : r.GetInt32(6), r.GetInt32(7), r.GetBoolean(8),
-        r.IsDBNull(9) ? null : r.GetInt32(9), r.GetBoolean(10));
+        r.IsDBNull(9) ? null : r.GetInt32(9), r.GetBoolean(10), r.IsDBNull(11) ? null : r.GetInt32(11));
 
     private static EntidadResponsable LeerEntidad(SqlDataReader r) => new(
         r.GetInt32(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3),

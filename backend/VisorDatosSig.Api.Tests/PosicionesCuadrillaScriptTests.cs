@@ -13,11 +13,11 @@ public sealed class PosicionesCuadrillaScriptTests
     private static string Tabla => Regex.Match(Script, @"CREATE TABLE dbo\.PosicionesCuadrilla \((?<body>.*?)\n    \);", RegexOptions.Singleline).Groups["body"].Value;
 
     [Fact]
-    public void The_positions_script_runs_last_after_22_and_is_applied_to_existing_databases()
+    public void The_positions_script_runs_after_sala_and_before_priority_and_is_applied_to_existing_databases()
     {
         var scripts = DatabaseScriptRunner.Scripts.ToList();
-        Assert.True(scripts.IndexOf(Nombre) > scripts.IndexOf("22_Catalogo_Servicios_Y_Hexagonos.sql"));
-        Assert.Equal(Nombre, scripts[^1]);
+        Assert.Equal(scripts.IndexOf("23_Sala_Eventos_Y_Lluvia_Horaria.sql") + 1, scripts.IndexOf(Nombre));
+        Assert.Equal(scripts.IndexOf(Nombre) + 1, scripts.IndexOf("25_Prioridad_Tipos_Incidente.sql"));
         Assert.Equal(scripts.OrderBy(s => s, StringComparer.Ordinal), scripts);
         Assert.Contains(Nombre, DatabaseScriptRunner.ScriptsIdempotentes);
         Assert.True(File.Exists(Path.Combine(ScriptsDirectory, Nombre)));

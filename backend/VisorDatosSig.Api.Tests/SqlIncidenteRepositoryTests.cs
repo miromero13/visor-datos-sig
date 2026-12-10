@@ -7,7 +7,7 @@ using Xunit;
 namespace VisorDatosSig.Api.Tests;
 
 /// <summary>
-/// ScriptDatabase/14_Incidentes.sql (after 11, 12 and 13, each run twice) with <see cref="SqlIncidenteRepository"/>,
+/// Incident scripts 14, 16 and 25 (after 11, 12 and 13, each run twice) with <see cref="SqlIncidenteRepository"/>,
 /// the incident deletion step and the new restriction queries, against a real SQL Server. CI only
 /// (see <see cref="SqlServerContainerFactAttribute"/>); locally they are reported as skipped and need no Docker.
 /// </summary>
@@ -36,7 +36,7 @@ public sealed class SqlIncidenteRepositoryTests : IAsyncLifetime
         configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:MigrationDb"] = database }).Build();
         var scripts = DatabaseScriptPath.Find() ?? throw new InvalidOperationException("ScriptDatabase not found.");
         for (var run = 0; run < 2; run++)
-            foreach (var script in new[] { "11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql", "16_Idempotencia_Incidentes.sql" })
+            foreach (var script in new[] { "11_Red_Vial.sql", "12_Ruteo.sql", "13_cuentas.sql", "14_Incidentes.sql", "16_Idempotencia_Incidentes.sql", "25_Prioridad_Tipos_Incidente.sql" })
             {
                 var result = await new DatabaseScriptRunner(configuration).RunAsync(scripts, script);
                 Assert.True(result.Succeeded, result.Message);
@@ -83,7 +83,7 @@ public sealed class SqlIncidenteRepositoryTests : IAsyncLifetime
     public async Task The_catalog_is_seeded_once_and_entities_start_empty()
     {
         var repo = new SqlIncidenteRepository(configuration);
-        Assert.Equal(CatalogoIncidentes.Tipos.ToArray(), (await repo.ListarTiposAsync(default)).ToArray());
+        Assert.Equal(CatalogoIncidentes.Tipos.ToArray(), (await repo.ListarTiposAsync(default)).Select(t => t with { Prioridad = null }).ToArray());
         Assert.Empty(await repo.ListarEntidadesAsync(default));
         Assert.Equal(0, await Scalar("SELECT COUNT(*) FROM dbo.Incidentes"));
         Assert.Equal(0, await Scalar("SELECT COUNT(*) FROM dbo.AnegamientosHistoricos"));
@@ -97,6 +97,62 @@ public sealed class SqlIncidenteRepositoryTests : IAsyncLifetime
         Assert.Equal(1, await Scalar("SELECT COUNT(*) FROM sys.foreign_keys WHERE name = 'FK_NotificacionesEnviadas_Incidente'"));
         // The table refuses a factor on a type that does not penalize.
         await Assert.ThrowsAsync<SqlException>(() => repo.ActualizarTipoAsync(6, new CambioTipoIncidente(2000, null, null), T0, default));
+    }
+
+    [SqlServerContainerFact]
+    public async Task Priority_migration_seeds_only_two_existing_types_and_never_resets_admin_changes()
+    {
+        var repo = new SqlIncidenteRepository(configuration);
+        var iniciales = await repo.ListarTiposAsync(default);
+        Assert.Equal(new[] { ("CanalDesbordado", (int?)1), ("CalleBloqueada", (int?)1) },
+            iniciales.Where(t => t.Prioridad.HasValue).Select(t => (t.Codigo, t.Prioridad)));
+
+        var fijar = new CambioTipoIncidente(null, null, null, CambiarPrioridad: true, Prioridad: int.MaxValue);
+        var limpiar = new CambioTipoIncidente(null, null, null, CambiarPrioridad: true);
+        Assert.Equal(int.MaxValue, (await repo.ActualizarTipoAsync(3, fijar, T0, default))!.Tipo.Prioridad);
+        Assert.True((await repo.ActualizarTipoAsync(5, limpiar, T0, default))!.Modificado);
+        var repetido = await repo.ActualizarTipoAsync(3, fijar, T0.AddMinutes(1), default);
+        Assert.False(repetido!.Modificado);
+        Assert.Equal(int.MaxValue, repetido.Tipo.Prioridad);
+        Assert.False((await repo.ActualizarTipoAsync(5, limpiar, T0.AddMinutes(1), default))!.Modificado);
+        Assert.Equal(T0.UtcDateTime, await Scalar("SELECT FechaActualizacion FROM dbo.TiposIncidente WHERE IdTipo = 3;"));
+        Assert.Null(await repo.ActualizarTipoAsync(999, fijar, T0, default));
+        await Assert.ThrowsAsync<SqlException>(() => repo.ActualizarTipoAsync(3, fijar with { Prioridad = 0 }, T0, default));
+
+        var result = await new DatabaseScriptRunner(configuration).RunAsync(DatabaseScriptPath.Find()!, "25_Prioridad_Tipos_Incidente.sql");
+        Assert.True(result.Succeeded, result.Message);
+        Assert.Equal(new[] { ("CanalDesbordado", (int?)int.MaxValue) },
+            (await repo.ListarTiposAsync(default)).Where(t => t.Prioridad.HasValue).Select(t => (t.Codigo, t.Prioridad)));
+    }
+
+    [SqlServerContainerFact]
+    public async Task Sql_priority_orders_across_pages_before_offset_with_equal_priorities_and_dates()
+    {
+        var repo = new SqlIncidenteRepository(configuration);
+        var cambio = new CambioTipoIncidente(null, null, null, CambiarPrioridad: true, Prioridad: 2);
+        await repo.ActualizarTipoAsync(6, cambio, T0, default);
+        var sinPrioridadViejo = Nuevo(ana, idTipo: 1, codigo: "AC-00000-00030", fecha: T0.AddMinutes(-3));
+        var primero = Nuevo(ana, idTipo: 3, codigo: "AC-00000-00031", fecha: T0.AddMinutes(-2));
+        var empateA = Nuevo(ana, idTipo: 5, codigo: "AC-00000-00032") with { IdIncidente = Guid.Parse("00000001-0000-0000-0000-000000000001") };
+        var empateB = Nuevo(ana, idTipo: 3, codigo: "AC-00000-00033") with { IdIncidente = Guid.Parse("00000000-0000-0000-0000-000000000002") };
+        var prioridadDos = Nuevo(ana, idTipo: 6, codigo: "AC-00000-00034", fecha: T0.AddMinutes(-4));
+        var sinPrioridadNuevo = Nuevo(ana, idTipo: 1, codigo: "AC-00000-00035", fecha: T0.AddMinutes(1));
+        foreach (var incidente in new[] { empateB, sinPrioridadNuevo, primero, sinPrioridadViejo, prioridadDos, empateA })
+            await repo.InsertarAsync(incidente, default);
+
+        var filtro = new FiltroIncidentes([EstadosIncidente.Pendiente], [], null, 1, 2, OrdenarPorPrioridad: true);
+        async Task<Guid[]> Pagina(FiltroIncidentes f)
+        {
+            var pagina = await repo.ListarAsync(f, default);
+            Assert.Equal((6, f.Page, f.PageSize), (pagina.Total, pagina.Page, pagina.PageSize));
+            return pagina.Items.Select(i => i.IdIncidente).ToArray();
+        }
+
+        Assert.Equal([primero.IdIncidente, empateA.IdIncidente], await Pagina(filtro));
+        Assert.Equal([empateB.IdIncidente, prioridadDos.IdIncidente], await Pagina(filtro with { Page = 2 }));
+        Assert.Equal([sinPrioridadViejo.IdIncidente, sinPrioridadNuevo.IdIncidente], await Pagina(filtro with { Page = 3 }));
+        Assert.Empty(await Pagina(filtro with { Page = 4 }));
+        Assert.Equal([sinPrioridadNuevo.IdIncidente, empateA.IdIncidente], await Pagina(filtro with { OrdenarPorPrioridad = false }));
     }
 
     [SqlServerContainerFact]
