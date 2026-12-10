@@ -33,6 +33,9 @@ public static class AlertaLluviaEndpoints
         services.TryAddSingleton<IRedDrenajeRepository, SqlRedDrenajeRepository>();
         // S30 C4: hourly series of every poll (script 23).
         services.TryAddSingleton<ILluviaHorariaRepository, SqlLluviaHorariaRepository>();
+        // Retention of that series (AlertaLluvia__RetencionHorariaDias); this module is the only owner of the purge.
+        services.TryAddSingleton<RetencionLluviaHoraria>();
+        services.AddHostedService<RetencionLluviaHorariaHostedService>();
         services.TryAddSingleton<IOpenMeteoClient>(sp => new OpenMeteoHttpClient(
             new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15) }) { Timeout = Timeout.InfiniteTimeSpan },
             sp.GetRequiredService<AlertaLluviaOptions>(),

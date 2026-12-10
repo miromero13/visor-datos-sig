@@ -109,6 +109,25 @@ public sealed class SqlSalaRepositoryTests : IAsyncLifetime
     }
 
     [SqlServerContainerFact]
+    public async Task The_hourly_rain_retention_deletes_only_the_hours_before_the_cutoff()
+    {
+        var repo = new SqlLluviaHorariaRepository(configuration);
+        await repo.GuardarAsync(T0, [
+            new HoraLluvia(T0.AddDays(-31), 4m, true),
+            new HoraLluvia(T0.AddDays(-30), 3m, true),
+            new HoraLluvia(T0.AddHours(-5), 2m, true),
+            new HoraLluvia(T0.AddHours(11), 1m, false)
+        ], default);
+
+        Assert.Equal(1, await repo.BorrarAnterioresAsync(T0.AddDays(-30), default));
+        Assert.Equal(0, await repo.BorrarAnterioresAsync(T0.AddDays(-30), default));
+
+        var serie = await repo.ListarAsync(T0.AddDays(-60), T0.AddDays(1), default);
+        Assert.Equal([T0.AddDays(-30), T0.AddHours(-5), T0.AddHours(11)], serie.Horas.Select(h => h.Hora));
+        Assert.Equal(T0, serie.UltimaLectura);
+    }
+
+    [SqlServerContainerFact]
     public async Task The_timeline_reads_incidents_and_restriction_intervals_of_the_window()
     {
         var incidentes = new SqlIncidenteRepository(configuration);

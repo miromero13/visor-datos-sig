@@ -15,7 +15,7 @@ idempotente; la inicialización del contenedor lo aplica a una base ya creada
 | Objeto | Para qué |
 |---|---|
 | `dbo.EventosOperacion` | Cada publicación del hub `/hubs/operacion`: `OcurridoEn`, `Tipo` (nombre del evento), `Datos` (el mismo JSON que recibió el hub; `ISJSON`), `Roles` (audiencia, `,Validador,Administrador,`) e `IdCuenta` (solo en eventos para una persona, por ejemplo `OrdenCuadrillaAsignada`). Índice `IX_EventosOperacion_OcurridoEn`. |
-| `dbo.LluviaHoraria` | Serie horaria de Open-Meteo de cada sondeo (ver `alerta-lluvia.md`). |
+| `dbo.LluviaHoraria` | Serie horaria de Open-Meteo de cada sondeo; la borra el módulo de lluvia según `AlertaLluvia__RetencionHorariaDias` (ver `alerta-lluvia.md`). |
 
 ## Historial de eventos (C5)
 

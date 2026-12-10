@@ -31,13 +31,20 @@ public static class NivelesAlertaLluvia
 /// Configuration of the E9.4 rain alert (Open-Meteo, D35; P9). Environment names (documented in <c>backend/README.md</c>):
 /// <c>AlertaLluvia__BaseUrl</c>, <c>AlertaLluvia__Latitud</c>, <c>AlertaLluvia__Longitud</c>,
 /// <c>AlertaLluvia__IntervaloSondeoSegundos</c>, <c>AlertaLluvia__HorasObservadas</c>, <c>AlertaLluvia__HorasPronostico</c>,
-/// <c>AlertaLluvia__TimeoutSegundos</c>, <c>AlertaLluvia__DesactualizadoHoras</c>, <c>AlertaLluvia__RadioDrenajeMetros</c>.
+/// <c>AlertaLluvia__TimeoutSegundos</c>, <c>AlertaLluvia__DesactualizadoHoras</c>, <c>AlertaLluvia__RadioDrenajeMetros</c>,
+/// <c>AlertaLluvia__RetencionHorariaDias</c>.
 /// </summary>
 public sealed class AlertaLluviaOptions
 {
     public const string FuenteOpenMeteo = "Open-Meteo (https://open-meteo.com)";
     public const string AtribucionOpenMeteo = "Datos meteorológicos de Open-Meteo (CC BY 4.0); condiciones de uso para servicio público pendientes de confirmación (P9).";
     public const int MaxFuente = 400;
+    public const int RetencionHorariaPorDefecto = 30;
+    public const int RetencionHorariaMinima = 1;
+    public const int RetencionHorariaMaxima = 3650;
+
+    /// <summary>How often the hosted job deletes the stored hours older than the retention.</summary>
+    public static readonly TimeSpan IntervaloPurgaHoraria = TimeSpan.FromHours(1);
 
     public string BaseUrl { get; init; } = "https://api.open-meteo.com/v1/forecast";
     public double Latitud { get; init; } = -17.7833;
@@ -48,6 +55,15 @@ public sealed class AlertaLluviaOptions
     public int TimeoutSegundos { get; init; } = 15;
     public int DesactualizadoHoras { get; init; } = 3;
     public double RadioDrenajeMetros { get; init; } = 100;
+
+    /// <summary>
+    /// Days an hour of <c>dbo.LluviaHoraria</c> is kept (default 30, from 1 to 3650). The minimum of one day keeps the
+    /// windows of C4 (last 6 h) and C6 (at most 6 h) whole.
+    /// </summary>
+    public int RetencionHorariaDias { get; init; } = RetencionHorariaPorDefecto;
+
+    /// <summary>Stored hours before this instant are deleted; the hour exactly at the cutoff stays.</summary>
+    public DateTimeOffset CorteRetencionHoraria(DateTimeOffset ahora) => ahora.AddDays(-RetencionHorariaDias);
 
     public static AlertaLluviaOptions From(IConfiguration configuration)
     {
@@ -62,7 +78,8 @@ public sealed class AlertaLluviaOptions
             HorasPronostico = ReadInt(configuration, "AlertaLluvia:HorasPronostico", 24, 1, 72),
             TimeoutSegundos = ReadInt(configuration, "AlertaLluvia:TimeoutSegundos", 15, 1, 120),
             DesactualizadoHoras = ReadInt(configuration, "AlertaLluvia:DesactualizadoHoras", 3, 1, 48),
-            RadioDrenajeMetros = ReadDouble(configuration, "AlertaLluvia:RadioDrenajeMetros", 100, 10, 2000)
+            RadioDrenajeMetros = ReadDouble(configuration, "AlertaLluvia:RadioDrenajeMetros", 100, 10, 2000),
+            RetencionHorariaDias = ReadInt(configuration, "AlertaLluvia:RetencionHorariaDias", RetencionHorariaPorDefecto, RetencionHorariaMinima, RetencionHorariaMaxima)
         };
     }
 
@@ -132,6 +149,16 @@ public interface ILluviaHorariaRepository
 
     /// <summary>Hours from <paramref name="desde"/> to <paramref name="hasta"/> (both included), oldest first.</summary>
     Task<SerieLluvia> ListarAsync(DateTimeOffset desde, DateTimeOffset hasta, CancellationToken cancellationToken);
+
+    /// <summary>Deletes the hours before <paramref name="antes"/> (the hour exactly at it stays); returns how many.</summary>
+    Task<int> BorrarAnterioresAsync(DateTimeOffset antes, CancellationToken cancellationToken);
+}
+
+/// <summary>Deletes the stored hours older than <c>AlertaLluvia__RetencionHorariaDias</c> (run by the hosted job every hour).</summary>
+public sealed class RetencionLluviaHoraria(ILluviaHorariaRepository repositorio, AlertaLluviaOptions options, TimeProvider time)
+{
+    public Task<int> PurgarAsync(CancellationToken cancellationToken) =>
+        repositorio.BorrarAnterioresAsync(options.CorteRetencionHoraria(time.GetUtcNow()), cancellationToken);
 }
 
 /// <summary>The forecast of <c>GET /api/public/clima/pronostico</c> (S30 C4).</summary>

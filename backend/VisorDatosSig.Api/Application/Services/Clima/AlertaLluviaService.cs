@@ -386,6 +386,36 @@ internal sealed class AlertaLluviaHostedService(AlertaLluviaService servicio, Al
     }
 }
 
+/// <summary>
+/// Deletes the hours of <c>dbo.LluviaHoraria</c> older than <c>AlertaLluvia__RetencionHorariaDias</c> every hour; runs even
+/// when the scheduled poll is disabled. The first pass runs one hour after start.
+/// </summary>
+internal sealed class RetencionLluviaHorariaHostedService(RetencionLluviaHoraria retencion, ILogger<RetencionLluviaHorariaHostedService> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(AlertaLluviaOptions.IntervaloPurgaHoraria);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stoppingToken))
+            {
+                try
+                {
+                    var borradas = await retencion.PurgarAsync(stoppingToken);
+                    if (borradas > 0) logger.LogInformation("AlertaLluvia: {Cantidad} horas de lluvia vencidas borradas.", borradas);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    logger.LogError(exception, "AlertaLluvia: falló el borrado de horas de lluvia vencidas; se reintenta en la próxima pasada.");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+    }
+}
+
 /// <summary>JSON shapes of the rain alert module (D8, D23, D35, P9).</summary>
 public static class AlertaDtos
 {

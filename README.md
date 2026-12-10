@@ -245,6 +245,9 @@ export AlertaLluvia__DesactualizadoHoras=3
 # Radio en metros para asociar sumideros y canales con tramos de alta susceptibilidad (10 a 2000). Opcional; por
 # defecto 100. No es secreto.
 export AlertaLluvia__RadioDrenajeMetros=100
+# Días que se guarda cada hora de dbo.LluviaHoraria antes de que el trabajo horario la borre (1 a 3650; un valor
+# fuera de rango usa el de por defecto). Opcional; por defecto 30. No es secreto.
+export AlertaLluvia__RetencionHorariaDias=30
 
 # --- Variables del host que interpola compose.yaml: api, sala de situación (backend/docs/sala.md) ---
 # Horas que se guarda cada evento del hub en dbo.EventosOperacion antes de que el trabajo horario lo borre (6 a 8760;

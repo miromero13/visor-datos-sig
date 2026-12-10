@@ -223,4 +223,15 @@ public sealed class SqlLluviaHorariaRepository(IConfiguration configuration) : I
             horas.Add(new HoraLluvia(SqlRuteo.Utc(reader.GetDateTime(0)), reader.GetDecimal(1), reader.GetBoolean(2)));
         return new SerieLluvia(ultima, horas);
     }
+
+    public async Task<int> BorrarAnterioresAsync(DateTimeOffset antes, CancellationToken cancellationToken)
+    {
+        if (!SqlRuteo.Configurado(configuration)) return 0;
+        await using var connection = SqlCuentaRepository.Open(configuration);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM dbo.LluviaHoraria WHERE Hora < @antes;";
+        command.Parameters.Add("@antes", SqlDbType.DateTime2).Value = antes.UtcDateTime;
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
 }

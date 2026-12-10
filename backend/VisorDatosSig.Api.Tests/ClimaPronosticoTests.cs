@@ -30,6 +30,20 @@ internal sealed class InMemoryLluviaHoraria : ILluviaHorariaRepository
         lock (sync)
             return Task.FromResult(new SerieLluvia(UltimaLectura, Horas.Values.Where(h => h.Hora >= desde && h.Hora <= hasta).OrderBy(h => h.Hora).ToList()));
     }
+
+    /// <summary>Every cutoff the retention asked for, in order.</summary>
+    public List<DateTimeOffset> Cortes { get; } = [];
+
+    public Task<int> BorrarAnterioresAsync(DateTimeOffset antes, CancellationToken cancellationToken)
+    {
+        lock (sync)
+        {
+            Cortes.Add(antes);
+            var viejas = Horas.Keys.Where(h => h < antes).ToList();
+            foreach (var h in viejas) Horas.Remove(h);
+            return Task.FromResult(viejas.Count);
+        }
+    }
 }
 
 /// <summary>S30 C4: <c>GET /api/public/clima/pronostico</c> from the hourly Open-Meteo series stored at each poll.</summary>

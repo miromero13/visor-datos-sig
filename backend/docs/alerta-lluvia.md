@@ -53,6 +53,15 @@ horaria de cada sondeo (S30 C4, ver abajo).
 - `GET /api/public/clima/pronostico` sirve las horas guardadas después de `ahora − 6 h` y
   hasta `ahora + 12 h` tal como están (sin rellenar huecos). Con `HorasObservadas` menor que 6
   o `HorasPronostico` menor que 12 la serie es más corta.
+- **Retención**: `RetencionLluviaHorariaHostedService` (registrado por `AddAlertaLluvia`, único
+  dueño del borrado) borra cada hora las filas con `Hora` anterior a
+  `ahora − AlertaLluvia__RetencionHorariaDias` días (30 por defecto; de 1 a 3650, un valor fuera
+  de rango usa el de por defecto). La hora justo en el corte se conserva. Corre aunque el sondeo
+  automático esté desactivado; la primera pasada es una hora después del arranque y un fallo se
+  registra en el log y se reintenta en la pasada siguiente. Con el mínimo de un día nunca borra
+  horas de la ventana de `GET /api/public/clima/pronostico` (últimas 6 h) ni de la
+  `lluviaObservada` de `GET /api/sala/linea-tiempo` en su ventana por defecto (últimas 6 h); una
+  ventana de la línea de tiempo más vieja que la retención devuelve `lluviaObservada` vacía.
 
 ## Lista priorizada y órdenes preventivas
 
