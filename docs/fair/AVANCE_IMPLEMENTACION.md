@@ -1,7 +1,7 @@
 # Avance de la implementación de Alerta Cruceña
 
-Estado al 2026-12-09 (tercera tanda) de la implementación del plan `docs/fair/PLAN_IMPLEMENTACION_FERIA.md` (D1–D43).
-Todo el trabajo está en la rama `main`. Este documento resume qué está hecho, qué falta y qué depende de una persona.
+Estado al 2026-12-10 (Sala de situación segunda etapa S31 + ruteo híbrido unificado) de la implementación del plan `docs/fair/PLAN_IMPLEMENTACION_FERIA.md` (D1–D43) y `docs/fair/PLAN_SALA_SITUACION.md` (§7 fases 9–18, D5–D15).
+Todo el trabajo está integrado y verificado en la rama `main` (pendiente `git push origin main` y cargas operativas en servidor). Este documento resume qué está hecho, qué falta y qué depende de una persona.
 
 ## 1. Resumen
 
@@ -32,7 +32,7 @@ Todo el trabajo está en la rama `main`. Este documento resume qué está hecho,
 | `alerta-crusena/` | App Android "Alerta Cruceña" (Kotlin, Compose, MapLibre Native) | Nuevo |
 | `engine/` | Motor geoespacial en Rust y sus enlaces | Nuevo |
 | `analysis/` | Procesamiento en Python: Sentinel, población, susceptibilidad | Nuevo |
-| `ScriptDatabase/` | Scripts SQL 01–19 (11 en adelante son de Alerta Cruceña) | Ampliado |
+| `ScriptDatabase/` | Scripts SQL 01–27 (11 en adelante son de Alerta Cruceña; 25 prioridad por tipo, 26 barrios OSM, 27 código de cuadrilla) | Ampliado |
 | `docs/fair/` | Plan, este avance, contrato de la red vial, borradores legales, operación (`operacion/`) | Ampliado |
 | `scripts/ops/` | Respaldo, prueba de restauración, restauración y carga de datos en producción | Nuevo |
 | `design/` | Propuestas de diseño y diagramas de arquitectura y despliegue | Existente |
@@ -86,7 +86,7 @@ Estado: **Hecho** · **Parcial** (lo que falta está en la nota) · **Pendiente*
 | Ruta por la API (.NET + Rust) | 2,7 ms de mediana |
 | Recálculo en el navegador con un tramo bloqueado | 1,95 ms de mediana |
 | Población (WorldPop 2026, 100 m) | 2257 hexágonos H3 res 9, unas 1,50 millones de personas |
-| Pruebas | Backend 621 (+36 solo en CI), web 271, motor Rust 108, app Alerta 236 en la JVM (+91 en emulador), GeoIT 8, análisis 103 |
+| Pruebas | Backend 1025 (+56 solo en CI), web 751, motor Rust 112, app Alerta JVM ok, GeoIT JVM ok, análisis 149 |
 | Servicios de emergencia (OSM, 2026-12-07) | 57 hospitales y 6 estaciones de bomberos en el área de cobertura |
 | Accesibilidad en la API (grafo real) | 3 ms sin restricciones; 5,7 ms con un tramo bloqueado |
 
