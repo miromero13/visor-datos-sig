@@ -286,6 +286,17 @@ MapLibre Native con `https://maps.devhooh.com/styles/bright.json` en modo claro 
 tema se recarga el estilo y las capas propias). La atribución «© OpenStreetMap contributors · © OpenMapTiles» se muestra siempre sobre el
 mapa.
 
+En modo oscuro todos los mapas de la app (Ciudadano, reporte, lugares, navegación y Cuadrilla en Turno y Manos libres;
+todos usan `AlertaMap`) llevan el mismo ajuste que la Sala de la web (S35, `ajustarEstiloOscuroSala`): avenidas,
+anillos y autopistas más claras y gruesas, y nombres de barrios (`suburb`, `neighbourhood`) más legibles. La app descarga
+`dark.json` de maps.devhooh.com, lo ajusta en el teléfono (`map/EstiloOscuroSala.kt`, función pura JSON → JSON) y lo
+carga con `Style.Builder().fromJson`; las teselas, letras e íconos siguen saliendo del servidor, que no se modifica
+(D11). `map/EstiloMapaRepository.kt` guarda el estilo crudo en memoria y en la caché de la app
+(`cache/mapa/estilo-oscuro.json`): durante 15 minutos no se vuelve a pedir; después se revalida con `If-None-Match`
+(ETag) y, si la red falla, se usa la copia aunque esté vencida. Sin copia, o si la descarga, el ajuste o la carga del
+JSON fallan, se carga la URL `https://maps.devhooh.com/styles/dark.json` tal cual. El modo claro no cambia. Las pruebas
+usan copias de `map-server/styles/dark.json` y `bright.json` en `app/src/test/resources/map-styles/`.
+
 Encima se dibujan, al detenerse la cámara, los incidentes **Validado o Derivado vigentes** de la vista
 (`GET /api/public/incidentes?bbox=minLon,minLat,maxLon,maxLat`, color por categoría; al tocarlos se ve el tipo, el
 estado o «Derivado a …» y la vigencia) y la ruta segura. Nunca un reporte pendiente (D24, D25).

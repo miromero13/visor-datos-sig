@@ -52,6 +52,17 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+
+/** Acceso al estilo del mapa base desde el composable (que no tiene ViewModel propio). */
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface EstiloMapaEntryPoint {
+    fun estiloMapa(): EstiloMapaRepository
+}
 
 /** Lo que se dibuja sobre el mapa base: incidentes validados (D24), la ruta segura y el incidente elegido. */
 data class MapOverlays(
@@ -128,6 +139,12 @@ fun AlertaMap(
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var failed by remember { mutableStateOf(false) }
+    // S35: si MapLibre no pudo con el JSON ajustado, este mapa vuelve a la URL del servidor.
+    var cargandoJson by remember { mutableStateOf(false) }
+    var fallaJson by remember { mutableStateOf(false) }
+    val estilos = remember(context) {
+        runCatching { EntryPointAccessors.fromApplication(context.applicationContext, EstiloMapaEntryPoint::class.java).estiloMapa() }.getOrNull()
+    }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     val idle by rememberUpdatedState(onCameraIdle)
@@ -140,7 +157,7 @@ fun AlertaMap(
     val mapView = remember {
         MapView(context).apply {
             onCreate(Bundle())
-            addOnDidFailLoadingMapListener { failed = true }
+            addOnDidFailLoadingMapListener { if (cargandoJson) fallaJson = true else failed = true }
             addOnDidFinishLoadingStyleListener { failed = false }
             getMapAsync { m ->
                 m.uiSettings.isAttributionEnabled = false
@@ -196,16 +213,23 @@ fun AlertaMap(
     }
 
     // Estilo claro u oscuro según el tema (S22); al cambiar de tema se recarga y se vuelven a agregar las capas.
+    // En oscuro, el dark.json del servidor con el ajuste de la Sala (S35); si no se puede, la URL del servidor.
     val oscuro = LocalAlertaColors.current.oscuro
     val themedStyle = MapDefaults.styleFor(styleUrl, oscuro)
-    LaunchedEffect(map, themedStyle) {
+    LaunchedEffect(map, themedStyle, fallaJson) {
         val m = map ?: return@LaunchedEffect
         if (!MapDefaults.isAllowedStyle(themedStyle)) {
             failed = true
             return@LaunchedEffect
         }
+        val fuente = if (fallaJson) EstiloMapa.Url(themedStyle) else estilos?.estilo(themedStyle) ?: EstiloMapa.Url(themedStyle)
         style = null
-        m.setStyle(Style.Builder().fromUri(themedStyle)) { loaded ->
+        cargandoJson = fuente is EstiloMapa.Json
+        val builder = when (fuente) {
+            is EstiloMapa.Json -> Style.Builder().fromJson(fuente.json)
+            is EstiloMapa.Url -> Style.Builder().fromUri(fuente.url)
+        }
+        m.setStyle(builder) { loaded ->
             addOverlayLayers(loaded, oscuro, context.resources.displayMetrics.density)
             style = loaded
         }

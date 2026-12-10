@@ -19,6 +19,9 @@ import com.visordatossig.alerta.network.MapServerApi
 import com.visordatossig.alerta.location.FusedLocationProvider
 import com.visordatossig.alerta.location.LocationProvider
 import com.visordatossig.alerta.map.PublicIncidentsRepository
+import com.visordatossig.alerta.map.ArchivoEstiloDisco
+import com.visordatossig.alerta.map.EstiloMapaRepository
+import com.visordatossig.alerta.map.OkHttpEstiloRed
 import com.visordatossig.alerta.report.AlertaDatabase
 import com.visordatossig.alerta.report.CatalogRepository
 import com.visordatossig.alerta.report.PendingReportDao
@@ -191,6 +194,12 @@ object AppModule {
     @Singleton
     fun provideIncidentesApi(@Named(AUTHED) client: OkHttpClient, config: AppConfig, json: Json): IncidentesApi =
         retrofit(client, config, json).create(IncidentesApi::class.java)
+
+    /** Estilo del mapa base (S35): el oscuro del servidor, ajustado en el teléfono, con copia en la caché de la app. */
+    @Provides
+    @Singleton
+    fun provideEstiloMapaRepository(@ApplicationContext context: Context, @Named(PLAIN) client: OkHttpClient): EstiloMapaRepository =
+        EstiloMapaRepository(OkHttpEstiloRed(client), ArchivoEstiloDisco(java.io.File(context.cacheDir, "mapa/estilo-oscuro.json")))
 
     /** Photon y OSRM de maps.devhooh.com: cliente sin sesión (el token nunca sale hacia el servidor de mapas). */
     @Provides
