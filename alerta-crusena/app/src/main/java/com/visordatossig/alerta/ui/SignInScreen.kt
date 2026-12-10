@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -58,7 +59,7 @@ fun SignInScreen(state: AppState.SignedOut, googleConfigured: Boolean, onSignIn:
             .background(Brush.verticalGradient(listOf(colors.acentoSuave, scheme.background, scheme.background)))
             .safeDrawingPadding()
     ) {
-        BotonTema(Modifier.align(Alignment.TopEnd).padding(8.dp), tint = scheme.onSurface)
+        BotonTema(Modifier.align(Alignment.TopEnd).zIndex(1f).padding(8.dp), tint = scheme.onSurface)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),

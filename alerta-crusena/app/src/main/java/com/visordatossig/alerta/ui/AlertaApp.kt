@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -72,7 +73,7 @@ fun AlertaApp(viewModel: SessionViewModel = hiltViewModel()) {
 @Composable
 private fun CenteredProgress() {
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-        BotonTema(Modifier.align(Alignment.TopEnd).padding(8.dp), tint = MaterialTheme.colorScheme.onSurface)
+        BotonTema(Modifier.align(Alignment.TopEnd).zIndex(1f).padding(8.dp), tint = MaterialTheme.colorScheme.onSurface)
         Column(
             Modifier.fillMaxSize().semantics { liveRegion = LiveRegionMode.Polite },
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
@@ -88,7 +89,7 @@ private fun CenteredProgress() {
 @Composable
 private fun UnavailableScreen(message: String, onRetry: () -> Unit, onSignOut: () -> Unit) {
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-        BotonTema(Modifier.align(Alignment.TopEnd).padding(8.dp), tint = MaterialTheme.colorScheme.onSurface)
+        BotonTema(Modifier.align(Alignment.TopEnd).zIndex(1f).padding(8.dp), tint = MaterialTheme.colorScheme.onSurface)
         Column(
             Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
