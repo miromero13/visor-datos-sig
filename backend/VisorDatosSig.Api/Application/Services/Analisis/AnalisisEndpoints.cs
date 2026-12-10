@@ -76,6 +76,7 @@ public static class AnalisisEndpoints
         services.TryAddSingleton<IEscenarioRepository, SqlEscenarioRepository>();
         services.TryAddSingleton<DatosAnalisis>();
         services.TryAddSingleton<AccesibilidadService>();
+        services.AddCatalogoExterno(configuration);
         return services;
     }
 

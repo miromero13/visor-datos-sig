@@ -316,6 +316,18 @@ export AlertaLluvia__DesactualizadoHoras=3
 # Radio en metros para asociar sumideros/canales con tramos de alta susceptibilidad (10 a 2000). Opcional; por defecto 100. No es secreto.
 export AlertaLluvia__RadioDrenajeMetros=100
 
+# --- Catálogo externo de servicios (Overpass / Nominatim) y expansión H3 ---
+# URL del intérprete de Overpass API para sincronizar servicios desde OpenStreetMap. Opcional; por defecto https://overpass-api.de/api/interpreter. No es secreto.
+export CatalogoExterno__OverpassUrl=https://overpass-api.de/api/interpreter
+# URL base de Nominatim para geocodificación inversa de direcciones. Opcional; por defecto https://nominatim.openstreetmap.org. No es secreto.
+export CatalogoExterno__NominatimUrl=https://nominatim.openstreetmap.org
+# Identificador User-Agent enviado a Overpass y Nominatim (exigido por política de uso de OSM). Opcional; por defecto AlertaCrucena-VisorDatosSIG/1.0. No es secreto.
+export CatalogoExterno__UserAgent=AlertaCrucena-VisorDatosSIG/1.0
+# Segundos de espera por solicitud HTTP a Overpass o Nominatim (5 a 120). Opcional; por defecto 45. No es secreto.
+export CatalogoExterno__TimeoutSegundos=45
+# Cantidad máxima de hexágonos H3 permitidos por operación de expansión desde el panel (1 a 50000). Opcional; por defecto 5000. No es secreto.
+export CatalogoExterno__MaxHexagonosPorExpansion=5000
+
 # --- Retención de fotos ---
 # Segundos entre pasadas de borrado de fotos vencidas (1 a 604800). Opcional; por defecto 3600. No es secreto.
 export Retencion__IntervaloSegundos=3600

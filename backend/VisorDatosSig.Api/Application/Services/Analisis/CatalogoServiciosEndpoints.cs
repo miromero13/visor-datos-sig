@@ -163,6 +163,8 @@ public static class CatalogoServiciosEndpoints
 
     public static IEndpointRouteBuilder MapCatalogoServiciosYHexagonos(this IEndpointRouteBuilder app)
     {
+        app.MapCatalogoExterno();
+
         // ---- Público ----
 
         app.MapGet("/api/public/tipos-servicio", (DatosAnalisis datos, ILogger<AccesibilidadService> logger, CancellationToken ct) =>

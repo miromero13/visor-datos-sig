@@ -244,6 +244,22 @@ export AlertaLluvia__DesactualizadoHoras=3
 # defecto 100. No es secreto.
 export AlertaLluvia__RadioDrenajeMetros=100
 
+# --- Variables del host que interpola compose.yaml: api, catálogo externo OSM y expansión H3 ---
+# URL del intérprete de Overpass API para sincronizar servicios desde OpenStreetMap. Opcional; por defecto
+# https://overpass-api.de/api/interpreter. No es secreto.
+export CatalogoExterno__OverpassUrl=https://overpass-api.de/api/interpreter
+# URL base de Nominatim para geocodificación inversa de direcciones. Opcional; por defecto
+# https://nominatim.openstreetmap.org. No es secreto.
+export CatalogoExterno__NominatimUrl=https://nominatim.openstreetmap.org
+# Identificador User-Agent enviado a Overpass y Nominatim (política de uso de OSM). Opcional; por defecto
+# AlertaCrucena-VisorDatosSIG/1.0. No es secreto.
+export CatalogoExterno__UserAgent=AlertaCrucena-VisorDatosSIG/1.0
+# Segundos de espera por solicitud HTTP a Overpass o Nominatim (5 a 120). Opcional; por defecto 45. No es secreto.
+export CatalogoExterno__TimeoutSegundos=45
+# Cantidad máxima de hexágonos H3 por operación de expansión desde el panel (1 a 50000). Opcional; por defecto 5000.
+# No es secreto.
+export CatalogoExterno__MaxHexagonosPorExpansion=5000
+
 # --- Variables del host que interpola compose.yaml: argumentos de compilación de la web (frontend/Dockerfile) ---
 # Se incrustan en el bundle al compilar: cambiarlas exige reconstruir la imagen. Nunca llevan un secreto.
 # URL de la API. Opcional; por defecto https://api-sig.devhooh.com (api-alerta.devhooh.com llega al mismo servicio;

@@ -166,6 +166,12 @@ services:
       AlertaLluvia__TimeoutSegundos: ${AlertaLluvia__TimeoutSegundos:-}
       AlertaLluvia__DesactualizadoHoras: ${AlertaLluvia__DesactualizadoHoras:-}
       AlertaLluvia__RadioDrenajeMetros: ${AlertaLluvia__RadioDrenajeMetros:-}
+      # External public APIs (Overpass / Nominatim) and H3 expansion limits.
+      CatalogoExterno__OverpassUrl: ${CatalogoExterno__OverpassUrl:-}
+      CatalogoExterno__NominatimUrl: ${CatalogoExterno__NominatimUrl:-}
+      CatalogoExterno__UserAgent: ${CatalogoExterno__UserAgent:-}
+      CatalogoExterno__TimeoutSegundos: ${CatalogoExterno__TimeoutSegundos:-}
+      CatalogoExterno__MaxHexagonosPorExpansion: ${CatalogoExterno__MaxHexagonosPorExpansion:-}
     ports:
       - "127.0.0.1:${API_PORT:-5000}:8080"
     restart: unless-stopped
