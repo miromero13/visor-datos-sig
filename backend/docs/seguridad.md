@@ -185,13 +185,15 @@ log no debe guardarlo.
 Anónimo, sin límite de tasa y con `Cache-Control: no-store`. Responde siempre `200` mientras el proceso vive:
 
 ```json
-{ "estado": "ok", "listo": true, "baseDatos": true, "grafo": true }
+{ "estado": "ok", "listo": true, "baseDatos": true, "grafo": true, "almacenamiento": true }
 ```
 
 - `baseDatos`: `ISqlConnectionProbe` abre una conexión a SQL Server en a lo sumo 3 segundos; si falla, tarda más o
   falta la cadena de conexión, `false`. El motivo no sale en la respuesta (solo en el log, como metadatos del proveedor).
 - `grafo`: hay un grafo vial vigente cargado (`GrafoVigenteService`); sin él, las rutas responden 503.
-- `listo`: las dos anteriores.
+- `almacenamiento` (T47): el almacén de fotos responde. Con `Disco`, siempre `true`; con `S3`, un listado de a lo sumo
+  una clave bajo el prefijo en a lo sumo 3 segundos (endpoint, clave y bucket); el motivo de un fallo no sale.
+- `listo`: las tres anteriores.
 
 No devuelve versión, nombre de servidor, cadena de conexión, mensaje de excepción ni cuentas. Para el healthcheck del
 contenedor (la imagen no trae `curl` ni `wget`): `dotnet /app/VisorDatosSig.Api.dll --healthcheck [url]` pide

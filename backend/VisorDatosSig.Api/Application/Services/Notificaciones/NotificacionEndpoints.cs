@@ -54,7 +54,7 @@ public static class NotificacionEndpoints
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IOrdenCuadrillaObservador, NotificacionObservador>());
         services.AddHostedService<NotificacionHostedService>();
         // §14.2 retention: incident photos here; crew execution photos are added by AddAlertaCuadrillas (FotosDeEjecuciones).
-        services.TryAddSingleton<IncidenteFotoStore>();
+        services.AddAlmacenamientoFotos(configuration);
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IFuenteFotosVencidas, FotosDeIncidentes>());
         services.TryAddSingleton<RetencionFotosService>();
         services.AddHostedService<RetencionFotosHostedService>();

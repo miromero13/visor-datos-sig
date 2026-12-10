@@ -89,7 +89,7 @@ Commands below assume macOS/Linux and a .NET 10 SDK. ASP.NET Core does not load 
    dotnet run --project VisorDatosSig.Api/VisorDatosSig.Api.csproj
    ```
 
-   `GET /healthz` (anonymous) answers `{"estado":"ok","listo":…,"baseDatos":…,"grafo":…}` without any detail; inside
+   `GET /healthz` (anonymous) answers `{"estado":"ok","listo":…,"baseDatos":…,"grafo":…,"almacenamiento":…}` without any detail; inside
    the image, `dotnet VisorDatosSig.Api.dll --healthcheck` exits 0 when it answers (see `docs/seguridad.md`).
 
 ## Variables de entorno
@@ -97,7 +97,8 @@ Commands below assume macOS/Linux and a .NET 10 SDK. ASP.NET Core does not load 
 Lista completa de lo que lee la API (`backend/VisorDatosSig.Api`) y sus pruebas, en la forma de variable de entorno de
 .NET (`Seccion__Clave`; con `:` en user secrets u otro proveedor). El repositorio no versiona ningún
 `appsettings*.json`: todo llega por variables de entorno u otro proveedor normal de .NET. Detalle de cada módulo en
-`docs/` (`cuentas.md`, `ruteo.md`, `incidentes.md`, `notificaciones.md`, `seguridad.md`, `sqlserver-compose.md`).
+`docs/` (`cuentas.md`, `ruteo.md`, `incidentes.md`, `notificaciones.md`, `seguridad.md`, `sqlserver-compose.md`,
+`almacenamiento.md`).
 Los valores son ejemplos o marcadores: nunca escribas un secreto real en un archivo versionado.
 
 ```bash
@@ -201,7 +202,8 @@ export Ruteo__IntervaloRecargaSegundos=60
 export Ruteo__MaxTramosPorConsulta=200
 
 # --- Incidentes ---
-# Carpeta privada de las fotos de incidentes. Opcional; por defecto {ContentRoot}/uploads/incidentes. No es secreto.
+# Carpeta privada de las fotos de incidentes y ejecuciones (proveedor Disco; origen de --migrar-archivos-a-s3).
+# Opcional; por defecto {ContentRoot}/uploads/incidentes. No es secreto.
 export Incidentes__FotosPath=<ruta-a-la-carpeta-de-fotos>
 # Segundos entre pasadas que vencen incidentes Validados o Derivados. Opcional; por defecto 60. No es secreto.
 export Incidentes__IntervaloExpiracionSegundos=60
@@ -219,6 +221,31 @@ export Incidentes__IdempotenciaDias=7
 export RateLimits__Incidentes__PermitLimit=5
 # Ventana en segundos del límite de reportes. Opcional; por defecto 300. No es secreto.
 export RateLimits__Incidentes__WindowSeconds=300
+
+# --- Almacenamiento de fotos de incidentes y ejecuciones (T47; ver docs/almacenamiento.md) ---
+# Dónde se guardan las fotos de reportes y de ejecuciones de cuadrilla: Disco (la carpeta Incidentes__FotosPath) o S3
+# (un bucket S3 compatible, por ejemplo Garage). Opcional; por defecto Disco (vacío también es Disco). Con S3 y la
+# configuración incompleta o inválida la API no arranca (una línea fija, sin valores). No es secreto.
+export Almacenamiento__Proveedor=Disco
+# URL del API S3 (http o https), por ejemplo la red interna de Docker hacia Garage. Obligatoria con S3; sin valor por
+# defecto. No es secreto.
+export Almacenamiento__S3__Endpoint=<url-del-api-s3>
+# Región con la que se firman las peticiones. Opcional; por defecto garage. No es secreto.
+export Almacenamiento__S3__Region=garage
+# Bucket privado de las fotos. Obligatoria con S3; sin valor por defecto. No es secreto.
+export Almacenamiento__S3__Bucket=<nombre-del-bucket>
+# Prefijo de las claves; las fotos van en {Prefijo}incidentes/. Opcional; por defecto alerta/. No es secreto.
+export Almacenamiento__S3__Prefijo=alerta/
+# Id de la clave de acceso S3. Obligatoria con S3 (o su variante _FILE); sin valor por defecto. Secreto.
+export Almacenamiento__S3__AccessKey=<secreto>
+# Ruta a un archivo con el id de la clave; gana sobre Almacenamiento__S3__AccessKey. Opcional; sin valor por defecto.
+# No es secreto (el archivo sí lo es).
+export Almacenamiento__S3__AccessKey_FILE=<ruta-al-archivo>
+# Clave secreta S3. Obligatoria con S3 (o su variante _FILE); sin valor por defecto. Secreto.
+export Almacenamiento__S3__SecretKey=<secreto>
+# Ruta a un archivo con la clave secreta; gana sobre Almacenamiento__S3__SecretKey. Opcional; sin valor por defecto.
+# No es secreto (el archivo sí lo es).
+export Almacenamiento__S3__SecretKey_FILE=<ruta-al-archivo>
 
 # --- Lugares guardados y notificaciones (FCM) ---
 # Lugares guardados por cuenta (1 a 1000). Opcional; por defecto 10. No es secreto.

@@ -138,6 +138,32 @@ export Incidentes__MaxAjusteMetros=50
 # Días que se recuerda cada Idempotency-Key (7 a 365). Opcional; por defecto 7. No es secreto.
 export Incidentes__IdempotenciaDias=7
 
+# --- Variables del host que interpola compose.yaml: api, almacenamiento de fotos (T47; backend/docs/almacenamiento.md) ---
+# Disco (volumen alerta-fotos-data) o S3 (bucket S3 compatible, por ejemplo Garage). Opcional; por defecto Disco (vacío
+# también es Disco). Con S3 y la configuración incompleta o inválida la API no arranca. No es secreto.
+export Almacenamiento__Proveedor=Disco
+# URL del API S3 alcanzable desde el contenedor api (http o https). Obligatoria con S3; sin valor por defecto. No es
+# secreto.
+export Almacenamiento__S3__Endpoint=<url-del-api-s3>
+# Región de firma. Opcional; por defecto garage. No es secreto.
+export Almacenamiento__S3__Region=garage
+# Bucket privado de las fotos. Obligatoria con S3; sin valor por defecto. No es secreto.
+export Almacenamiento__S3__Bucket=<nombre-del-bucket>
+# Prefijo de las claves (las fotos van en {Prefijo}incidentes/). Opcional; por defecto alerta/. No es secreto.
+export Almacenamiento__S3__Prefijo=alerta/
+# Id de la clave de acceso S3. Obligatoria con S3 (o su variante _FILE); sin valor por defecto. Secreto: solo en la
+# configuración del recurso de Coolify.
+export Almacenamiento__S3__AccessKey=<secreto>
+# Ruta a un archivo con el id de la clave (gana). Opcional; sin valor por defecto. No es secreto (el archivo sí lo es y
+# tiene que estar montado en el contenedor api).
+export Almacenamiento__S3__AccessKey_FILE=<ruta-al-archivo>
+# Clave secreta S3. Obligatoria con S3 (o su variante _FILE); sin valor por defecto. Secreto: solo en la configuración
+# del recurso de Coolify.
+export Almacenamiento__S3__SecretKey=<secreto>
+# Ruta a un archivo con la clave secreta (gana). Opcional; sin valor por defecto. No es secreto (el archivo sí lo es y
+# tiene que estar montado en el contenedor api).
+export Almacenamiento__S3__SecretKey_FILE=<ruta-al-archivo>
+
 # --- Variables del host que interpola compose.yaml: api, lugares, notificaciones y retención ---
 # Lugares guardados por cuenta (1 a 1000). Opcional; por defecto 10. No es secreto.
 export Lugares__MaxPorCuenta=10

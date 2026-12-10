@@ -101,13 +101,13 @@ public sealed class IncidenteService(
             else if (await repositorio.InsertarConIdempotenciaAsync(incidente, new RegistroIdempotencia(idCuenta, idempotencia.Clave, idempotencia.Hash, id, ahora), desde, cancellationToken) is { } ganador)
             {
                 // A simultaneous request with the same key stored its incident first.
-                if (clave is not null) fotos.Borrar(clave);
+                if (clave is not null) await fotos.BorrarEnSilencioAsync(clave);
                 return await RepetidoAsync(ganador, idempotencia, cancellationToken);
             }
         }
         catch
         {
-            if (clave is not null) fotos.Borrar(clave);
+            if (clave is not null) await fotos.BorrarEnSilencioAsync(clave);
             throw;
         }
 

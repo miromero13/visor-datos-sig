@@ -28,12 +28,13 @@ public sealed class SaludTests
         }
     }
 
-    private static async Task<(IncidentesHost Host, FakeProbe Probe)> Start(string? grafo = "dos_caminos", TimeSpan? limite = null)
+    private static async Task<(IncidentesHost Host, FakeProbe Probe)> Start(string? grafo = "dos_caminos", TimeSpan? limite = null, FakeClienteS3? s3 = null)
     {
         var probe = new FakeProbe();
-        var host = await IncidentesHost.StartAsync(grafo, extra: (s, _) =>
+        var host = await IncidentesHost.StartAsync(grafo, settings: s3 is null ? null : FotosEnS3Tests.S3, extra: (s, _) =>
         {
             s.AddSingleton<ISqlConnectionProbe>(probe);
+            if (s3 is not null) s.AddSingleton<IClienteS3>(s3);
             s.AddSalud(limite);
         }, extraMap: app => app.MapSalud());
         await host.Grafos.RecargarAsync();
@@ -57,9 +58,34 @@ public sealed class SaludTests
         var (host, probe) = await Start();
         await using var _ = host;
         var body = await Get(host);
-        Assert.Equal(["estado", "listo", "baseDatos", "grafo"], Claves(body));
+        Assert.Equal(["estado", "listo", "baseDatos", "grafo", "almacenamiento"], Claves(body));
         Assert.Equal(("ok", true, true, true), (body.GetProperty("estado").GetString(), body.GetProperty("listo").GetBoolean(), body.GetProperty("baseDatos").GetBoolean(), body.GetProperty("grafo").GetBoolean()));
+        Assert.True(body.GetProperty("almacenamiento").GetBoolean()); // disk provider (default)
         Assert.Equal(1, probe.Llamadas);
+    }
+
+    [Fact]
+    public async Task An_S3_bucket_that_does_not_answer_is_reported_as_not_ready_without_detail()
+    {
+        var s3 = new FakeClienteS3();
+        var (host, _) = await Start(s3: s3);
+        await using var _ = host;
+        var body = await Get(host);
+        Assert.Equal((true, true), (body.GetProperty("listo").GetBoolean(), body.GetProperty("almacenamiento").GetBoolean()));
+
+        s3.Accesible = false;
+        body = await Get(host);
+        Assert.Equal((false, true, false), (body.GetProperty("listo").GetBoolean(), body.GetProperty("baseDatos").GetBoolean(), body.GetProperty("almacenamiento").GetBoolean()));
+        Assert.DoesNotContain("garage", body.GetRawText());
+        Assert.DoesNotContain("secret", body.GetRawText());
+    }
+
+    [Fact]
+    public async Task The_photo_migration_command_refuses_an_incomplete_S3_configuration()
+    {
+        var (codigo, salida, error) = await Cli("--migrar-archivos-a-s3");
+        Assert.Equal((1, ""), (codigo, salida));
+        Assert.Equal("La migración necesita la configuración completa del bucket. Faltan: Almacenamiento__S3__Endpoint, Almacenamiento__S3__Bucket, Almacenamiento__S3__AccessKey, Almacenamiento__S3__SecretKey." + Environment.NewLine, error);
     }
 
     [Fact]

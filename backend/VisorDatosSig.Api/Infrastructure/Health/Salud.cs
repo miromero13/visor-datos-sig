@@ -6,8 +6,9 @@ public sealed record SaludOptions(TimeSpan LimiteBaseDatos);
 
 /// <summary>
 /// <c>GET /healthz</c> (T35, anonymous): the process answers (liveness, always 200 while it runs) plus readiness flags,
-/// <c>baseDatos</c> (SQL Server opens a connection within the limit) and <c>grafo</c> (a current road graph is loaded);
-/// <c>listo</c> is both. No message, version, server name or exception is returned. <c>--healthcheck</c> is the command
+/// <c>baseDatos</c> (SQL Server opens a connection within the limit), <c>grafo</c> (a current road graph is loaded) and
+/// <c>almacenamiento</c> (the photo store answers: always true on disk; with S3 one listing of at most one key within the
+/// limit, T47); <c>listo</c> is all three. No message, version, server name or exception is returned. <c>--healthcheck</c> is the command
 /// the API image uses for a Compose healthcheck (the image has no curl or wget). See <c>backend/docs/seguridad.md</c>.
 /// </summary>
 public static class Salud
@@ -30,8 +31,9 @@ public static class Salud
         {
             var baseDatos = await BaseDatosAsync(probe, options.LimiteBaseDatos, cancellationToken);
             var grafo = services.GetService<GrafoVigenteService>()?.Estado is not null;
+            var almacenamiento = await AlmacenamientoAsync(services.GetService<IAlmacenArchivos>(), options.LimiteBaseDatos, cancellationToken);
             context.Response.Headers.CacheControl = "no-store";
-            return Results.Json(new { estado = "ok", listo = baseDatos && grafo, baseDatos, grafo });
+            return Results.Json(new { estado = "ok", listo = baseDatos && grafo && almacenamiento, baseDatos, grafo, almacenamiento });
         }).AllowAnonymous();
         return app;
     }
@@ -47,6 +49,21 @@ public static class Salud
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // Timeout, missing configuration or any failure: not ready. The probe already logs provider metadata.
+            return false;
+        }
+    }
+
+    private static async Task<bool> AlmacenamientoAsync(IAlmacenArchivos? almacen, TimeSpan limite, CancellationToken cancellationToken)
+    {
+        if (almacen is null) return true;
+        using var corte = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        corte.CancelAfter(limite);
+        try
+        {
+            return await almacen.ListoAsync(corte.Token).WaitAsync(limite, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
             return false;
         }
     }

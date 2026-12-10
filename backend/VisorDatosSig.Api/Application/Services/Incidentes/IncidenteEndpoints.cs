@@ -49,7 +49,8 @@ public static class IncidenteEndpoints
         services.TryAddSingleton<AuthAuditService>();
         // SQL Server storage (script 14). Tests register an in-memory implementation before calling this method.
         services.TryAddSingleton<IIncidenteRepository, SqlIncidenteRepository>();
-        services.TryAddSingleton<IncidenteFotoStore>();
+        // T47: photos in the folder (default) or in the S3 bucket (Almacenamiento__Proveedor=S3).
+        services.AddAlmacenamientoFotos(configuration);
         services.TryAddSingleton<OperacionConexiones>();
         services.TryAddSingleton<IOperacionEventos, SignalROperacionEventos>();
         services.TryAddSingleton<IncidenteService>();
@@ -333,10 +334,10 @@ public static class IncidenteEndpoints
             {
                 var incidente = await repositorio.ObtenerAsync(id, cancellationToken);
                 if (incidente is null) return Problem(404, "El incidente no existe.");
-                if (!incidente.TieneFoto || fotos.Buscar(incidente.FotoClave!) is not { } foto) return Problem(404, "El incidente no tiene foto.");
+                if (!incidente.TieneFoto || await fotos.BuscarAsync(incidente.FotoClave!, cancellationToken) is not { } foto) return Problem(404, "El incidente no tiene foto.");
                 context.Response.Headers.XContentTypeOptions = "nosniff";
                 context.Response.Headers.CacheControl = "private, no-store";
-                return Results.File(foto.Path, foto.ContentType);
+                return Results.File(foto.Contenido, foto.ContentType);
             }))
             .RequireAuthorization(ApiAuthentication.AlertaEquipoPolicy);
 

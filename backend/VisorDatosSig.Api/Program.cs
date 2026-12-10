@@ -23,6 +23,15 @@ if (args.Length > 0 && args[0] == AdministradorInicial.Comando)
     return;
 }
 
+if (args.Length > 0 && args[0] == MigracionFotosS3.Comando)
+{
+    // T47: one-off copy of the disk photos (Incidentes__FotosPath) to the S3 bucket (Almacenamiento__S3__*). Idempotent;
+    // never deletes disk files; prints counts only.
+    var migracionBuilder = WebApplication.CreateBuilder(args.Skip(1).ToArray());
+    Environment.ExitCode = await MigracionFotosS3.RunAsync(migracionBuilder.Configuration, migracionBuilder.Environment.ContentRootPath, Console.Out, Console.Error);
+    return;
+}
+
 if (args.Length > 0 && args[0] == "--migrate-database")
 {
     string? specificScript = null;
@@ -111,6 +120,12 @@ try
 {
 var builder = WebApplication.CreateBuilder(args);
 containerSettings?.ApplyConfiguration(builder.Configuration);
+// T47: Almacenamiento__Proveedor=S3 with an incomplete or invalid bucket configuration stops the API with one fixed line.
+if (!await AlmacenamientoOptions.ValidarInicioAsync(builder.Configuration, Console.Error))
+{
+    Environment.ExitCode = 1;
+    return;
+}
 builder.Services.AddAntiforgery();
 builder.Services.AddMapResponseCompression();
 builder.Services.AddApiCors(builder.Configuration, builder.Environment);

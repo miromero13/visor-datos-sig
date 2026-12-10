@@ -18,8 +18,8 @@ public interface IFuenteFotosVencidas
 {
     string Nombre { get; }
     Task<IReadOnlyList<FotoVencida>> ListarAsync(DateTimeOffset limite, int maximo, CancellationToken cancellationToken);
-    /// <summary>Deletes the file from the private store; a missing file is not an error.</summary>
-    void BorrarArchivo(FotoVencida foto);
+    /// <summary>Deletes the file from the private store (folder or bucket); a missing file is not an error.</summary>
+    Task BorrarArchivoAsync(FotoVencida foto, CancellationToken cancellationToken);
     Task<bool> MarcarEliminadaAsync(FotoVencida foto, DateTimeOffset ahora, CancellationToken cancellationToken);
 }
 
@@ -44,7 +44,7 @@ public sealed class FotosDeIncidentes(IIncidenteFotosRepository repositorio, Inc
 {
     public string Nombre => "incidentes";
     public Task<IReadOnlyList<FotoVencida>> ListarAsync(DateTimeOffset limite, int maximo, CancellationToken cancellationToken) => repositorio.ListarVencidasAsync(limite, maximo, cancellationToken);
-    public void BorrarArchivo(FotoVencida foto) => store.Borrar(foto.Clave);
+    public Task BorrarArchivoAsync(FotoVencida foto, CancellationToken cancellationToken) => store.BorrarAsync(foto.Clave, cancellationToken);
     public Task<bool> MarcarEliminadaAsync(FotoVencida foto, DateTimeOffset ahora, CancellationToken cancellationToken) => repositorio.MarcarFotoEliminadaAsync(foto.Id, ahora, cancellationToken);
 }
 
@@ -75,7 +75,7 @@ public sealed class RetencionFotosService(IEnumerable<IFuenteFotosVencidas> fuen
                 {
                     try
                     {
-                        fuente.BorrarArchivo(foto);
+                        await fuente.BorrarArchivoAsync(foto, cancellationToken);
                         if (await fuente.MarcarEliminadaAsync(foto, ahora, cancellationToken)) borradas++;
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)

@@ -193,10 +193,10 @@ public static class CuadrillaEndpoints
                     var orden = await repositorio.ObtenerOrdenAsync(ejecucion.IdOrden, cancellationToken);
                     if (ejecucion.IdCuenta != yo && orden?.IdCuenta != yo) return Problem(404, "La ejecución no existe.");
                 }
-                if (!ejecucion.TieneFoto || fotos.Buscar(ejecucion.FotoClave!) is not { } foto) return Problem(404, "La ejecución no tiene foto.");
+                if (!ejecucion.TieneFoto || await fotos.BuscarAsync(ejecucion.FotoClave!, cancellationToken) is not { } foto) return Problem(404, "La ejecución no tiene foto.");
                 context.Response.Headers.XContentTypeOptions = "nosniff";
                 context.Response.Headers.CacheControl = "private, no-store";
-                return Results.File(foto.Path, foto.ContentType);
+                return Results.File(foto.Contenido, foto.ContentType);
             }))
             .RequireAuthorization(ApiAuthentication.AlertaEquipoPolicy);
 
@@ -292,7 +292,7 @@ public sealed class FotosDeEjecuciones(ICuadrillaRepository repositorio, Inciden
 {
     public string Nombre => "ejecuciones";
     public Task<IReadOnlyList<FotoVencida>> ListarAsync(DateTimeOffset limite, int maximo, CancellationToken cancellationToken) => repositorio.ListarFotosVencidasAsync(limite, maximo, cancellationToken);
-    public void BorrarArchivo(FotoVencida foto) => store.Borrar(foto.Clave);
+    public Task BorrarArchivoAsync(FotoVencida foto, CancellationToken cancellationToken) => store.BorrarAsync(foto.Clave, cancellationToken);
     public Task<bool> MarcarEliminadaAsync(FotoVencida foto, DateTimeOffset ahora, CancellationToken cancellationToken) => repositorio.MarcarFotoEliminadaAsync(foto.Id, ahora, cancellationToken);
 }
 

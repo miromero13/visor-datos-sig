@@ -117,6 +117,17 @@ services:
       Incidentes__MaxPublicos: ${Incidentes__MaxPublicos:-}
       Incidentes__MaxAjusteMetros: ${Incidentes__MaxAjusteMetros:-}
       Incidentes__IdempotenciaDias: ${Incidentes__IdempotenciaDias:-}
+      # Photo storage (T47, backend/docs/almacenamiento.md): Disco (default, the volume above) or S3 (Garage). With S3
+      # and an incomplete configuration the API does not start. AccessKey/SecretKey are secrets: set them in Coolify.
+      Almacenamiento__Proveedor: ${Almacenamiento__Proveedor:-}
+      Almacenamiento__S3__Endpoint: ${Almacenamiento__S3__Endpoint:-}
+      Almacenamiento__S3__Region: ${Almacenamiento__S3__Region:-}
+      Almacenamiento__S3__Bucket: ${Almacenamiento__S3__Bucket:-}
+      Almacenamiento__S3__Prefijo: ${Almacenamiento__S3__Prefijo:-}
+      Almacenamiento__S3__AccessKey: ${Almacenamiento__S3__AccessKey:-}
+      Almacenamiento__S3__AccessKey_FILE: ${Almacenamiento__S3__AccessKey_FILE:-}
+      Almacenamiento__S3__SecretKey: ${Almacenamiento__S3__SecretKey:-}
+      Almacenamiento__S3__SecretKey_FILE: ${Almacenamiento__S3__SecretKey_FILE:-}
       # Saved places, notifications and photo retention.
       Lugares__MaxPorCuenta: ${Lugares__MaxPorCuenta:-}
       Notificaciones__AnillosH3: ${Notificaciones__AnillosH3:-}

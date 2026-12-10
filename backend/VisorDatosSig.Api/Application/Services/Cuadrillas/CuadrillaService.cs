@@ -152,10 +152,10 @@ public sealed class CuadrillaService(
         }
         catch
         {
-            if (clave is not null) fotos.Borrar(clave);
+            if (clave is not null) await fotos.BorrarEnSilencioAsync(clave);
             throw;
         }
-        if (registro.Estado != ResultadoRegistroEjecucion.Creada && clave is not null) fotos.Borrar(clave);
+        if (registro.Estado != ResultadoRegistroEjecucion.Creada && clave is not null) await fotos.BorrarEnSilencioAsync(clave);
 
         switch (registro.Estado)
         {

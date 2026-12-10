@@ -72,7 +72,8 @@ incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intent
 - **Fotos** (PT-19): JPEG, PNG o WebP reconocidos por su estructura, máximo 20 MB,
   reescritos sin EXIF/GPS, XMP ni comentarios (`EvidenceImage`, S2). Se guardan en
   `Incidentes__FotosPath` (por defecto `{ContentRoot}/uploads/incidentes`, dentro del
-  volumen de `/app/uploads`), modo 0640, nunca servidas como estáticos. El trabajo de
+  volumen de `/app/uploads`), modo 0640, nunca servidas como estáticos; con
+  `Almacenamiento__Proveedor=S3` van a un bucket privado (ver `almacenamiento.md`). El trabajo de
   retención (PT-29, Etapa 8, ver `notificaciones.md`) borra el archivo a los 90 días y
   marca `FotoEliminadaEn`; el incidente y su cuenta se conservan (D19, V16).
 - **Eliminación de cuenta** (D19, V21): el paso `IncidentesDeCuenta`
@@ -214,6 +215,7 @@ data: {
 ## Configuración en producción (solo nombres)
 
 - `Incidentes__FotosPath` (opcional; por defecto `{ContentRoot}/uploads/incidentes`).
+- `Almacenamiento__Proveedor` y `Almacenamiento__S3__*` (fotos en disco o en S3; ver `almacenamiento.md`).
 - Opcionales: `Incidentes__IntervaloExpiracionSegundos` (60),
   `Incidentes__FusionDistanciaMetros` (100), `Incidentes__FusionVentanaMinutos` (180),
   `Incidentes__MaxPublicos` (1000), `Incidentes__MaxAjusteMetros` (50),
