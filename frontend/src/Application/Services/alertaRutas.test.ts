@@ -10,50 +10,42 @@ const osrmOk = () => json(200, { code: "Ok", routes: [{ geometry: osrmLine, dist
 beforeEach(() => vi.stubEnv("VITE_MAP_SERVER_URL", "https://maps.devhooh.com"));
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
-describe("pedirRuta (plan §5.2)", () => {
-  it("asks OSRM from the browser, then confirms the geometry with POST /api/rutas (motor osrm)", async () => {
+describe("pedirRuta (motor Rust unificado + respaldo OSRM fuera de cobertura)", () => {
+  it("routes directly through POST /api/rutas with the Rust graph inside coverage without calling OSRM first", async () => {
+    const grafoLine = { type: "LineString", coordinates: [[-63.1821, -17.7834], [-63.17, -17.81], [-63.126, -17.832]] };
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(osrmOk())
-      .mockResolvedValueOnce(json(200, { data: { motor: "osrm", resultado: "Ruta", fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", ruta: null } }));
+      .mockResolvedValueOnce(json(200, { data: { motor: "grafo", resultado: "Ruta", fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", ruta: { geometria: grafoLine, distanciaM: 10500, duracionS: 930, tramos: [] } } }));
     vi.stubGlobal("fetch", fetchMock);
     const result = await pedirRuta(origen, destino);
-    expect(fetchMock.mock.calls[0][0]).toBe("https://maps.devhooh.com/osrm/route/v1/driving/-63.1821,-17.7834;-63.126,-17.832?overview=full&geometries=geojson");
-    const [url, init] = fetchMock.mock.calls[1];
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/rutas");
     expect(init.method).toBe("POST");
     expect(init.credentials).toBe("include");
-    expect(JSON.parse(init.body)).toEqual({ origen, destino, osrm: osrmLine, canal: "Web" });
-    expect(result).toEqual({ resultado: "Ruta", motor: "osrm", osrmRespondio: true, fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", ruta: { geometria: osrmLine, distanciaM: 9860, duracionS: 855 } });
+    expect(JSON.parse(init.body)).toEqual({ origen, destino, canal: "Web" });
+    expect(result).toEqual({ resultado: "Ruta", motor: "grafo", osrmRespondio: true, fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", ruta: { geometria: grafoLine, distanciaM: 10500, duracionS: 930 } });
   });
 
-  it("draws the graph route when a validated restriction is on the way (motor grafo)", async () => {
-    const grafoLine = { type: "LineString", coordinates: [[-63.1821, -17.7834], [-63.17, -17.81], [-63.126, -17.832]] };
-    vi.stubGlobal("fetch", vi.fn()
-      .mockResolvedValueOnce(osrmOk())
-      .mockResolvedValueOnce(json(200, { data: { motor: "grafo", resultado: "Ruta", fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", ruta: { geometria: grafoLine, distanciaM: 10500, duracionS: 930, tramos: [] } } })));
-    await expect(pedirRuta(origen, destino)).resolves.toEqual({ resultado: "Ruta", motor: "grafo", osrmRespondio: true, fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", ruta: { geometria: grafoLine, distanciaM: 10500, duracionS: 930 } });
-  });
-
-  it.each([429, 502])("calls the API with only origin and destination when OSRM answers %s (step 4)", async (status) => {
+  it("returns SinRuta without falling back to OSRM", async () => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(json(status, {}))
       .mockResolvedValueOnce(json(200, { data: { motor: "grafo", resultado: "SinRuta", fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", ruta: null } }));
     vi.stubGlobal("fetch", fetchMock);
-    await expect(pedirRuta(origen, destino)).resolves.toEqual({ resultado: "SinRuta", motor: "grafo", osrmRespondio: false, fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00" });
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ origen, destino, canal: "Web" });
+    await expect(pedirRuta(origen, destino)).resolves.toEqual({ resultado: "SinRuta", motor: "grafo", osrmRespondio: true, fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("returns FueraDeRed with the point and the distance to the nearest street", async () => {
+  it("returns FueraDeRed with the point and distance when both graph and OSRM fail", async () => {
     vi.stubGlobal("fetch", vi.fn()
-      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
-      .mockResolvedValueOnce(json(200, { data: { motor: "grafo", resultado: "FueraDeRed", fechaInstantaneaOsm: null, ruta: null, punto: "destino", nearest_cm: 41250 } })));
+      .mockResolvedValueOnce(json(200, { data: { motor: "grafo", resultado: "FueraDeRed", fechaInstantaneaOsm: null, ruta: null, punto: "destino", nearest_cm: 41250 } }))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch")));
     await expect(pedirRuta(origen, destino)).resolves.toEqual({ resultado: "FueraDeRed", motor: "grafo", osrmRespondio: false, fechaInstantaneaOsm: null, punto: "destino", nearestCm: 41250 });
   });
 
-  it("keeps the OSRM route and flags sinCoberturaIncidentes when outside graph coverage", async () => {
-    vi.stubGlobal("fetch", vi.fn()
-      .mockResolvedValueOnce(osrmOk())
-      .mockResolvedValueOnce(json(200, { data: { motor: "osrm", resultado: "Ruta", fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", ruta: null, sinCoberturaIncidentes: true, punto: "destino", nearest_cm: 41250 } })));
+  it("falls back to OSRM and flags sinCoberturaIncidentes when outside graph coverage", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json(200, { data: { motor: "grafo", resultado: "FueraDeRed", fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", ruta: null, punto: "destino", nearest_cm: 41250 } }))
+      .mockResolvedValueOnce(osrmOk());
+    vi.stubGlobal("fetch", fetchMock);
     await expect(pedirRuta(origen, destino)).resolves.toEqual({
       resultado: "Ruta",
       motor: "osrm",
@@ -63,21 +55,20 @@ describe("pedirRuta (plan §5.2)", () => {
       sinCoberturaIncidentes: true,
       puntoFuera: "destino",
     });
+    expect(fetchMock.mock.calls[1][0]).toBe("https://maps.devhooh.com/osrm/route/v1/driving/-63.1821,-17.7834;-63.126,-17.832?overview=full&geometries=geojson");
   });
 
   it("renews the session once on 401 and explains a lost session", async () => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(osrmOk())
       .mockResolvedValueOnce(json(401, {}))
       .mockResolvedValueOnce(json(401, {}));
     vi.stubGlobal("fetch", fetchMock);
     await expect(pedirRuta(origen, destino)).rejects.toThrow("Tu sesión venció. Ingresá con Google de nuevo para pedir rutas.");
-    expect(fetchMock.mock.calls[2][0]).toBe("/api/auth/alerta/refresh");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/auth/alerta/refresh");
   });
 
   it("shows the API detail on 503", async () => {
     vi.stubGlobal("fetch", vi.fn()
-      .mockResolvedValueOnce(osrmOk())
       .mockResolvedValueOnce(json(503, { detail: "El ruteo no está disponible: todavía no hay un grafo vial cargado. Volvé a intentar en unos minutos." })));
     await expect(pedirRuta(origen, destino)).rejects.toThrow("El ruteo no está disponible: todavía no hay un grafo vial cargado. Volvé a intentar en unos minutos.");
   });

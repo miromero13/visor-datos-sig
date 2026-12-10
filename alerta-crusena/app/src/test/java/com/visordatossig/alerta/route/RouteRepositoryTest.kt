@@ -60,40 +60,7 @@ class RouteRepositoryTest {
     private fun sentBody(): JsonObject = ApiJson.parseToJsonElement(api.takeRequest().body.readUtf8()).jsonObject
 
     @Test
-    fun osrmRouteIsVerifiedByTheApiAndKeptWhenNoRestrictionIsCrossed() = runTest {
-        maps.enqueue(osrmOk())
-        api.enqueue(rutaJson("""{"motor":"osrm","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null}"""))
-
-        val outcome = repository.route(origin, destination)
-
-        val osrmRequest = maps.takeRequest()
-        assertEquals("/osrm/route/v1/driving/-63.182100,-17.783400;-63.126000,-17.832000?overview=full&geometries=polyline6", osrmRequest.path)
-        assertNull("la sesión nunca va al servidor de mapas", osrmRequest.getHeader("Authorization"))
-        val request = api.takeRequest()
-        assertEquals("POST", request.method)
-        assertEquals("/api/rutas", request.path)
-        val body = ApiJson.parseToJsonElement(request.body.readUtf8()).jsonObject
-        assertEquals("App", body["canal"]!!.jsonPrimitive.content)
-        assertEquals(encode(osrmPoints), body["osrm"]!!.jsonPrimitive.content)
-        assertEquals(6, body["osrmPrecision"]!!.jsonPrimitive.int)
-        assertEquals(-17.7834, body["origen"]!!.jsonObject["lat"]!!.jsonPrimitive.double, 0.0)
-        assertEquals(-63.126, body["destino"]!!.jsonObject["lon"]!!.jsonPrimitive.double, 0.0)
-
-        outcome as RouteOutcome.Found
-        assertEquals("osrm", outcome.motor)
-        assertEquals(osrmPoints.size, outcome.geometry.size)
-        osrmPoints.zip(outcome.geometry).forEach { (a, b) ->
-            assertEquals(a.lat, b.lat, 1e-6)
-            assertEquals(a.lon, b.lon, 1e-6)
-        }
-        assertEquals(9860.2, outcome.distanceM!!, 0.0)
-        assertEquals("2026-12-07T21:21:35+00:00", outcome.osmSnapshot)
-        assertFalse(outcome.osrmUnavailable)
-    }
-
-    @Test
-    fun whenTheApiReroutesTheGraphGeometryIsDrawn() = runTest {
-        maps.enqueue(osrmOk())
+    fun insideCoverageRoutesDirectlyThroughTheApiGraphWithoutCallingOsrmFirst() = runTest {
         api.enqueue(
             rutaJson(
                 """{"motor":"grafo","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":{"geometria":{"type":"LineString",""" +
@@ -103,25 +70,38 @@ class RouteRepositoryTest {
 
         val outcome = repository.route(origin, destination) as RouteOutcome.Found
 
+        assertEquals(0, maps.requestCount)
+        val request = api.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/rutas", request.path)
+        val body = ApiJson.parseToJsonElement(request.body.readUtf8()).jsonObject
+        assertEquals("App", body["canal"]!!.jsonPrimitive.content)
+        assertFalse("sin osrm la API calcula siempre con el grafo Rust", body.containsKey("osrm"))
+        assertFalse(body.containsKey("osrmPrecision"))
+        assertEquals(-17.7834, body["origen"]!!.jsonObject["lat"]!!.jsonPrimitive.double, 0.0)
+        assertEquals(-63.126, body["destino"]!!.jsonObject["lon"]!!.jsonPrimitive.double, 0.0)
+
         assertEquals("grafo", outcome.motor)
         assertEquals(listOf(LatLon(-17.7834, -63.1821), LatLon(-17.8, -63.15), LatLon(-17.832, -63.126)), outcome.geometry)
         assertEquals(930.0, outcome.durationS!!, 0.0)
+        assertEquals("2026-12-07T21:21:35+00:00", outcome.osmSnapshot)
         assertFalse(outcome.osrmUnavailable)
+        assertFalse(outcome.withoutIncidentCoverage)
     }
 
     @Test
-    fun sinRutaIsReportedWithoutAnyLine() = runTest {
-        maps.enqueue(osrmOk())
+    fun sinRutaIsReportedWithoutAnyLineAndNeverFallsBackToOsrm() = runTest {
         api.enqueue(rutaJson("""{"motor":"grafo","resultado":"SinRuta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null}"""))
 
         assertEquals(RouteOutcome.NoRoute("2026-12-07T21:21:35+00:00", false), repository.route(origin, destination))
+        assertEquals(0, maps.requestCount)
         assertEquals("No hay ruta segura ahora. Probá más tarde.", RouteMessages.NO_ROUTE)
     }
 
     @Test
     fun fueraDeRedWithoutOsrmNamesThePoint() = runTest {
-        maps.enqueue(MockResponse().setResponseCode(502))
         api.enqueue(rutaJson("""{"motor":"grafo","resultado":"FueraDeRed","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"punto":"destino","nearest_cm":41000}"""))
+        maps.enqueue(MockResponse().setResponseCode(502))
 
         val outcome = repository.route(origin, destination)
 
@@ -130,29 +110,22 @@ class RouteRepositoryTest {
     }
 
     @Test
-    fun fueraDeRedOrSinCoberturaWithOsrmKeepsTripRouteWithCoverageNotice() = runTest {
-        // Backend nuevo: motor=osrm, resultado=Ruta, sinCoberturaIncidentes=true
-        maps.enqueue(osrmOk())
-        api.enqueue(rutaJson("""{"motor":"osrm","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"sinCoberturaIncidentes":true,"punto":"origen","nearest_cm":41000}"""))
-
-        val withFlag = repository.route(origin, destination) as RouteOutcome.Found
-        assertEquals("osrm", withFlag.motor)
-        assertTrue(withFlag.withoutIncidentCoverage)
-        assertEquals(RouteMessages.outsideCoverage("origen"), withFlag.coverageWarning)
-
-        // Respaldo defensivo: backend anterior devuelve FueraDeRed aunque OSRM sí respondió
-        maps.enqueue(osrmOk())
+    fun fueraDeRedFallsBackToOsrmWithCoverageNotice() = runTest {
         api.enqueue(rutaJson("""{"motor":"grafo","resultado":"FueraDeRed","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"punto":"destino","nearest_cm":41000}"""))
+        maps.enqueue(osrmOk())
 
         val fallback = repository.route(origin, destination) as RouteOutcome.Found
+        val osrmRequest = maps.takeRequest()
+        assertEquals("/osrm/route/v1/driving/-63.182100,-17.783400;-63.126000,-17.832000?overview=full&geometries=polyline6", osrmRequest.path)
+        assertNull("la sesión nunca va al servidor de mapas", osrmRequest.getHeader("Authorization"))
         assertEquals("osrm", fallback.motor)
         assertTrue(fallback.withoutIncidentCoverage)
         assertEquals(RouteMessages.outsideCoverage("destino"), fallback.coverageWarning)
+        assertEquals(9860.2, fallback.distanceM!!, 0.0)
     }
 
     @Test
     fun preferGraphSendsPreferirGrafoFlag() = runTest {
-        maps.enqueue(osrmOk())
         api.enqueue(
             rutaJson(
                 """{"motor":"grafo","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":{"geometria":{"type":"LineString",""" +
@@ -168,8 +141,8 @@ class RouteRepositoryTest {
 
     @Test
     fun unreachableApiPrefersLocalOfflineGraphThenFallsBackToOsrmWithoutCoverage() = runTest {
-        maps.enqueue(osrmOk())
         api.enqueue(MockResponse().setResponseCode(503).setBody(problemJson(503, "sin grafo")))
+        maps.enqueue(osrmOk())
         val offlineRoute = RouteOutcome.Found(listOf(origin, destination), "grafo", 9100.0, 810.0, null, false)
 
         val online = repository.route(origin, destination)
@@ -193,38 +166,10 @@ class RouteRepositoryTest {
     }
 
     @Test
-    fun osrmFailuresFallBackToTheApiWithoutGeometry() = runTest {
-        val failures = listOf(
-            MockResponse().setResponseCode(502),
-            MockResponse().setResponseCode(429),
-            MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START),
-            MockResponse().setBody("""{"code":"NoRoute","routes":[]}"""),
-        )
-        for (failure in failures) {
-            maps.enqueue(failure)
-            api.enqueue(
-                rutaJson(
-                    """{"motor":"grafo","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":{"geometria":{"type":"LineString",""" +
-                        """"coordinates":[[-63.1821,-17.7834],[-63.126,-17.832]]},"distanciaM":9000.0,"duracionS":800.0,"tramos":[]}}"""
-                )
-            )
-
-            val outcome = repository.route(origin, destination) as RouteOutcome.Found
-
-            val body = sentBody()
-            assertFalse("sin osrm la API calcula con el grafo", body.containsKey("osrm"))
-            assertFalse(body.containsKey("osrmPrecision"))
-            assertEquals("App", body["canal"]!!.jsonPrimitive.content)
-            assertEquals("grafo", outcome.motor)
-            assertTrue(outcome.osrmUnavailable)
-        }
-    }
-
-    @Test
     fun apiErrorsKeepTheirDetail() = runTest {
-        maps.enqueue(osrmOk())
         val detail = "El ruteo no está disponible: todavía no hay un grafo vial cargado. Volvé a intentar en unos minutos."
         api.enqueue(MockResponse().setResponseCode(503).setBody(problemJson(503, detail)))
+        maps.enqueue(osrmOk())
 
         // 503: la API no puede rutear ahora; el equipo calcula en el teléfono con la copia sin conexión (D43).
         assertEquals(RouteOutcome.Error(detail, osrmUnavailable = false, unreachable = true), repository.route(origin, destination))
@@ -232,16 +177,16 @@ class RouteRepositoryTest {
 
     @Test
     fun withoutConnectionToTheApiTheErrorIsMarkedUnreachable() = runTest {
-        maps.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
         api.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        maps.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
         assertEquals(
             RouteOutcome.Error(com.visordatossig.alerta.network.ApiMessages.NETWORK, osrmUnavailable = true, unreachable = true),
             repository.route(origin, destination),
         )
 
         for (code in listOf(502, 504)) {
-            maps.enqueue(osrmOk())
             api.enqueue(MockResponse().setResponseCode(code))
+            maps.enqueue(osrmOk())
             assertTrue("$code", (repository.route(origin, destination) as RouteOutcome.Error).unreachable)
         }
     }
@@ -249,9 +194,9 @@ class RouteRepositoryTest {
     @Test
     fun answersOfTheApiAreNotUnreachable() = runTest {
         for (code in listOf(400, 401, 403, 429, 500)) {
-            maps.enqueue(osrmOk())
             api.enqueue(MockResponse().setResponseCode(code).setBody(problemJson(code, "detalle $code")))
             assertEquals(RouteOutcome.Error("detalle $code", osrmUnavailable = false), repository.route(origin, destination))
+            assertEquals(0, maps.requestCount)
         }
     }
 

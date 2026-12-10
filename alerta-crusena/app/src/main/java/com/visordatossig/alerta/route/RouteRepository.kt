@@ -171,53 +171,52 @@ class RouteRepository(
     }
 
     /**
-     * [steps]: también las maniobras para navegar (S26). OSRM se pide con `steps=true`; si la API devuelve su propia
-     * geometría (desvío por un corte validado), las maniobras salen de OSRM con puntos de paso sobre esa geometría y, si
-     * eso no encaja, de los giros de la geometría.
-     * [preferGraph]: pide a la API calcular directo con `alerta-core` dentro de cobertura, manteniendo OSRM como
-     * respaldo si origen o destino están fuera de la red monitoreada.
+     * Ruta unificada con el motor Rust `alerta-core` de la API (`POST /api/rutas` sin `osrm`, igual que Mesa de
+     * Escenarios): dentro de cobertura siempre calcula sobre el grafo vial con todas las restricciones vigentes para
+     * evitar cualquier calle bloqueada. Solo si el origen o el destino quedan fuera de cobertura (`FueraDeRed`) o la
+     * API no responde, consulta OSRM (`maps.devhooh.com`) como respaldo avisando que no hay cobertura de incidentes.
+     *
+     * [steps]: también las maniobras para navegar (S26): salen de OSRM con puntos de paso sobre la geometría segura
+     * del grafo (sin cambiar la geometría) o, si OSRM no encaja, de los giros de la línea.
      */
     suspend fun route(origin: LatLon, destination: LatLon, steps: Boolean = false, preferGraph: Boolean = false): RouteOutcome {
-        val osrm = osrmRoute(origin, destination, steps)
         val request = RutaRequest(
             origen = PuntoLatLon(origin.lat, origin.lon),
             destino = PuntoLatLon(destination.lat, destination.lon),
-            osrm = osrm?.geometry,
-            osrmPrecision = if (osrm != null) 6 else null,
+            osrm = null,
+            osrmPrecision = null,
             canal = "App",
             preferirGrafo = if (preferGraph) true else null,
         )
-        val unavailable = osrm == null
         return when (val result = apiCall { api.ruta(request) }) {
             is ApiResult.Problem -> {
                 val unreachable = result.status in UNREACHABLE_STATUS
+                val fallback = if (unreachable) {
+                    osrmRoute(origin, destination, steps)?.let { o ->
+                        buildOsrmFound(o, null, steps, withoutIncidentCoverage = true, coverageWarning = RouteMessages.NO_COVERAGE_API)
+                    }
+                } else null
                 RouteOutcome.Error(
                     result.message,
-                    osrmUnavailable = unavailable,
+                    osrmUnavailable = unreachable && fallback == null,
                     unreachable = unreachable,
                 ).also {
                     it.status = result.status
-                    if (unreachable && osrm != null) {
-                        it.osrmFallback = buildOsrmFound(osrm, null, steps, withoutIncidentCoverage = true, coverageWarning = RouteMessages.NO_COVERAGE_API)
-                    }
+                    it.osrmFallback = fallback
                 }
             }
-            is ApiResult.Network -> RouteOutcome.Error(result.message, osrmUnavailable = unavailable, unreachable = true).also {
-                if (osrm != null) {
-                    it.osrmFallback = buildOsrmFound(osrm, null, steps, withoutIncidentCoverage = true, coverageWarning = RouteMessages.NO_COVERAGE_API)
+            is ApiResult.Network -> {
+                val fallback = osrmRoute(origin, destination, steps)?.let { o ->
+                    buildOsrmFound(o, null, steps, withoutIncidentCoverage = true, coverageWarning = RouteMessages.NO_COVERAGE_API)
+                }
+                RouteOutcome.Error(result.message, osrmUnavailable = fallback == null, unreachable = true).also {
+                    it.osrmFallback = fallback
                 }
             }
             is ApiResult.Ok -> {
                 val data = result.data
                 when (data.resultado) {
                     "Ruta" -> when {
-                        data.motor == "osrm" && osrm != null -> buildOsrmFound(
-                            osrm = osrm,
-                            osmSnapshot = data.fechaInstantaneaOsm,
-                            steps = steps,
-                            withoutIncidentCoverage = data.sinCoberturaIncidentes,
-                            coverageWarning = if (data.sinCoberturaIncidentes) RouteMessages.outsideCoverage(data.punto) else null,
-                        )
                         data.ruta != null -> {
                             val geometry = data.ruta.geometria.coordinates.mapNotNull { c -> if (c.size >= 2) LatLon(c[1], c[0]) else null }
                             val found = RouteOutcome.Found(
@@ -226,28 +225,45 @@ class RouteRepository(
                                 data.ruta.distanciaM,
                                 data.ruta.duracionS,
                                 data.fechaInstantaneaOsm,
-                                unavailable,
+                                osrmUnavailable = false,
                                 data.ruta.tramos.map { RouteSegment(it.idTramo, it.desdeNodo, it.hastaNodo) },
                                 withoutIncidentCoverage = data.sinCoberturaIncidentes,
                                 coverageWarning = if (data.sinCoberturaIncidentes) RouteMessages.outsideCoverage(data.punto) else null,
                             )
                             if (!steps) found else withManeuvers(found)
                         }
-                        else -> RouteOutcome.Error(RouteMessages.NO_ROUTE, data.fechaInstantaneaOsm, unavailable)
+                        data.motor == "osrm" -> {
+                            val osrm = osrmRoute(origin, destination, steps)
+                            if (osrm != null) {
+                                buildOsrmFound(
+                                    osrm = osrm,
+                                    osmSnapshot = data.fechaInstantaneaOsm,
+                                    steps = steps,
+                                    withoutIncidentCoverage = data.sinCoberturaIncidentes,
+                                    coverageWarning = if (data.sinCoberturaIncidentes) RouteMessages.outsideCoverage(data.punto) else null,
+                                )
+                            } else {
+                                RouteOutcome.Error(RouteMessages.NO_ROUTE, data.fechaInstantaneaOsm, osrmUnavailable = true)
+                            }
+                        }
+                        else -> RouteOutcome.Error(RouteMessages.NO_ROUTE, data.fechaInstantaneaOsm, osrmUnavailable = false)
                     }
-                    "SinRuta" -> RouteOutcome.NoRoute(data.fechaInstantaneaOsm, unavailable)
-                    "FueraDeRed" -> if (osrm != null) {
-                        buildOsrmFound(
-                            osrm = osrm,
-                            osmSnapshot = data.fechaInstantaneaOsm,
-                            steps = steps,
-                            withoutIncidentCoverage = true,
-                            coverageWarning = RouteMessages.outsideCoverage(data.punto),
-                        )
-                    } else {
-                        RouteOutcome.OutsideNetwork(data.punto, data.nearestCm, data.fechaInstantaneaOsm, unavailable)
+                    "SinRuta" -> RouteOutcome.NoRoute(data.fechaInstantaneaOsm, osrmUnavailable = false)
+                    "FueraDeRed" -> {
+                        val osrm = osrmRoute(origin, destination, steps)
+                        if (osrm != null) {
+                            buildOsrmFound(
+                                osrm = osrm,
+                                osmSnapshot = data.fechaInstantaneaOsm,
+                                steps = steps,
+                                withoutIncidentCoverage = true,
+                                coverageWarning = RouteMessages.outsideCoverage(data.punto),
+                            )
+                        } else {
+                            RouteOutcome.OutsideNetwork(data.punto, data.nearestCm, data.fechaInstantaneaOsm, osrmUnavailable = true)
+                        }
                     }
-                    else -> RouteOutcome.Error(RouteMessages.NO_ROUTE, data.fechaInstantaneaOsm, unavailable)
+                    else -> RouteOutcome.Error(RouteMessages.NO_ROUTE, data.fechaInstantaneaOsm, osrmUnavailable = false)
                 }
             }
         }

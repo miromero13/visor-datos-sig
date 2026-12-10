@@ -45,23 +45,33 @@ export async function rutaOsrm(origen: Punto, destino: Punto, signal?: AbortSign
 
 export async function pedirRuta(desde: Punto, hasta: Punto, signal?: AbortSignal): Promise<ResultadoRuta> {
   // Only coordinates leave the browser: no labels or anything else about the person (D37).
+  // Unified graph-first routing: always compute with the Rust alerta-core road graph inside coverage so every user
+  // avoids every validated restriction; only fall back to OSRM when origin or destination is outside graph coverage.
   const origen = { lat: desde.lat, lon: desde.lon };
   const destino = { lat: hasta.lat, lon: hasta.lon };
-  const osrm = await rutaOsrm(origen, destino, signal);
-  const body = osrm ? { origen, destino, osrm: osrm.geometria, canal: "Web" } : { origen, destino, canal: "Web" };
-  const response = await alertaFetch("/api/rutas", { method: "POST", body: JSON.stringify(body), signal });
+  const response = await alertaFetch("/api/rutas", { method: "POST", body: JSON.stringify({ origen, destino, canal: "Web" }), signal });
   if (response.status === 401) throw new Error("Tu sesión venció. Ingresá con Google de nuevo para pedir rutas.");
   if (response.status === 429) throw await problem(response, "Pediste muchas rutas seguidas. Esperá un minuto y probá de nuevo.");
   if (!response.ok) throw await problem(response, fallo);
   const data = ((await response.json()) as { data: RutaApi }).data;
-  const comun: Comun = { motor: data.motor, fechaInstantaneaOsm: data.fechaInstantaneaOsm ?? null, osrmRespondio: osrm !== null };
-  if (data.resultado === "FueraDeRed") return { ...comun, resultado: "FueraDeRed", punto: data.punto === "destino" ? "destino" : "origen", nearestCm: data.nearest_cm ?? null };
+  const comun: Comun = { motor: data.motor, fechaInstantaneaOsm: data.fechaInstantaneaOsm ?? null, osrmRespondio: true };
+  if (data.resultado === "FueraDeRed") {
+    const osrm = await rutaOsrm(origen, destino, signal);
+    const punto = data.punto === "destino" ? "destino" : "origen";
+    if (osrm) {
+      return { motor: "osrm", fechaInstantaneaOsm: comun.fechaInstantaneaOsm, osrmRespondio: true, resultado: "Ruta", ruta: osrm, sinCoberturaIncidentes: true, puntoFuera: punto };
+    }
+    return { ...comun, osrmRespondio: false, resultado: "FueraDeRed", punto, nearestCm: data.nearest_cm ?? null };
+  }
   if (data.resultado === "SinRuta") return { ...comun, resultado: "SinRuta" };
-  const ruta = data.motor === "grafo" && data.ruta ? { geometria: data.ruta.geometria, distanciaM: data.ruta.distanciaM, duracionS: data.ruta.duracionS } : osrm;
-  if (!ruta) throw new Error(fallo);
+  if (data.motor === "grafo" && data.ruta) {
+    return { ...comun, resultado: "Ruta", ruta: { geometria: data.ruta.geometria, distanciaM: data.ruta.distanciaM, duracionS: data.ruta.duracionS } };
+  }
+  const osrm = await rutaOsrm(origen, destino, signal);
+  if (!osrm) throw new Error(fallo);
   return data.sinCoberturaIncidentes
-    ? { ...comun, resultado: "Ruta", ruta, sinCoberturaIncidentes: true, ...(data.punto ? { puntoFuera: data.punto } : {}) }
-    : { ...comun, resultado: "Ruta", ruta };
+    ? { ...comun, motor: "osrm", resultado: "Ruta", ruta: osrm, sinCoberturaIncidentes: true, ...(data.punto ? { puntoFuera: data.punto } : {}) }
+    : { ...comun, motor: "osrm", resultado: "Ruta", ruta: osrm };
 }
 
 const SANTA_CRUZ_OFFSET_MS = -4 * 3600 * 1000; // America/La_Paz, UTC−4 all year

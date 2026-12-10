@@ -57,9 +57,9 @@ class RouteRepositoryStepsTest {
     )
 
     @Test
-    fun anOsrmRouteCarriesItsSteps() = runTest {
+    fun anOutOfCoverageOsrmFallbackCarriesItsSteps() = runTest {
+        api.enqueue(rutaJson("""{"motor":"grafo","resultado":"FueraDeRed","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null,"punto":"destino","nearest_cm":41000}"""))
         maps.enqueue(MockResponse().setBody(NavFixtures.osrmText("centro_a_sur")))
-        api.enqueue(rutaJson("""{"motor":"osrm","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null}"""))
 
         val found = repository.route(origin, destination, steps = true) as RouteOutcome.Found
 
@@ -68,27 +68,23 @@ class RouteRepositoryStepsTest {
             maps.takeRequest(5, TimeUnit.SECONDS)!!.path,
         )
         assertEquals("osrm", found.motor)
+        assertTrue(found.withoutIncidentCoverage)
         assertEquals(ManeuverSource.Osrm, found.maneuverSource)
         assertEquals(20, found.maneuvers.size)
         assertEquals("Calle Arenales", found.maneuvers[1].street)
         assertEquals(Direction.Right, found.maneuvers[1].direction)
-        // La geometría que se verifica con la API es la misma polilínea de OSRM.
-        val body = api.takeRequest(5, TimeUnit.SECONDS)!!.body.readUtf8()
-        assertTrue(body.contains("\"osrmPrecision\":6"))
         assertEquals(1, maps.requestCount)
     }
 
     @Test
-    fun aDetourOfTheApiGetsItsStepsFromViaPoints() = runTest {
+    fun aGraphRouteOfTheApiGetsItsStepsFromViaPoints() = runTest {
         val via = NavFixtures.osrm("via_waypoints").routes.first()
         val apiGeometry = Polyline.decode(via.geometry!!, 6)
-        maps.enqueue(MockResponse().setBody(NavFixtures.osrmText("centro_a_sur")))
         api.enqueue(grafoJson(apiGeometry))
         maps.enqueue(MockResponse().setBody(NavFixtures.osrmText("via_waypoints")))
 
         val found = repository.route(origin, destination, steps = true) as RouteOutcome.Found
 
-        maps.takeRequest(5, TimeUnit.SECONDS)!!
         val viaRequest = maps.takeRequest(5, TimeUnit.SECONDS)!!.path!!
         val coordinates = viaRequest.substringAfter("/osrm/route/v1/driving/").substringBefore('?').split(';')
         assertTrue(coordinates.size in 3..22)
@@ -104,7 +100,6 @@ class RouteRepositoryStepsTest {
     @Test
     fun withoutUsableViaStepsTheTurnsComeFromTheGeometry() = runTest {
         val apiGeometry = listOf(NavFixtures.A, NavFixtures.B, NavFixtures.C)
-        maps.enqueue(MockResponse().setResponseCode(502))
         api.enqueue(grafoJson(apiGeometry))
         maps.enqueue(MockResponse().setResponseCode(429))
 
@@ -112,13 +107,11 @@ class RouteRepositoryStepsTest {
 
         assertEquals(ManeuverSource.Geometry, found.maneuverSource)
         assertEquals(listOf(ManeuverType.Depart, ManeuverType.Turn, ManeuverType.Arrive), found.maneuvers.map { it.type })
-        assertTrue(found.osrmUnavailable)
     }
 
     @Test
     fun viaStepsThatLeaveTheApiGeometryAreNotUsed() = runTest {
         // La API desvía por la L; OSRM responde con otra ruta (la del centro al sur): no coincide, se usan los giros.
-        maps.enqueue(MockResponse().setBody(NavFixtures.osrmText("centro_a_sur")))
         api.enqueue(grafoJson(listOf(NavFixtures.A, NavFixtures.B, NavFixtures.C)))
         maps.enqueue(MockResponse().setBody(NavFixtures.osrmText("centro_a_sur")))
 
@@ -130,7 +123,6 @@ class RouteRepositoryStepsTest {
 
     @Test
     fun theRateLimitStatusIsKept() = runTest {
-        maps.enqueue(MockResponse().setBody(NavFixtures.osrmText("centro_a_sur")))
         api.enqueue(MockResponse().setResponseCode(429).setBody(problemJson(429, "Demasiados pedidos de ruta.")))
 
         val error = repository.route(origin, destination, steps = true) as RouteOutcome.Error
@@ -140,13 +132,13 @@ class RouteRepositoryStepsTest {
     }
 
     @Test
-    fun withoutStepsTheRequestStaysAsBefore() = runTest {
-        maps.enqueue(MockResponse().setBody(NavFixtures.osrmText("centro_a_sur")))
-        api.enqueue(rutaJson("""{"motor":"osrm","resultado":"Ruta","fechaInstantaneaOsm":null,"ruta":null}"""))
+    fun withoutStepsNoOsrmCallIsMadeInsideCoverage() = runTest {
+        api.enqueue(grafoJson(listOf(origin, destination)))
 
         val found = repository.route(origin, destination) as RouteOutcome.Found
 
-        assertEquals("/osrm/route/v1/driving/-63.182100,-17.783400;-63.126000,-17.832000?overview=full&geometries=polyline6", maps.takeRequest(5, TimeUnit.SECONDS)!!.path)
+        assertEquals(0, maps.requestCount)
+        assertEquals("grafo", found.motor)
         assertTrue(found.maneuvers.isEmpty())
         assertEquals(null, found.maneuverSource)
     }
