@@ -50,7 +50,7 @@ describe("MapPage on MapLibre", () => {
     const panel = screen.getByRole("tabpanel", { name: "Capas" });
     const basemap = within(panel).getByRole("combobox", { name: "Estilo de fondo" });
     expect(basemap).toHaveValue("none");
-    expect(within(basemap).getAllByRole("option").map((option) => option.textContent)).toEqual(["Sin mapa base", "Claro · operación", "Oscuro · Modo feria"]);
+    expect(within(basemap).getAllByRole("option").map((option) => option.textContent)).toEqual(["Sin mapa base", "Claro · operación", "Oscuro"]);
     expect(view.props.basemap).toBe("none");
     await screen.findByRole("checkbox", { name: "Lotes" });
     within(panel).getAllByRole("checkbox").forEach((cb) => expect(cb).not.toBeChecked());
@@ -58,7 +58,7 @@ describe("MapPage on MapLibre", () => {
     expect(screen.getByLabelText("Mapa 2D interactivo")).toBeInTheDocument();
   });
 
-  it("switches the base map to the dark fair style without recreating the map", async () => {
+  it("switches the base map to the dark style without recreating the map", async () => {
     render(<MemoryRouter><MapPage /></MemoryRouter>);
     fireEvent.click(screen.getByRole("tab", { name: "Capas" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Estilo de fondo" }), { target: { value: "dark" } });

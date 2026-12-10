@@ -7,11 +7,11 @@ const ACTIVOS = ["Amarilla", "Naranja", "Roja"];
 const COLOR_NIVEL: Record<string, string> = { Amarilla: "#f5c518", Naranja: "#ff8a3d", Roja: "#ff4d4d" };
 
 /**
- * Public rain alert of `/` and `/feria` (T34, E9.4, D8): level, observed and forecast rain, the calibrated threshold with
+ * Public rain alert of `/` (T34, E9.4, D8): level, observed and forecast rain, the calibrated threshold with
  * its source, Open-Meteo as source with the forecast date (Santa Cruz time) and its attribution. `SinUmbralCalibrado`
  * and `SinDatos` are shown as the API gives them; nothing is computed or invented here.
  */
-export function AlertaLluviaAviso({ oscuro = false }: { oscuro?: boolean }) {
+export function AlertaLluviaAviso() {
   const [alerta, setAlerta] = useState<AlertaLluvia | null>(null);
   const [error, setError] = useState("");
 
@@ -24,8 +24,8 @@ export function AlertaLluviaAviso({ oscuro = false }: { oscuro?: boolean }) {
   }, []);
 
   const activa = alerta ? alerta.alertaActiva && ACTIVOS.includes(alerta.nivel) : false;
-  const muted = oscuro ? "text-[#b2c0ce]" : "text-slate-600";
-  const fondo = oscuro ? "bg-[#12273b]" : activa ? "border border-amber-300 bg-amber-50" : "border border-slate-200 bg-slate-50";
+  const muted = "text-slate-600";
+  const fondo = activa ? "border border-amber-300 bg-amber-50" : "border border-slate-200 bg-slate-50";
   const lluvia = alerta ? textoLluvia(alerta) : null;
   const umbral = alerta ? textoUmbral(alerta) : null;
   const fecha = alerta ? fechaHora(alerta.fechaPronostico) : null;
@@ -36,7 +36,7 @@ export function AlertaLluviaAviso({ oscuro = false }: { oscuro?: boolean }) {
         <CloudRain size={17} aria-hidden="true" /> Alerta de lluvia
       </h2>
       {!alerta && !error && <p role="status" className={`m-0 ${muted}`}>Cargando alerta de lluvia…</p>}
-      {error && <p role="alert" className={`m-0 ${oscuro ? "text-[#ffb3b3]" : "text-red-700"}`}>{error}</p>}
+      {error && <p role="alert" className="m-0 text-red-700">{error}</p>}
       {alerta && (
         <>
           <p className="m-0 flex items-center gap-2 font-semibold">
@@ -50,7 +50,7 @@ export function AlertaLluviaAviso({ oscuro = false }: { oscuro?: boolean }) {
             {fecha ? `Fuente: ${alerta.fuente} · pronóstico del ${fecha} (hora de Santa Cruz)` : `Fuente: ${alerta.fuente}`}
           </p>
           {alerta.desactualizado && alerta.nivel !== "SinDatos" && (
-            <p className={`m-0 text-xs font-medium ${oscuro ? "text-[#ffd166]" : "text-amber-800"}`}>Los datos de Open-Meteo pueden estar desactualizados.</p>
+            <p className="m-0 text-xs font-medium text-amber-800">Los datos de Open-Meteo pueden estar desactualizados.</p>
           )}
           <p className={`m-0 text-xs ${muted}`}>Aplica solo a anegamientos (Agua y drenaje). {alerta.atribucion}</p>
         </>

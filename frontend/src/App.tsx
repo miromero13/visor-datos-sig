@@ -23,7 +23,6 @@ export function App({ hostname = window.location.hostname }: { hostname?: string
 		<Routes>
 			{/* Alerta Cruceña (D24): public map at the root, with its own account session (no water-module session check). */}
 			{!portada && <Route path="/" element={<AlertaMapPage />} />}
-			<Route path="/feria" element={<AlertaMapPage feriaInicial />} />
 			<Route path="/privacidad" element={<LegalPage documento="privacidad" />} />
 			<Route path="/condiciones" element={<LegalPage documento="condiciones" />} />
 			<Route path="/panel" element={<PanelPage />} />

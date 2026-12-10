@@ -82,7 +82,7 @@ los estilos del servidor de mapas propio; no se pide nada a
 
 | Variable | Valor por defecto | Uso |
 |---|---|---|
-| `VITE_MAP_SERVER_URL` | `https://maps.devhooh.com` | Base de `/styles/bright.json` (operación), `/styles/dark.json` (Modo feria) y de la búsqueda Photon (`/photon/api`, `/photon/reverse`). |
+| `VITE_MAP_SERVER_URL` | `https://maps.devhooh.com` | Base de `/styles/bright.json` y `/styles/dark.json` y de la búsqueda Photon (`/photon/api`, `/photon/reverse`). |
 
 - Los estilos referencian el mapa base como `pmtiles://…/tiles/bolivia.pmtiles`;
   la web registra el protocolo `pmtiles` antes de crear cada mapa.
@@ -124,7 +124,7 @@ público, D40) ofrecen "Ingresá con Google" con Google Identity Services.
 - `/login` (módulo de agua) no cambió. En `/panel`, no tener sesión del agua no
   redirige a `/login`.
 - La raíz `/` es el mapa público de Alerta Cruceña, salvo en un host de portada
-  (ver «Ruteo por dominio»); la portada de VisorDatosSIG está siempre en `/sig`; `/feria`, `/privacidad`, `/condiciones` y `/panel` también son de
+  (ver «Ruteo por dominio»); la portada de VisorDatosSIG está siempre en `/sig`; `/privacidad`, `/condiciones` y `/panel` también son de
   Alerta Cruceña. Ver `frontend/docs/alerta-crucena.md`.
 - La Sala de situación abre el hub SignalR `{VITE_API_BASE_URL}/hubs/operacion` con
   la cookie de sesión: el CORS de la API debe admitir el origen de la web con

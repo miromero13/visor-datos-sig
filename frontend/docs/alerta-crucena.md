@@ -11,7 +11,6 @@ mismo frontend que el módulo de agua. Plan: Etapa 5, §5.2, §5.3 y §16 de
 | Ruta | Qué muestra | Sesión |
 |---|---|---|
 | `/` | Mapa público de Alerta Cruceña (D24); en un host de portada, la portada de VisorDatosSIG (ver «Ruteo por dominio»). | Ninguna; las rutas piden Google (D40). |
-| `/feria` | El mismo mapa, ya en Modo feria. | Ninguna. |
 | `/privacidad`, `/condiciones` | Borradores legales sin revisión (D36). | Ninguna. |
 | `/panel` | Ingreso del equipo y, con un rol del equipo, la Sala de situación (PT-21). | Cuenta de Alerta (Google o cuenta local vinculada, D30). |
 | `/panel/escenarios` | Mesa de escenarios (PT-64), con el mismo ingreso y los mismos roles que `/panel`. | Cuenta de Alerta con rol del equipo. |
@@ -34,7 +33,7 @@ muestra `/` según `window.location.hostname` (`src/Application/Services/hostRou
   las rutas desconocidas muestran la portada de VisorDatosSIG.
 - **Cualquier otro host** (`alerta.devhooh.com`, `localhost`, `127.0.0.1`, …): `/` es el
   mapa público de Alerta Cruceña.
-- `/sig`, `/feria`, `/panel` y el resto de las rutas funcionan igual en todos los hosts.
+- `/sig`, `/panel` y el resto de las rutas funcionan igual en todos los hosts.
 
 | Variable | Valor por defecto | Uso |
 |---|---|---|
@@ -68,7 +67,7 @@ un subconjunto de Markdown propio (`markdown.ts`), sin HTML.
 
 ## Alerta de lluvia en el mapa público (`AlertaLluviaAviso`, E9.4, D8, T34)
 
-En `/` y en `/feria` (mismo componente, con los colores del Modo feria), debajo de los incidentes:
+En `/`, debajo de los incidentes:
 
 - `GET /api/public/clima/alerta` sin cookies, una vez al abrir el mapa.
 - Muestra lo que da la API, sin calcular nada: el nivel («Sin datos», «Sin umbral calibrado», «Sin
@@ -98,15 +97,6 @@ En `/` y en `/feria` (mismo componente, con los colores del Modo feria), debajo 
   API. Se muestran distancia y duración, el motor, `SinRuta`, `FueraDeRed` (con la distancia
   a la calle más cercana si la API la da) y la fecha de la instantánea OSM (hora de Santa Cruz).
 - `401`: se renueva la sesión una vez (`alertaFetch`); si sigue, se pide volver a ingresar.
-
-## Modo feria (diseño 03)
-
-- Botón «Modo feria» en el mapa público, o `/feria`. Cambia al estilo `dark` del servidor
-  de mapas (`setStyle`; las capas se vuelven a agregar en `style.load`).
-- Solo lectura: oculta las rutas, el ingreso y el enlace al panel; muestra conteos por
-  categoría con letra más grande.
-- Textos sobre fondos lisos: no hay textura de lluvia detrás de ningún texto (corrección
-  pendiente de §16.2).
 
 ## Sala de situación (`/panel`, PT-21, diseño 01)
 
@@ -377,7 +367,7 @@ evento del hub).
 
 - Ruteo por dominio: `AppHostRouting.test.tsx`.
 - T34: `alertaClima.test.ts`, `alertaAdmin.test.ts`, la alerta de lluvia en `AlertaMapPage.test.tsx`
-  (`/` y `/feria`, sin umbral calibrado, nivel activo con umbral, sin datos, error),
+  (`/`, sin umbral calibrado, nivel activo con umbral, sin datos, error),
   `SalaLluvia.test.tsx` (lista priorizada, orden preventiva, 409 tal cual, evento del hub, la cuadrilla
   no la ve, enlace «Administración» solo para administradores) y `AdminAlerta.test.tsx` (guardia de
   rol, y por pantalla: lista, guardar, error de la API).

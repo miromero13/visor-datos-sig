@@ -38,11 +38,11 @@ function loadPalette(): Record<string, string> {
     return { ...defaultPalette };
   }
 }
-/* Base maps come only from the self-hosted map server (bright for operation, dark for the fair mode). */
+/* Base maps come only from the self-hosted map server (bright and dark styles). */
 const basemapOptions: Array<{ id: BasemapId; label: string }> = [
   { id: "none", label: "Sin mapa base" },
   { id: "bright", label: "Claro · operación" },
-  { id: "dark", label: "Oscuro · Modo feria" },
+  { id: "dark", label: "Oscuro" },
 ];
 const allowedLayerIds = new Set<LayerId>(["CodigosFijos", "Lotes", "Manzanas", "Vias"]);
 const layerMenuOrder: LayerId[] = ["Vias", "Manzanas", "Lotes", "CodigosFijos"];
@@ -796,7 +796,7 @@ export function MapPage() {
               <section className={`${ui.section} border-b border-slate-200`} aria-labelledby="map-basemap-heading">
                 <div className="mb-1 flex items-center gap-1.5">
                   <h2 id="map-basemap-heading" className={ui.heading}>Mapa base</h2>
-                  <InfoTooltip text="Elegí el estilo del mapa base del servidor de mapas propio: claro para la operación u oscuro para el Modo feria." />
+                  <InfoTooltip text="Elegí el estilo del mapa base del servidor de mapas propio: claro u oscuro." />
                 </div>
                 <label className="mb-1.5 mt-4 block text-xs font-semibold text-slate-600" htmlFor="map-basemap">
                   Estilo de fondo

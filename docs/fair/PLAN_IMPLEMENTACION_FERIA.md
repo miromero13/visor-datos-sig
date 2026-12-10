@@ -50,7 +50,7 @@
 | D17 | Apps | "Una app con roles" | Una sola app nueva, Alerta Cruceña, con roles Ciudadano, Validador, Cuadrilla y Administrador. GeoIT Operaciones no cambia. | Final |
 | D18 | Notificaciones | "Sí, por zona" | Firebase Cloud Messaging: alerta de lluvia, incidentes validados cerca de lugares guardados y cambios de estado de mis reportes. | Final |
 | D19 | Retención | "Fotos 90 días, incidente siempre" | Fotos borradas a los 90 días. El incidente se conserva vinculado a la cuenta mientras la cuenta exista; al eliminar la cuenta, sus incidentes se desvinculan y quedan anónimos (sección 14.2). Sobre anonimizar a los 90 días, el equipo respondió el 2026-12-08: "No". | Final |
-| D20 | Feria | "Sí, con el sistema real" | Presentación con producción y Modo feria con datos reales. Video como respaldo. | Final |
+| D20 | Feria | "Sí, con el sistema real" | Presentación con producción y datos reales. Video como respaldo. El Modo feria de la web se retiró el 2026-12-09 (ver registro de decisiones). | Final |
 | D21 | Tono | "Voseo cruceño" | Voseo en todas las interfaces: "Reportá", "Escaneá", "Elegí". | Final |
 | D22 | Dominio | "Alerta Cruceña en devhooh.com" | Dominios separados (2026-12-08: "Separados (recomendado)"): `alerta.devhooh.com` para el mapa web público, el aviso de privacidad y la página de la app; `api-alerta.devhooh.com` para la API; `alerta.devhooh.com/panel` para el panel del equipo. | Final |
 | D23 | Tipos de incidente | "Problemas urbanos amplios"; categorías elegidas: "Agua y drenaje", "Tránsito y vías", "Servicios y limpieza" y "Riesgo" | Cuatro categorías con tipos fijos (catálogo en la sección 3). "Riesgo" muestra un aviso de seguridad y números de emergencia (números **a verificar**). El análisis específico de anegamiento (susceptibilidad, Sentinel-1, alertas de lluvia) sigue limitado a inundaciones; las otras categorías usan concentración Gi*, agrupamiento y accesibilidad cuando aplica. | Final |
@@ -709,7 +709,7 @@ Depende de: E12.
 | Informe | Distingue lo implementado, lo validado y lo pendiente, con evidencia. |
 | Lámina de conceptos SIG | Cada tema de la materia y dónde aparece (sección 12). |
 | Póster | Problema, arquitectura, ciclo real y resultados medidos. |
-| Modo feria | Pantalla grande con datos reales de producción, sin reportes simulados. El QR lleva al mapa web público `alerta.devhooh.com` (abre en cualquier teléfono, iPhone incluido), con el enlace a Google Play para reportar. Texto: "Escaneá y mirá tu barrio". |
+| ~~Modo feria~~ (retirado el 2026-12-09) | Pantalla grande con datos reales de producción, sin reportes simulados. El QR lleva al mapa web público `alerta.devhooh.com` (abre en cualquier teléfono, iPhone incluido), con el enlace a Google Play para reportar. Texto: "Escaneá y mirá tu barrio". |
 | Plan de respaldo | Video de 2–3 minutos del ciclo completo y conexión móvil propia por si falla la red del lugar. |
 | Pitch | 3 minutos, más preguntas frecuentes preparadas. |
 | Congelamiento | Sin despliegues los días previos, salvo correcciones críticas. |
@@ -1080,6 +1080,7 @@ Los requisitos de Google OAuth y Google Play se cumplen en la Etapa 11: aviso de
 | 2026-12-08 | Notificaciones FCM por zona H3 y lugares guardados | "Sí, por zona." |
 | 2026-12-08 | Fotos 90 días, incidente siempre; desvinculación de la cuenta a los 90 días (propuesta). *Desvinculación a los 90 días descartada más abajo.* | "Fotos 90 días, incidente siempre." |
 | 2026-12-08 | Feria con el sistema real; Modo feria con datos reales; video de respaldo | "Sí, con el sistema real." |
+| 2026-12-09 | Se retira el Modo feria de la web (`/feria`): no es parte del producto. La presentación usa la Sala de situación y el mapa público reales. | "Ademas el modo feria jamas lo debiste implementar porque eso no es parte del proyecto, eso es solo una implementacion!!!!!!" |
 | 2026-12-08 | Voseo cruceño en todas las interfaces | "Voseo cruceño." |
 | 2026-12-08 | Direcciones de diseño elegidas (sección 16) | D7: "Mi recomendación." |
 | 2026-12-08 | `alerta.devhooh.com` y dominio de API (propuesta, confirmar). *Confirmada más abajo.* | "Alerta Cruceña en devhooh.com." |
@@ -1129,7 +1130,6 @@ Prototipos HTML interactivos. **No son código de producción** y son el único 
 - [ ] Etiquetas que chocan con los íconos de hospital.
 - [ ] Nombres de calle genéricos: usar los nombres reales de OSM.
 - [ ] Tono: pasar todo el texto a voseo cruceño ("Reportá", "Escaneá", "Elegí").
-- [ ] Legibilidad de la textura de lluvia en el Modo feria.
 - [ ] Reporte por categoría y tipo (sección 3.1), aviso de seguridad de Riesgo y etiqueta "Derivado a &lt;entidad&gt;" en el modo Ciudadano y en la Sala de situación.
 - [ ] Versión de solo lectura de Ruta segura para el mapa web público, con invitación a instalar la app para reportar.
 - [ ] Notas al pie recortadas en Ciudadano 03 (Ruta segura).

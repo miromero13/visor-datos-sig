@@ -170,28 +170,23 @@ describe("Alerta Cruceña public map at / (D24, PT-43)", () => {
     expect(map.fitBounds).toHaveBeenCalledWith([[-63.1821, -17.832], [-63.126, -17.7834]], { padding: 60, maxZoom: 16 });
   });
 
-  it("switches to the fair mode on the dark style, read-only, and redraws the incidents on the new style", async () => {
+  it("has no fair mode: the public map stays on the bright style with routes and the panel link", async () => {
     incidentes = [derivado];
     sesion = true;
     const map = await openMap();
     await screen.findByText("1 incidente validado en el área visible.");
-    fireEvent.click(screen.getByRole("button", { name: "Modo feria" }));
-    expect(map.setStyle).toHaveBeenCalledWith("https://maps.devhooh.com/styles/dark.json");
-    expect(screen.getByText("Modo feria · mapa en vivo de Santa Cruz de la Sierra")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Rutas que evitan los cortes" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Panel del equipo" })).not.toBeInTheDocument();
-    map.sources.clear();
-    map.layers.clear();
-    await act(async () => map.emit("style.load"));
-    expect(map.getSource("alerta-incidentes").data.features).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Salir del modo feria" }));
-    expect(map.setStyle).toHaveBeenLastCalledWith("https://maps.devhooh.com/styles/bright.json");
+    expect(map.options.style).toBe("https://maps.devhooh.com/styles/bright.json");
+    expect(screen.queryByRole("button", { name: /modo feria/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/modo feria/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Rutas que evitan los cortes" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Panel del equipo" })).toHaveAttribute("href", "/panel");
   });
 
-  it("opens /feria directly in the fair mode", async () => {
-    const map = await openMap("/feria");
-    expect(map.options.style).toBe("https://maps.devhooh.com/styles/dark.json");
-    expect(screen.getByRole("button", { name: "Salir del modo feria" })).toHaveAttribute("aria-pressed", "true");
+  it("does not serve /feria as a route of the public map", async () => {
+    render(<MemoryRouter initialEntries={["/feria"]}><App /></MemoryRouter>);
+    expect(await screen.findByRole("heading", { name: /información geográfica, vista con contexto/i })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Mapa de incidentes" })).not.toBeInTheDocument();
+    expect(engine.maps).toHaveLength(0);
   });
 
   it("loads public accessibility without session when enabled, drawing H3 hexagons with D8 source and date", async () => {
@@ -206,8 +201,8 @@ describe("Alerta Cruceña public map at / (D24, PT-43)", () => {
 });
 
 describe("Rain alert on the public map (T34, D8, E9.4)", () => {
-  it.each(["/", "/feria"])("shows the honest uncalibrated state with observed and forecast rain, source and date on %s", async (path) => {
-    await openMap(path);
+  it("shows the honest uncalibrated state with observed and forecast rain, source and date", async () => {
+    await openMap();
     const aviso = await screen.findByRole("region", { name: "Alerta de lluvia" });
     expect(await within(aviso).findByText("Sin umbral calibrado")).toBeInTheDocument();
     expect(within(aviso).getByText("Sin umbral calibrado: los umbrales de lluvia todavía no fueron calibrados con eventos históricos.")).toBeInTheDocument();
