@@ -186,11 +186,11 @@ private fun TemaColores(oscuro: Boolean, content: @Composable () -> Unit) {
 }
 
 /**
- * Pantallas de Cuadrilla todavía sin rediseñar: usan los valores fijos de [ModoMision] (oscuros), así que se muestran
- * con el esquema oscuro «Radar»/«Manos libres» hasta T45c. El [BotonTema] sigue cambiando el resto de la app.
+ * Las pantallas de Cuadrilla (T45c) ya siguen el tema elegido (claro «Turno» u oscuro «Radar»/«Manos libres»): este
+ * contenedor no cambia nada y queda solo por compatibilidad.
  */
 @Composable
-fun MisionTheme(content: @Composable () -> Unit) = TemaColores(oscuro = true, content = content)
+fun MisionTheme(content: @Composable () -> Unit) = content()
 
 /** Nombres de la dirección anterior (modo Ciudadano), ahora tomados del tema actual hasta rediseñar las pantallas. */
 object RutaSegura {
@@ -211,23 +211,22 @@ object RutaSegura {
 }
 
 /**
- * Nombres de la dirección anterior (modo Cuadrilla). Son valores fijos (CuadrillaScreen los usa fuera de funciones
- * @Composable), tomados de la paleta oscura «Radar»/«Manos libres»; [MisionTheme] aplica el esquema oscuro a juego.
- * T45c rediseña esas pantallas sobre el tema elegido y deja de usarlos.
+ * Nombres de la dirección anterior (modo Cuadrilla), ahora tomados del tema actual: siguen al modo claro u oscuro.
+ * Las pantallas de Cuadrilla (T45c) usan directamente MaterialTheme y [LocalAlertaColors].
  */
 object ModoMision {
-    val Bg = Radar.Bg
-    val Surface = Radar.Panel
-    val Surface2 = Radar.Panel2
-    val Line = Radar.Line
-    val LineStrong = Radar.LineStrong
-    val Text = Radar.Text
-    val Muted = Radar.Muted
-    val Accent = Radar.Acc
-    val OnAccent = Radar.OnAcc
-    val Red = Radar.Danger
-    val OnRed = Radar.Bg
-    val Ok = Radar.Ok
-    val OnOk = Radar.Bg
-    val Info = Radar.Info
+    val Bg: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.background
+    val Surface: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surface
+    val Surface2: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainerHigh
+    val Line: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.outlineVariant
+    val LineStrong: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.outline
+    val Text: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurface
+    val Muted: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
+    val Accent: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
+    val OnAccent: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimary
+    val Red: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.error
+    val OnRed: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onError
+    val Ok: Color @Composable @ReadOnlyComposable get() = LocalAlertaColors.current.exito
+    val OnOk: Color @Composable @ReadOnlyComposable get() = LocalAlertaColors.current.onExito
+    val Info: Color @Composable @ReadOnlyComposable get() = LocalAlertaColors.current.info
 }

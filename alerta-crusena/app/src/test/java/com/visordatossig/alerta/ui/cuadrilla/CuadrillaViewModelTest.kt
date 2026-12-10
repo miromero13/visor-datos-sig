@@ -4,6 +4,8 @@ import com.visordatossig.alerta.cuadrilla.CuadrillaRepository
 import com.visordatossig.alerta.cuadrilla.ExecutionResult
 import com.visordatossig.alerta.cuadrilla.ExecutionScheduler
 import com.visordatossig.alerta.cuadrilla.ExecutionSender
+import com.visordatossig.alerta.cuadrilla.ModoCuadrilla
+import com.visordatossig.alerta.cuadrilla.ModoCuadrillaStore
 import com.visordatossig.alerta.location.LocationProvider
 import com.visordatossig.alerta.network.CuadrillasApi
 import com.visordatossig.alerta.network.IncidentesApi
@@ -18,6 +20,7 @@ import com.visordatossig.alerta.route.RouteOutcome
 import com.visordatossig.alerta.route.RouteRepository
 import com.visordatossig.alerta.testing.FakePendingExecutionDao
 import com.visordatossig.alerta.testing.MainDispatcherRule
+import com.visordatossig.alerta.testing.MemoryStorage
 import com.visordatossig.alerta.testing.RoutingDispatcher
 import com.visordatossig.alerta.testing.awaitValue
 import com.visordatossig.alerta.testing.problemJson
@@ -54,6 +57,7 @@ class CuadrillaViewModelTest {
     private var gps: LatLon? = LatLon(-17.7900, -63.1850)
     private var offlineFallback: OfflineRouteFallback = OfflineRouteFallback { _, _ -> null }
     private var scheduled = 0
+    private var prefs = MemoryStorage()
     private val clock = Clock.fixed(Instant.parse("2026-12-09T14:30:00Z"), ZoneOffset.ofHours(-4))
 
     @Before
@@ -80,6 +84,7 @@ class CuadrillaViewModelTest {
             location = LocationProvider { gps },
             photos = PhotoProcessor(),
             photoDir = temp.root,
+            modos = ModoCuadrillaStore(prefs),
         )
     }
 
@@ -188,7 +193,102 @@ class CuadrillaViewModelTest {
         assertNotNull(ui.message)
     }
 
+    @Test
+    fun chosenModeIsPersistedAndRestoredOnNextOpen() {
+        routes.on("GET", "/api/cuadrillas/mis-ordenes", MockResponse().setBody("""{"data":{"items":[]},"meta":{}}"""))
+        routes.on("GET", "/api/cuadrillas/mis-ordenes", MockResponse().setBody("""{"data":{"items":[]},"meta":{}}"""))
+
+        val first = viewModel()
+        assertEquals(ModoCuadrilla.Turno, first.ui.value.modo)
+        first.setModo(ModoCuadrilla.ManosLibres)
+        assertEquals(ModoCuadrilla.ManosLibres, first.ui.value.modo)
+        assertTrue(first.ui.value.handsFree)
+        assertEquals("ManosLibres", prefs.get(ModoCuadrillaStore.KEY))
+
+        val reopened = viewModel()
+        assertEquals(ModoCuadrilla.ManosLibres, reopened.ui.value.modo)
+        assertTrue(reopened.ui.value.handsFree)
+
+        // El interruptor anterior sigue funcionando y también queda guardado.
+        reopened.setHandsFree(false)
+        assertEquals(ModoCuadrilla.Turno, reopened.ui.value.modo)
+        assertEquals("Turno", prefs.get(ModoCuadrillaStore.KEY))
+    }
+
+    @Test
+    fun ordersAreShownHighestPriorityFirst() {
+        routes.on(
+            "GET",
+            "/api/cuadrillas/mis-ordenes",
+            MockResponse().setBody(
+                """{"data":{"items":[${orderJson(id = ORDER_2, prioridad = "Baja")},${orderJson(id = ORDER_1, prioridad = "Alta")}]},"meta":{}}"""
+            ),
+        )
+
+        val ui = viewModel().ui.awaitValue { !it.loading }
+
+        assertEquals(listOf(ORDER_1, ORDER_2), ui.orders.map { it.id })
+    }
+
+    @Test
+    fun reassignedOrderIsFlaggedForTheGlanceStatus() {
+        routes.on("GET", "/api/cuadrillas/mis-ordenes", MockResponse().setBody("""{"data":{"items":[${orderJson()}]},"meta":{}}"""))
+        routes.on("GET", "/api/cuadrillas/ordenes/$ORDER_1", problem(403, "Esta orden ya no es de tu cuadrilla."))
+
+        val vm = viewModel()
+        val loaded = vm.ui.awaitValue { !it.loading }
+        vm.openOrder(loaded.orders.single())
+
+        val ui = vm.ui.awaitValue { it.pane == CuadrillaPane.Orders && it.message != null }
+        assertTrue(ui.ordenQuitada)
+        assertEquals("Esta orden ya no es de tu cuadrilla.", ui.message)
+        assertEquals(Vistazo.Reasignada, Vistazo.de(ui))
+
+        vm.dismissMessage()
+        assertNull(vm.ui.value.message)
+        assertFalse(vm.ui.value.ordenQuitada)
+    }
+
+    @Test
+    fun closedOrderOnSubmitIsFlaggedAsRemoved() {
+        routes.on("GET", "/api/cuadrillas/mis-ordenes", MockResponse().setBody("""{"data":{"items":[${orderJson()}]},"meta":{}}"""))
+        routes.on("GET", "/api/cuadrillas/ordenes/$ORDER_1", MockResponse().setBody("""{"data":${orderJson()},"meta":{}}"""))
+        routes.on("POST", "/api/cuadrillas/ordenes/$ORDER_1/ejecutar", problem(409, "La orden ya está cerrada."))
+
+        val vm = viewModel()
+        val loaded = vm.ui.awaitValue { !it.loading }
+        vm.openOrder(loaded.orders.single())
+        vm.ui.awaitValue { it.detail?.loadingDetail == false }
+        vm.startExecution()
+        vm.selectResult(ExecutionResult.Observado)
+        vm.submitExecution()
+
+        val ui = vm.ui.awaitValue { it.pane == CuadrillaPane.Orders && it.message != null }
+        assertTrue(ui.ordenQuitada)
+        assertEquals("La orden ya está cerrada.", ui.message)
+        assertTrue(ui.orders.isEmpty())
+    }
+
+    @Test
+    fun queuedExecutionMessageIsNotAReassignment() {
+        routes.on("GET", "/api/cuadrillas/mis-ordenes", MockResponse().setBody("""{"data":{"items":[${orderJson()}]},"meta":{}}"""))
+        routes.on("GET", "/api/cuadrillas/ordenes/$ORDER_1", MockResponse().setBody("""{"data":${orderJson()},"meta":{}}"""))
+        routes.on("POST", "/api/cuadrillas/ordenes/$ORDER_1/ejecutar", MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+
+        val vm = viewModel()
+        val loaded = vm.ui.awaitValue { !it.loading }
+        vm.openOrder(loaded.orders.single())
+        vm.startExecution()
+        vm.selectResult(ExecutionResult.NoResuelto)
+        vm.submitExecution()
+
+        val ui = vm.ui.awaitValue { it.pane == CuadrillaPane.Orders && it.message != null && it.unsent.isNotEmpty() }
+        assertFalse(ui.ordenQuitada)
+        assertEquals(Vistazo.EnvioPendiente, Vistazo.de(ui.copy(loading = false)))
+    }
+
     private companion object {
         const val ORDER_1 = "11111111-2222-4333-8444-555555555555"
+        const val ORDER_2 = "22222222-2222-4333-8444-555555555555"
     }
 }

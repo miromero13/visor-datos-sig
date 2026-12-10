@@ -8,6 +8,8 @@ import com.visordatossig.alerta.cuadrilla.CuadrillaRepository
 import com.visordatossig.alerta.cuadrilla.ExecutionDraft
 import com.visordatossig.alerta.cuadrilla.ExecutionResult
 import com.visordatossig.alerta.cuadrilla.ExecutionSubmitOutcome
+import com.visordatossig.alerta.cuadrilla.ModoCuadrilla
+import com.visordatossig.alerta.cuadrilla.ModoCuadrillaStore
 import com.visordatossig.alerta.cuadrilla.PendingExecution
 import com.visordatossig.alerta.location.LocationProvider
 import com.visordatossig.alerta.network.ApiResult
@@ -17,6 +19,7 @@ import com.visordatossig.alerta.report.PhotoProcessor
 import com.visordatossig.alerta.route.LatLon
 import com.visordatossig.alerta.route.RouteOutcome
 import com.visordatossig.alerta.route.RouteRepository
+import com.visordatossig.alerta.session.SharedPreferencesStorage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +34,7 @@ import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 
-/** Pantallas del modo Cuadrilla (01 Modo misión + 03 Manos libres). */
+/** Pantallas del modo Cuadrilla, las mismas en «Turno en una pantalla» (02) y «Manos libres» (03). */
 enum class CuadrillaPane(val ownsTopBar: Boolean) {
     Orders(false),
     Detail(true),
@@ -67,17 +70,22 @@ data class ExecutionFormUi(
 
 data class CuadrillaUi(
     val pane: CuadrillaPane = CuadrillaPane.Orders,
-    val handsFree: Boolean = false,
+    val modo: ModoCuadrilla = ModoCuadrilla.Turno,
     val focusedIndex: Int = 0,
     val loading: Boolean = true,
     val orders: List<OrdenCuadrilla> = emptyList(),
     val error: String? = null,
     val message: String? = null,
+    /** [message] avisa que la orden se quitó (reasignada, cancelada o ajena: 403/404/409). */
+    val ordenQuitada: Boolean = false,
     val detail: OrderDetailUi? = null,
     val execution: ExecutionFormUi? = null,
     val unsent: List<PendingExecution> = emptyList(),
     val retryingQueue: Boolean = false,
-)
+) {
+    /** «Manos libres» (03): objetivos enormes y una orden por vez. */
+    val handsFree: Boolean get() = modo == ModoCuadrilla.ManosLibres
+}
 
 /**
  * Modo Cuadrilla (Etapa 7, PT-27): órdenes propias (`GET /api/cuadrillas/mis-ordenes`), detalle con mapa y ruta segura
@@ -92,6 +100,7 @@ class CuadrillaViewModel(
     private val location: LocationProvider,
     private val photos: PhotoProcessor,
     private val photoDir: File,
+    private val modos: ModoCuadrillaStore,
 ) : ViewModel() {
 
     @Inject
@@ -102,9 +111,17 @@ class CuadrillaViewModel(
         location: LocationProvider,
         photos: PhotoProcessor,
         @ApplicationContext context: Context,
-    ) : this(cuadrilla, routeRepository, offlineRoute, location, photos, File(context.filesDir, "cuadrilla-fotos"))
+    ) : this(
+        cuadrilla,
+        routeRepository,
+        offlineRoute,
+        location,
+        photos,
+        File(context.filesDir, "cuadrilla-fotos"),
+        ModoCuadrillaStore(SharedPreferencesStorage(context, ModoCuadrillaStore.PREFS)),
+    )
 
-    private val _ui = MutableStateFlow(CuadrillaUi())
+    private val _ui = MutableStateFlow(CuadrillaUi(modo = modos.leer()))
     val ui: StateFlow<CuadrillaUi> = _ui.asStateFlow()
 
     private var detailJob: Job? = null
@@ -120,21 +137,33 @@ class CuadrillaViewModel(
         }
     }
 
-    fun setHandsFree(enabled: Boolean) = _ui.update { it.copy(handsFree = enabled) }
+    /** Cambia entre «Turno en una pantalla» y «Manos libres» y lo guarda para la próxima vez. */
+    fun setModo(modo: ModoCuadrilla) {
+        modos.elegir(modo)
+        _ui.update { it.copy(modo = modo) }
+    }
+
+    /** Interruptor anterior «Botones grandes (manos libres)»: equivale a elegir el modo. */
+    fun setHandsFree(enabled: Boolean) = setModo(if (enabled) ModoCuadrilla.ManosLibres else ModoCuadrilla.Turno)
+
+    fun focusOrder(index: Int) = _ui.update { ui ->
+        if (index in ui.orders.indices) ui.copy(focusedIndex = index) else ui
+    }
 
     fun nextFocusedOrder() = _ui.update { ui ->
         if (ui.orders.isEmpty()) ui else ui.copy(focusedIndex = (ui.focusedIndex + 1) % ui.orders.size)
     }
 
-    fun dismissMessage() = _ui.update { it.copy(message = null) }
+    fun dismissMessage() = _ui.update { it.copy(message = null, ordenQuitada = false) }
 
     fun refreshOrders() {
         _ui.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             when (val r = cuadrilla.myOrders()) {
                 is ApiResult.Ok -> _ui.update { ui ->
-                    val nextIndex = if (r.data.isEmpty()) 0 else ui.focusedIndex.coerceIn(0, r.data.lastIndex)
-                    ui.copy(loading = false, orders = r.data, focusedIndex = nextIndex, error = null)
+                    val sorted = ordenarOrdenes(r.data)
+                    val nextIndex = if (sorted.isEmpty()) 0 else ui.focusedIndex.coerceIn(0, sorted.lastIndex)
+                    ui.copy(loading = false, orders = sorted, focusedIndex = nextIndex, error = null)
                 }
                 is ApiResult.Problem -> _ui.update { it.copy(loading = false, error = r.message) }
                 is ApiResult.Network -> _ui.update { it.copy(loading = false, error = r.message) }
@@ -142,7 +171,7 @@ class CuadrillaViewModel(
         }
     }
 
-    fun openQueue() = _ui.update { it.copy(pane = CuadrillaPane.Queue, message = null) }
+    fun openQueue() = _ui.update { it.copy(pane = CuadrillaPane.Queue, message = null, ordenQuitada = false) }
 
     fun backToOrders() {
         detailJob?.cancel()
@@ -166,6 +195,7 @@ class CuadrillaViewModel(
             it.copy(
                 pane = CuadrillaPane.Detail,
                 message = null,
+                ordenQuitada = false,
                 detail = OrderDetailUi(order = order, loadingDetail = true),
             )
         }
@@ -190,6 +220,7 @@ class CuadrillaViewModel(
                                 orders = remaining,
                                 focusedIndex = if (remaining.isEmpty()) 0 else ui.focusedIndex.coerceIn(0, remaining.lastIndex),
                                 message = r.message,
+                                ordenQuitada = true,
                             )
                         }
                     } else {
@@ -339,6 +370,7 @@ class CuadrillaViewModel(
                             detail = null,
                             execution = null,
                             message = confirmText,
+                            ordenQuitada = false,
                         )
                     }
                 }
@@ -349,6 +381,7 @@ class CuadrillaViewModel(
                             detail = null,
                             execution = null,
                             message = CuadrillaMessages.QUEUED,
+                            ordenQuitada = false,
                         )
                     }
                 }
@@ -364,6 +397,7 @@ class CuadrillaViewModel(
                                 detail = null,
                                 execution = null,
                                 message = outcome.message,
+                                ordenQuitada = true,
                             )
                         }
                     } else {
@@ -376,12 +410,13 @@ class CuadrillaViewModel(
 
     fun retryQueueNow() {
         if (_ui.value.retryingQueue) return
-        _ui.update { it.copy(retryingQueue = true, message = null) }
+        _ui.update { it.copy(retryingQueue = true, message = null, ordenQuitada = false) }
         viewModelScope.launch {
             val done = cuadrilla.retryNow()
             _ui.update {
                 it.copy(
                     retryingQueue = false,
+                    ordenQuitada = false,
                     message = if (done) "Cola sincronizada." else "Todavía quedan ejecuciones pendientes; se reintentan solas con señal.",
                 )
             }
