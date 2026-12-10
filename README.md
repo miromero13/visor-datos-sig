@@ -244,6 +244,11 @@ export AlertaLluvia__DesactualizadoHoras=3
 # defecto 100. No es secreto.
 export AlertaLluvia__RadioDrenajeMetros=100
 
+# --- Variables del host que interpola compose.yaml: api, sala de situación (backend/docs/sala.md) ---
+# Horas que se guarda cada evento del hub en dbo.EventosOperacion antes de que el trabajo horario lo borre (6 a 8760;
+# un valor fuera de rango usa el de por defecto). Opcional; por defecto 48. No es secreto.
+export Sala__RetencionEventosHoras=48
+
 # --- Variables del host que interpola compose.yaml: api, catálogo externo OSM y expansión H3 ---
 # URL del intérprete de Overpass API para sincronizar servicios desde OpenStreetMap. Opcional; por defecto
 # https://overpass-api.de/api/interpreter. No es secreto.

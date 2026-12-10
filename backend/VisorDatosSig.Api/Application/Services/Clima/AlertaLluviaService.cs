@@ -32,7 +32,8 @@ public sealed class AlertaLluviaService(
     AuthAuditService audit,
     AlertaLluviaOptions options,
     TimeProvider time,
-    ILogger<AlertaLluviaService> logger)
+    ILogger<AlertaLluviaService> logger,
+    ILluviaHorariaRepository serieHoraria)
 {
     private static readonly HashSet<string> ClasesAltas = new(StringComparer.OrdinalIgnoreCase) { "Alta", "Muy alta" };
 
@@ -130,6 +131,7 @@ public sealed class AlertaLluviaService(
             lectura.FechaPronostico.AddHours(options.HorasPronostico));
 
         var guardada = await repositorio.InsertarAlertaAsync(nueva, cancellationToken);
+        await GuardarSerieAsync(lectura);
         var cambioNivel = !string.Equals(anterior?.Nivel, guardada.Nivel, StringComparison.Ordinal);
 
         if (cambioNivel)
@@ -161,6 +163,33 @@ public sealed class AlertaLluviaService(
         }
 
         return guardada;
+    }
+
+    /// <summary>
+    /// S30 C4: stores the hourly series of the reading (one row per hour). A failure is logged and never fails the poll:
+    /// the alert was already stored and evaluated.
+    /// </summary>
+    private async Task GuardarSerieAsync(LecturaOpenMeteo lectura)
+    {
+        if (lectura.Horas is not { Count: > 0 } horas) return;
+        try
+        {
+            await serieHoraria.GuardarAsync(lectura.FechaPronostico, horas, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "AlertaLluvia: no se pudo guardar la serie horaria de Open-Meteo; se guarda en el próximo sondeo.");
+        }
+    }
+
+    /// <summary>S30 C4: the stored last 6 h and next 12 h with the hourly threshold (null when not calibrated with a one-hour window).</summary>
+    public async Task<PronosticoLluvia> PronosticoAsync(CancellationToken cancellationToken)
+    {
+        var ahora = time.GetUtcNow();
+        var (desde, hasta) = PronosticoLluvia.Ventana(ahora);
+        var serie = await serieHoraria.ListarAsync(desde, hasta, cancellationToken);
+        var umbrales = await repositorio.ListarUmbralesAsync(cancellationToken);
+        return PronosticoLluvia.Construir(serie, umbrales, ahora);
     }
 
     internal static (string Nivel, decimal? Umbral, string? Fuente) EvaluarNivel(LecturaOpenMeteo lectura, IReadOnlyList<UmbralAlertaLluvia> umbrales)

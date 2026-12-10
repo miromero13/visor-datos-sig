@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace VisorDatosSig.Api;
 
-public sealed record ValidarIncidenteRequest(int? IdTipo, double? VigenciaHoras, DateTimeOffset? VigenteHasta, bool? HastaResolver, long[]? Tramos);
+public sealed record ValidarIncidenteRequest(int? IdTipo, double? VigenciaHoras, DateTimeOffset? VigenteHasta, bool? HastaResolver, long[]? Tramos, string? TipoRestriccion = null);
 public sealed record DerivarIncidenteRequest(int? IdEntidad);
 public sealed record RechazarIncidenteRequest(string? Motivo);
 public sealed record FusionarIncidenteRequest(Guid? IdIncidenteDestino);
@@ -34,6 +34,8 @@ public static class IncidenteEndpoints
     public const string CabeceraIdempotencia = "Idempotency-Key";
     public const string CabeceraRepetida = "Idempotent-Replayed";
     public const int MaxClaveIdempotencia = 100;
+    /// <summary>Most recent pending reports compared by <c>GET /api/incidentes/duplicados</c>.</summary>
+    public const int MaxPendientesDuplicados = 1000;
     private const string ClaveInvalida = "Idempotency-Key debe tener de 1 a 100 caracteres visibles, sin espacios.";
     private const string ClaveConOtroReporte = "Esta clave de idempotencia ya se usó con otro reporte. Generá una clave nueva para un reporte nuevo.";
     private const string AccionRevalidarInvalida = "Indicá la acción: remapear (con los tramos nuevos) o expirar.";
@@ -52,6 +54,8 @@ public static class IncidenteEndpoints
         // T47: photos in the folder (default) or in the S3 bucket (Almacenamiento__Proveedor=S3).
         services.AddAlmacenamientoFotos(configuration);
         services.TryAddSingleton<OperacionConexiones>();
+        // S30 C5: every hub publication is also stored (script 23); without a connection string nothing is stored.
+        services.TryAddSingleton<IEventosOperacionRepository, SqlEventosOperacionRepository>();
         services.TryAddSingleton<IOperacionEventos, SignalROperacionEventos>();
         services.TryAddSingleton<IncidenteService>();
         // D19, V21: account deletion unlinks the account's incidents and keeps them.
@@ -303,6 +307,29 @@ public static class IncidenteEndpoints
             }))
             .RequireAuthorization(ApiAuthentication.AlertaEquipoPolicy);
 
+        // S30 C3: pending pairs that look like the same incident (same rule as the detail's fusion suggestion, 400 m and 60 min).
+        app.MapGet("/api/incidentes/duplicados", (IIncidenteRepository repositorio, IncidenteService servicio, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
+            Seguro(logger, "los duplicados", async () =>
+            {
+                var pendientes = await repositorio.ListarAsync(new FiltroIncidentes([EstadosIncidente.Pendiente], [], null, 1, MaxPendientesDuplicados), cancellationToken);
+                var tipos = await servicio.TiposAsync(cancellationToken);
+                return Results.Ok(new
+                {
+                    data = new
+                    {
+                        items = ReglaDuplicados.Pares(pendientes.Items).Select(p => new
+                        {
+                            a = IncidenteDtos.Equipo(p.A, tipos.GetValueOrDefault(p.A.IdTipo), null),
+                            b = IncidenteDtos.Equipo(p.B, tipos.GetValueOrDefault(p.B.IdTipo), null),
+                            distanciaM = p.DistanciaM,
+                            minutosDiferencia = p.MinutosDiferencia
+                        })
+                    },
+                    meta = new { }
+                });
+            }))
+            .RequireAuthorization(ApiAuthentication.AlertaValidadorPolicy);
+
         app.MapGet("/api/incidentes/{id:guid}", (Guid id, IIncidenteRepository repositorio, IncidenteService servicio, RestriccionService restricciones, GrafoVigenteService grafos, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
             Seguro(logger, "el detalle", async () =>
             {
@@ -322,7 +349,10 @@ public static class IncidenteEndpoints
                         tramosSugeridos = sugeridos,
                         tramosSugeridosGeometria = TramosGeoJson.Coleccion(grafo, sugeridos),
                         sugerenciaFusion = pendiente ? await servicio.SugerirFusionAsync(incidente, cancellationToken) : null,
-                        restricciones = (await restricciones.ListarDeIncidenteAsync(id, cancellationToken)).Select(IncidenteDtos.Restriccion)
+                        restricciones = (await restricciones.ListarDeIncidenteAsync(id, cancellationToken)).Select(IncidenteDtos.Restriccion),
+                        // S30 C1: what the type suggests and the factor (thousandths) a chosen Penalizacion would use.
+                        tipoRestriccionSugerido = tipo is null ? null : ReglaRestriccion.Sugerido(tipo),
+                        factorPenalizacion = tipo is null ? (int?)null : (int)ReglaRestriccion.Factor(tipo)
                     },
                     meta = new { }
                 });
@@ -344,7 +374,7 @@ public static class IncidenteEndpoints
         app.MapPost("/api/incidentes/{id:guid}/validar", (Guid id, ValidarIncidenteRequest? body, System.Security.Claims.ClaimsPrincipal principal, IncidenteService servicio, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
             Seguro(logger, "la validación", async () =>
             {
-                var solicitud = new SolicitudValidacion(body?.IdTipo, body?.VigenciaHoras, body?.VigenteHasta, body?.HastaResolver == true, body?.Tramos);
+                var solicitud = new SolicitudValidacion(body?.IdTipo, body?.VigenciaHoras, body?.VigenteHasta, body?.HastaResolver == true, body?.Tramos, body?.TipoRestriccion);
                 var resultado = await servicio.ValidarAsync(id, JwtTokenService.CuentaIdFromPrincipal(principal), solicitud, cancellationToken);
                 return await ConTipoAsync(servicio, resultado, cancellationToken);
             }))

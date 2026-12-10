@@ -138,6 +138,7 @@ services:
       Notificaciones__Outbox__DiasConservacion: ${Notificaciones__Outbox__DiasConservacion:-}
       Retencion__IntervaloSegundos: ${Retencion__IntervaloSegundos:-}
       Retencion__LoteMaximo: ${Retencion__LoteMaximo:-}
+      Sala__RetencionEventosHoras: ${Sala__RetencionEventosHoras:-}
       # Firebase Cloud Messaging. The service-account JSON is a FILE in the alerta-fcm-data volume (mounted read-only
       # at /app/fcm, readable by uid 10001), never a value: Fcm__CredentialsFile is only its path, for example
       # /app/fcm/<archivo>.json. Without it or without Fcm__ProjectId pushes are logged, not sent.

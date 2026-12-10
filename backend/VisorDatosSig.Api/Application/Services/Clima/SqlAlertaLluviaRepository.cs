@@ -160,3 +160,67 @@ public sealed class SqlRedDrenajeRepository(IConfiguration configuration) : IRed
         return result;
     }
 }
+
+/// <summary>
+/// SQL Server storage of <c>dbo.LluviaHoraria</c> (script 23, S30 C4): one row per hour; a later poll replaces the value
+/// and the observed flag of that hour. Without a connection string nothing is stored and nothing is read.
+/// </summary>
+public sealed class SqlLluviaHorariaRepository(IConfiguration configuration) : ILluviaHorariaRepository
+{
+    public async Task GuardarAsync(DateTimeOffset leidaEn, IReadOnlyList<HoraLluvia> horas, CancellationToken cancellationToken)
+    {
+        if (!SqlRuteo.Configurado(configuration) || horas.Count == 0) return;
+        await using var connection = SqlCuentaRepository.Open(configuration);
+        await connection.OpenAsync(cancellationToken);
+        await using var tx = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            foreach (var h in horas)
+            {
+                await using var command = connection.CreateCommand();
+                command.Transaction = tx;
+                command.CommandText = """
+                    UPDATE dbo.LluviaHoraria WITH (UPDLOCK, HOLDLOCK)
+                    SET PrecipitacionMm = @mm, Observada = @observada, LeidaEn = @leida
+                    WHERE Hora = @hora;
+                    IF @@ROWCOUNT = 0
+                        INSERT dbo.LluviaHoraria (Hora, PrecipitacionMm, Observada, LeidaEn) VALUES (@hora, @mm, @observada, @leida);
+                    """;
+                command.Parameters.Add("@hora", SqlDbType.DateTime2).Value = h.Hora.UtcDateTime;
+                var mm = command.Parameters.Add("@mm", SqlDbType.Decimal);
+                mm.Precision = 8; mm.Scale = 2; mm.Value = h.PrecipitacionMm;
+                command.Parameters.Add("@observada", SqlDbType.Bit).Value = h.Observada;
+                command.Parameters.Add("@leida", SqlDbType.DateTime2).Value = leidaEn.UtcDateTime;
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+            await tx.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    public async Task<SerieLluvia> ListarAsync(DateTimeOffset desde, DateTimeOffset hasta, CancellationToken cancellationToken)
+    {
+        if (!SqlRuteo.Configurado(configuration)) return new SerieLluvia(null, []);
+        await using var connection = SqlCuentaRepository.Open(configuration);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT MAX(LeidaEn) FROM dbo.LluviaHoraria;
+            SELECT Hora, PrecipitacionMm, Observada FROM dbo.LluviaHoraria WHERE Hora >= @desde AND Hora <= @hasta ORDER BY Hora;
+            """;
+        command.Parameters.Add("@desde", SqlDbType.DateTime2).Value = desde.UtcDateTime;
+        command.Parameters.Add("@hasta", SqlDbType.DateTime2).Value = hasta.UtcDateTime;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        await reader.ReadAsync(cancellationToken);
+        DateTimeOffset? ultima = reader.IsDBNull(0) ? null : SqlRuteo.Utc(reader.GetDateTime(0));
+        await reader.NextResultAsync(cancellationToken);
+        var horas = new List<HoraLluvia>();
+        while (await reader.ReadAsync(cancellationToken))
+            horas.Add(new HoraLluvia(SqlRuteo.Utc(reader.GetDateTime(0)), reader.GetDecimal(1), reader.GetBoolean(2)));
+        return new SerieLluvia(ultima, horas);
+    }
+}

@@ -38,12 +38,16 @@ public sealed class OpenMeteoHttpClient(HttpClient http, AlertaLluviaOptions opt
 
         var count = Math.Min(times.GetArrayLength(), precs.GetArrayLength());
         decimal observada = 0m, pronostico = 0m, maxHoraria = 0m;
+        var horas = new List<HoraLluvia>(count);
         for (var i = 0; i < count; i++)
         {
-            var texto = times[i].GetString();
+            var texto = times[i].ValueKind == JsonValueKind.String ? times[i].GetString() : null;
             if (!DateTimeOffset.TryParse(texto, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var instante))
                 continue;
-            var mm = precs[i].ValueKind == JsonValueKind.Number && precs[i].TryGetDecimal(out var valor) && valor > 0 ? valor : 0m;
+            decimal? valorHora = precs[i].ValueKind == JsonValueKind.Number && precs[i].TryGetDecimal(out var valor) && valor >= 0 ? valor : null;
+            var mm = valorHora is > 0 ? valorHora.Value : 0m;
+            // S30 C4: only hours Open-Meteo gave a value for; a missing value is never stored as 0.
+            if (valorHora is { } leido) horas.Add(new HoraLluvia(instante, Math.Round(leido, 2, MidpointRounding.AwayFromZero), instante <= ahora));
             if (instante <= ahora)
                 observada += mm;
             else
@@ -58,6 +62,7 @@ public sealed class OpenMeteoHttpClient(HttpClient http, AlertaLluviaOptions opt
             AlertaLluviaOptions.FuenteOpenMeteo,
             Math.Round(observada, 2, MidpointRounding.AwayFromZero),
             Math.Round(pronostico, 2, MidpointRounding.AwayFromZero),
-            Math.Round(maxHoraria, 2, MidpointRounding.AwayFromZero));
+            Math.Round(maxHoraria, 2, MidpointRounding.AwayFromZero),
+            horas);
     }
 }

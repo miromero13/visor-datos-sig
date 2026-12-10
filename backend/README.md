@@ -98,7 +98,7 @@ Lista completa de lo que lee la API (`backend/VisorDatosSig.Api`) y sus pruebas,
 .NET (`Seccion__Clave`; con `:` en user secrets u otro proveedor). El repositorio no versiona ningún
 `appsettings*.json`: todo llega por variables de entorno u otro proveedor normal de .NET. Detalle de cada módulo en
 `docs/` (`cuentas.md`, `ruteo.md`, `incidentes.md`, `notificaciones.md`, `seguridad.md`, `sqlserver-compose.md`,
-`almacenamiento.md`).
+`almacenamiento.md`, `alerta-lluvia.md`, `sala.md`).
 Los valores son ejemplos o marcadores: nunca escribas un secreto real en un archivo versionado.
 
 ```bash
@@ -315,6 +315,11 @@ export AlertaLluvia__TimeoutSegundos=15
 export AlertaLluvia__DesactualizadoHoras=3
 # Radio en metros para asociar sumideros/canales con tramos de alta susceptibilidad (10 a 2000). Opcional; por defecto 100. No es secreto.
 export AlertaLluvia__RadioDrenajeMetros=100
+
+# --- Sala de situación (historial de eventos del hub; ver docs/sala.md) ---
+# Horas que se guarda cada evento del hub en dbo.EventosOperacion antes de que el trabajo horario lo borre (6 a 8760;
+# un valor fuera de rango usa el de por defecto). Opcional; por defecto 48. No es secreto.
+export Sala__RetencionEventosHoras=48
 
 # --- Catálogo externo de servicios (Overpass / Nominatim) y expansión H3 ---
 # URL del intérprete de Overpass API para sincronizar servicios desde OpenStreetMap. Opcional; por defecto https://overpass-api.de/api/interpreter. No es secreto.

@@ -53,6 +53,17 @@ incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intent
   - `tramos: [IdTramo, …]` reemplaza la sugerencia (el validador confirma la
     asociación). Un tramo que no está en el grafo cargado: 400 y no se crea nada;
   - sin grafo cargado: 503 (los tipos `Ninguna` validan igual).
+- **Tipo de restricción elegido** (S30 C1, plan de la Sala 2a): `tipoRestriccion` opcional
+  (`Bloqueo` o `Penalizacion`, sin distinguir mayúsculas). **Sin el campo todo sigue como
+  arriba.** Con el campo la restricción es la elegida aunque el tipo diga otra cosa (también
+  en un tipo `Ninguna`):
+  - `Penalizacion` usa el `FactorPenalizacion` del tipo y, si el tipo no tiene, **3000**
+    milésimas (×3). Sin `tramos`, cubre el `RadioPenalizacionM` del tipo o, si el tipo no
+    tiene radio, el tramo donde se ajusta el punto (como un bloqueo). No responde 409 por
+    falta de factor o radio;
+  - `Bloqueo` (sin factor): `tramos` o el tramo donde se ajusta el punto;
+  - otro valor: 400 «tipoRestriccion debe ser Bloqueo o Penalizacion.» y no cambia nada; sin
+    grafo: 503.
 - **Derivar** (`idEntidad`, entidad existente y activa): estado Derivado, sin correo ni
   integración (D27, D28). No cambia las restricciones.
 - **Fusionar** (`idIncidenteDestino`): el reporte pendiente pasa a Fusionado. El destino
@@ -99,9 +110,10 @@ incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intent
 | `GET /api/public/incidentes?bbox=&categoria=` | Anónimo; límite por IP `RateLimits__Publico__*` (T30) | GeoJSON `FeatureCollection` con los **Validado o Derivado** vigentes (máximo `Incidentes__MaxPublicos`). `properties`: `idTipo, tipo, categoria, estado, fechaValidacion, vigenteHasta, derivadoA` (`{ nombre, etiqueta: "Derivado a <entidad>", canalOficialUrl, canalOficialTexto, verificado }` o null). `bbox` = `minLon,minLat,maxLon,maxLat`. 400 si `bbox` o `categoria` no son válidos. |
 | `GET /api/public/tipos-incidente` | Anónimo; límite por IP `RateLimits__Publico__*` (T30) | `{ categorias: [{ categoria, nombre, tipos: [{ idTipo, codigo, nombre, restriccionRuteo, vigenciaPorDefectoHoras, vigenciaHastaResolver, muestraAvisoSeguridad }] }], avisoSeguridad: { texto, numerosEmergencia: [], numerosVerificados: false } }`. Los números de emergencia se publican solo verificados (P13). |
 | `GET /api/incidentes?estado=&categoria=&idTipo=&bbox=&page=&pageSize=` | Validador, Cuadrilla o Administrador (`AlertaEquipo`) | Bandeja; `estado` separado por comas (por defecto `Pendiente`), más nuevos primero, `pageSize` hasta 200. `{ items, total, page, pageSize, restriccionesSinRemapear }`. |
-| `GET /api/incidentes/{id}` | Equipo | `{ incidente, tramosSugeridos, tramosSugeridosGeometria, sugerenciaFusion, restricciones }`. `tramosSugeridos` = ids (como antes); `tramosSugeridosGeometria` = GeoJSON `FeatureCollection` de esos tramos en el grafo cargado (mismo formato que `GET /api/tramos`, ver `ruteo.md`; vacía sin grafo o si no hay sugerencia). |
+| `GET /api/incidentes/{id}` | Equipo | `{ incidente, tramosSugeridos, tramosSugeridosGeometria, sugerenciaFusion, restricciones, tipoRestriccionSugerido, factorPenalizacion }`. `tramosSugeridos` = ids (como antes); `tramosSugeridosGeometria` = GeoJSON `FeatureCollection` de esos tramos en el grafo cargado (mismo formato que `GET /api/tramos`, ver `ruteo.md`; vacía sin grafo o si no hay sugerencia). `tipoRestriccionSugerido` = `"Bloqueo"` o `"Penalizacion"` según el tipo, `null` si el tipo no afecta el ruteo; `factorPenalizacion` = factor en milésimas que usaría una `Penalizacion` elegida (el del tipo o 3000) (S30 C1). |
+| `GET /api/incidentes/duplicados` | Validador o Administrador (`AlertaValidador`) | S30 C3: `{ items: [{ a, b, distanciaM, minutosDiferencia }] }`. Pares de reportes **pendientes** del **mismo tipo** a 400 m o menos y con 60 min o menos de diferencia: la misma regla de `sugerenciaFusion` (`ReglaDuplicados`), con 400 m y 60 min fijos en lugar de `Incidentes__FusionDistanciaMetros` y `Incidentes__FusionVentanaMinutos`. `a` es el reporte más nuevo (el que se fusionaría) y `b` el anterior, con la forma de un ítem de la bandeja; `distanciaM` (círculo máximo, redondeada a 0,1 m) y `minutosDiferencia` (0,1 min). Ordenados por el reporte `a` más nuevo y luego por distancia. Compara los 1000 pendientes más recientes. |
 | `GET /api/incidentes/{id}/foto` | Equipo (nunca un ciudadano: 403; sin sesión: 401) | La foto sin metadatos, `nosniff`, `private, no-store`; 404 «El incidente no tiene foto.» |
-| `POST /api/incidentes/{id}/validar` | Validador o Administrador (`AlertaValidador`) | `{ idTipo?, vigenciaHoras? \| vigenteHasta? \| hastaResolver?, tramos? }` → 200 `{ incidente, restricciones }`; 400; 404; 409; 503. |
+| `POST /api/incidentes/{id}/validar` | Validador o Administrador (`AlertaValidador`) | `{ idTipo?, vigenciaHoras? \| vigenteHasta? \| hastaResolver?, tramos?, tipoRestriccion? }` → 200 `{ incidente, restricciones }`; 400; 404; 409; 503. `tipoRestriccion` (`Bloqueo` o `Penalizacion`, S30 C1): ver «Reglas». |
 | `POST /api/incidentes/{id}/derivar` | Validador o Administrador | `{ idEntidad }`; 400 «La entidad no existe o no está activa.» |
 | `POST /api/incidentes/{id}/rechazar` | Validador o Administrador | `{ motivo? }` (queda en el log de auditoría). |
 | `POST /api/incidentes/{id}/fusionar` | Validador o Administrador | `{ idIncidenteDestino }`. |
@@ -155,6 +167,12 @@ validadores, ver `notificaciones.md`). Un observador que falla queda en el log y
 fallar el reporte ni la transición.
 
 ## Tiempo real: `/hubs/operacion` (SignalR)
+
+Cada publicación del hub también se guarda en `dbo.EventosOperacion` (S30 C5, script 23) en el
+mismo punto donde se publica (`SignalROperacionEventos`), con el mismo JSON, su audiencia y,
+si va a una sola cuenta, esa cuenta. Si guardar falla se registra en el log y ni la acción ni
+el envío fallan. Las posiciones GPS de cuadrillas (`PosicionCuadrillaActualizada`) no se
+guardan. Lectura y retención: `sala.md`.
 
 - Esquema `Alerta`, política `AlertaEquipo`: un ciudadano recibe 403 y nunca se entera
   de los reportes pendientes de nadie (D25). En WebSocket la sesión va en

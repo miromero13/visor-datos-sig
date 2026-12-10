@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
 
 namespace VisorDatosSig.Api;
@@ -49,14 +50,53 @@ public sealed class OperacionConexiones
         conexiones.Where(c => c.Value.Cuenta == cuenta && c.Value.Roles.Any(destino.Contains)).Select(c => c.Key).ToList();
 }
 
-/// <summary>Publishes through SignalR to the connections whose role is in the audience. A failure is logged, never thrown.</summary>
-internal sealed class SignalROperacionEventos(IHubContext<OperacionHub> hub, OperacionConexiones conexiones, ILogger<SignalROperacionEventos> logger) : IOperacionEventos
+/// <summary>
+/// Publishes through SignalR to the connections whose role is in the audience, and first stores every publication in
+/// <c>dbo.EventosOperacion</c> (S30 C5) with the same JSON the hub sends, its audience and, for one person, the account.
+/// The single publication point of the team events. A storage or send failure is logged, never thrown.
+/// </summary>
+internal sealed class SignalROperacionEventos(
+    IHubContext<OperacionHub> hub,
+    OperacionConexiones conexiones,
+    IEventosOperacionRepository registro,
+    TimeProvider time,
+    ILogger<SignalROperacionEventos> logger) : IOperacionEventos
 {
-    public Task PublicarAsync(string evento, object payload, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default) =>
-        EnviarAsync(conexiones.De(roles), evento, payload, cancellationToken);
+    /// <summary>Events that are only sent, never stored: crew GPS positions (S30 C7) are personal data with their own retention.</summary>
+    public static readonly IReadOnlySet<string> NoSeGuardan = new HashSet<string>(StringComparer.Ordinal) { "PosicionCuadrillaActualizada" };
 
-    public Task PublicarACuentaAsync(string evento, object payload, Guid idCuenta, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default) =>
-        EnviarAsync(conexiones.DeCuenta(idCuenta, roles), evento, payload, cancellationToken);
+    /// <summary>The JSON hub protocol's defaults (camelCase), so the stored payload is the one the clients receive.</summary>
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public async Task PublicarAsync(string evento, object payload, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default)
+    {
+        await GuardarAsync(evento, payload, roles, null);
+        await EnviarAsync(conexiones.De(roles), evento, payload, cancellationToken);
+    }
+
+    public async Task PublicarACuentaAsync(string evento, object payload, Guid idCuenta, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default)
+    {
+        await GuardarAsync(evento, payload, roles, idCuenta);
+        await EnviarAsync(conexiones.DeCuenta(idCuenta, roles), evento, payload, cancellationToken);
+    }
+
+    /// <summary>
+    /// Stores the publication without the request's cancellation (the action already happened). Any failure is logged and
+    /// swallowed: neither the action nor the hub send depends on the history.
+    /// </summary>
+    private async Task GuardarAsync(string evento, object payload, IReadOnlyCollection<string> roles, Guid? idCuenta)
+    {
+        if (NoSeGuardan.Contains(evento)) return;
+        try
+        {
+            var datos = JsonSerializer.Serialize(payload, payload.GetType(), Json);
+            await registro.InsertarAsync(new NuevoEventoOperacion(time.GetUtcNow(), evento, datos, roles.ToList(), idCuenta), CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "AlertaOperacion: no se pudo guardar {Evento} en el historial; el evento se envió igual.", evento);
+        }
+    }
 
     private async Task EnviarAsync(IReadOnlyList<string> ids, string evento, object payload, CancellationToken cancellationToken)
     {

@@ -70,6 +70,9 @@ public static class RuteoEndpoints
     private const string MotorFallo = "No se pudo calcular la ruta. Volvé a intentar en unos minutos.";
     private const string IdsInvalidos = "Indicá los tramos con ids=<IdTramo>,<IdTramo>,… (números enteros).";
     private const string GeometriaInvalida = "geometria debe ser 1 (con la geometría de cada tramo) o 0.";
+    internal const string BusquedaCorta = "Escribí al menos 2 letras del nombre de la calle.";
+    internal const string PuntoBusquedaInvalido = "Indicá lat y lon juntos, en grados (WGS 84).";
+    private const string BusquedaNoDisponible = "La búsqueda de calles no está disponible. Volvé a intentar en unos minutos.";
 
     public static IServiceCollection AddAlertaRuteo(this IServiceCollection services, IConfiguration configuration)
     {
@@ -80,6 +83,7 @@ public static class RuteoEndpoints
         services.TryAddSingleton<IArchivoGrafoVigenteSource, SqlArchivoGrafoVigenteSource>();
         services.TryAddSingleton<IRestriccionRepository, SqlRestriccionRepository>();
         services.TryAddSingleton<IRutasSolicitadasRepository, SqlRutasSolicitadasRepository>();
+        services.TryAddSingleton<ITramoBusquedaRepository, SqlTramoBusquedaRepository>();
         services.TryAddSingleton<GrafoVigenteService>();
         services.TryAddSingleton<RestriccionService>();
         services.AddHostedService<GrafoVigenteHostedService>();
@@ -319,6 +323,53 @@ public static class RuteoEndpoints
                 meta = new { }
             });
         }).RequireAuthorization(ApiAuthentication.AlertaEquipoPolicy);
+
+        // S30 C2: segments of the loaded graph by street name (every word, accent-insensitive), closest first.
+        app.MapGet("/api/tramos/buscar", async (string? q, string? lat, string? lon, int? limite, GrafoVigenteService grafos, ITramoBusquedaRepository busqueda, ILogger<GrafoVigenteService> logger, CancellationToken cancellationToken) =>
+        {
+            if ((q?.Trim().Length ?? 0) < BusquedaTramos.MinCaracteres) return Problem(400, BusquedaCorta);
+            var palabras = BusquedaTramos.Palabras(q);
+            double? latitud = null, longitud = null;
+            if (!string.IsNullOrWhiteSpace(lat) || !string.IsNullOrWhiteSpace(lon))
+            {
+                if (!double.TryParse(lat, NumberStyles.Float, CultureInfo.InvariantCulture, out var la) || !double.TryParse(lon, NumberStyles.Float, CultureInfo.InvariantCulture, out var lo) ||
+                    !Valido(new PuntoRuta(la, lo)))
+                    return Problem(400, PuntoBusquedaInvalido);
+                (latitud, longitud) = (la, lo);
+            }
+            if (grafos.Estado is not { } estado) return Problem(503, SinGrafo);
+            var grafo = estado.Grafo;
+            IReadOnlyList<TramoEncontrado> encontrados;
+            try
+            {
+                encontrados = await busqueda.BuscarAsync(new ConsultaTramos(grafo.Archivo.IdInstantanea, palabras, latitud, longitud, BusquedaTramos.Limite(limite)), cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogError(exception, "AlertaTramos: falló la búsqueda de calles.");
+                return Problem(503, BusquedaNoDisponible);
+            }
+
+            return Results.Ok(new
+            {
+                data = new
+                {
+                    // Only segments of the loaded graph: the geometry is the one routing uses.
+                    items = encontrados.Where(t => grafo.Geometria.ContainsKey(t.IdTramo)).Select(t => new
+                    {
+                        idTramo = t.IdTramo,
+                        nombre = t.Nombre,
+                        clase = t.Clase,
+                        longitudM = t.LongitudM,
+                        distanciaM = t.DistanciaM is { } d ? Math.Round(d, 1) : (double?)null,
+                        geometria = TramosGeoJson.Linea(grafo.Geometria[t.IdTramo]),
+                        nivelSusceptibilidad = BusquedaTramos.Nivel(t.ClaseSusceptibilidad),
+                        indiceSusceptibilidad = t.IndiceSusceptibilidad
+                    })
+                },
+                meta = new { }
+            });
+        }).RequireAuthorization(ApiAuthentication.AlertaValidadorPolicy);
 
         app.MapGet("/api/restricciones/vigentes", async (string? desde, string? geometria, GrafoVigenteService grafos, IRestriccionRepository repositorio, TimeProvider time, ILogger<GrafoVigenteService> logger, CancellationToken cancellationToken) =>
         {

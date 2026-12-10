@@ -104,13 +104,67 @@ public sealed record AlertaLluvia(
     public bool EstaActiva(DateTimeOffset ahora) => NivelesAlertaLluvia.EsActiva(Nivel) && VigenteHasta >= ahora;
 }
 
-/// <summary>Observed and forecast precipitation returned by Open-Meteo for Santa Cruz (D35).</summary>
+/// <summary>
+/// Observed and forecast precipitation returned by Open-Meteo for Santa Cruz (D35). <see cref="Horas"/> is the hourly
+/// series as received (only hours with a value; S30 C4), stored at each poll in <c>dbo.LluviaHoraria</c>.
+/// </summary>
 public sealed record LecturaOpenMeteo(
     DateTimeOffset FechaPronostico,
     string Fuente,
     decimal LluviaObservadaMm,
     decimal PrecipitacionMm,
-    decimal PrecipitacionMaxHorariaMm);
+    decimal PrecipitacionMaxHorariaMm,
+    IReadOnlyList<HoraLluvia>? Horas = null);
+
+/// <summary>
+/// One hour of the Open-Meteo series: <see cref="Hora"/> is the hour stamp of Open-Meteo (UTC), the precipitation in mm
+/// and whether the hour had already passed when it was read (<see cref="Observada"/>) or was forecast.
+/// </summary>
+public sealed record HoraLluvia(DateTimeOffset Hora, decimal PrecipitacionMm, bool Observada);
+
+/// <summary>Stored hours of a window and the time of the last poll that stored any (null if never).</summary>
+public sealed record SerieLluvia(DateTimeOffset? UltimaLectura, IReadOnlyList<HoraLluvia> Horas);
+
+/// <summary>Hourly series of <c>dbo.LluviaHoraria</c> (script 23): one row per hour, the last poll wins.</summary>
+public interface ILluviaHorariaRepository
+{
+    Task GuardarAsync(DateTimeOffset leidaEn, IReadOnlyList<HoraLluvia> horas, CancellationToken cancellationToken);
+
+    /// <summary>Hours from <paramref name="desde"/> to <paramref name="hasta"/> (both included), oldest first.</summary>
+    Task<SerieLluvia> ListarAsync(DateTimeOffset desde, DateTimeOffset hasta, CancellationToken cancellationToken);
+}
+
+/// <summary>The forecast of <c>GET /api/public/clima/pronostico</c> (S30 C4).</summary>
+public sealed record PronosticoLluvia(DateTimeOffset? GeneradoEn, decimal? UmbralMmHora, IReadOnlyList<HoraLluvia> Horas)
+{
+    public const string Fuente = "Open-Meteo";
+    public const int HorasObservadas = 6;
+    public const int HorasPronostico = 12;
+
+    /// <summary>The stored hours read for a forecast: the last 6 h and the next 12 h.</summary>
+    public static (DateTimeOffset Desde, DateTimeOffset Hasta) Ventana(DateTimeOffset ahora) =>
+        (ahora.AddHours(-HorasObservadas), ahora.AddHours(HorasPronostico));
+
+    /// <summary>
+    /// Hours after <c>ahora − 6 h</c> up to <c>ahora + 12 h</c> as stored (nothing is filled in), and the hourly threshold
+    /// (<see cref="UmbralHorario"/>).
+    /// </summary>
+    public static PronosticoLluvia Construir(SerieLluvia serie, IReadOnlyList<UmbralAlertaLluvia> umbrales, DateTimeOffset ahora)
+    {
+        var (desde, hasta) = Ventana(ahora);
+        return new PronosticoLluvia(
+            serie.UltimaLectura,
+            UmbralHorario(umbrales),
+            serie.Horas.Where(h => h.Hora > desde && h.Hora <= hasta).OrderBy(h => h.Hora).ToList());
+    }
+
+    /// <summary>
+    /// The calibrated threshold of the lowest level whose window is one hour (mm in one hour); null when no level is
+    /// calibrated with a one-hour window. A threshold of a longer window is never divided into an hourly one.
+    /// </summary>
+    public static decimal? UmbralHorario(IReadOnlyList<UmbralAlertaLluvia> umbrales) =>
+        umbrales.Where(u => u.Calibrado && u.VentanaHoras == 1).OrderBy(u => u.Orden).Select(u => u.UmbralMm).FirstOrDefault();
+}
 
 /// <summary>A drainage feature from <c>dbo.RedDrenaje</c> (canal, drain or ditch) with its representative point.</summary>
 public sealed record ElementoDrenaje(long IdDrenaje, string Tipo, string? Nombre, double Lat, double Lon);

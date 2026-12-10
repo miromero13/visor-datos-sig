@@ -21,8 +21,11 @@ public sealed record ResultadoIncidente(ResultadoAccion Estado, string? Mensaje,
     public static ResultadoIncidente Bien(Incidente incidente, IReadOnlyList<RestriccionTramo>? restricciones = null) => new(ResultadoAccion.Ok, null, incidente, restricciones ?? []);
 }
 
-/// <summary>What a validator confirms (D31, D39): type, one duration (or none = the type default) and optionally the segments.</summary>
-public sealed record SolicitudValidacion(int? IdTipo, double? VigenciaHoras, DateTimeOffset? VigenteHasta, bool HastaResolver, IReadOnlyList<long>? Tramos);
+/// <summary>
+/// What a validator confirms (D31, D39): type, one duration (or none = the type default), optionally the segments and
+/// (S30 C1) the restriction (<c>Bloqueo</c> or <c>Penalizacion</c>; null = the type decides, as before).
+/// </summary>
+public sealed record SolicitudValidacion(int? IdTipo, double? VigenciaHoras, DateTimeOffset? VigenteHasta, bool HastaResolver, IReadOnlyList<long>? Tramos, string? TipoRestriccion = null);
 
 public enum ResultadoReporte
 {
@@ -154,10 +157,12 @@ public sealed class IncidenteService(
     public async Task<SugerenciaFusion?> SugerirFusionAsync(Incidente incidente, CancellationToken cancellationToken)
     {
         var candidatos = await repositorio.ListarPendientesAsync(incidente.IdTipo, incidente.FechaReporte - options.FusionVentana, cancellationToken);
+        // Same rule as GET /api/incidentes/duplicados (ReglaDuplicados), with the configured distance and window.
         return candidatos
-            .Where(c => c.IdIncidente != incidente.IdIncidente && c.FechaReporte <= incidente.FechaReporte)
-            .Select(c => new SugerenciaFusion(c.IdIncidente, c.CodigoSeguimiento, Math.Round(DistanciaM(incidente.Lat, incidente.Lon, c.Lat, c.Lon), 1), c.FechaReporte))
-            .Where(s => s.DistanciaM <= options.FusionDistanciaMetros)
+            .Select(c => ReglaDuplicados.EsPar(incidente, c, options.FusionDistanciaMetros, options.FusionVentana, out var distancia)
+                ? new SugerenciaFusion(c.IdIncidente, c.CodigoSeguimiento, distancia, c.FechaReporte)
+                : null)
+            .OfType<SugerenciaFusion>()
             .OrderBy(s => s.DistanciaM)
             .FirstOrDefault();
     }
@@ -178,6 +183,18 @@ public sealed class IncidenteService(
             RestriccionesRuteo.Penalizacion when tipo.RadioPenalizacionM is { } radio => DentroDelRadio(estado.Grafo, incidente.Lat, incidente.Lon, radio),
             _ => []
         };
+    }
+
+    /// <summary>
+    /// Segments for a restriction the validator chose (S30 C1): a Penalizacion of a type with a radius covers the radius;
+    /// any other choice takes the segment the point snaps to (and its twin carriageway), like a Bloqueo.
+    /// </summary>
+    private IReadOnlyList<long> TramosElegidos(Incidente incidente, TipoIncidente tipo, string restriccion)
+    {
+        if (grafos.Estado is not { } estado) return [];
+        return restriccion == RestriccionesRuteo.Penalizacion && tipo.RadioPenalizacionM is { } radio
+            ? DentroDelRadio(estado.Grafo, incidente.Lat, incidente.Lon, radio)
+            : Ajustar(estado.Grafo, incidente.Lat, incidente.Lon);
     }
 
     private static readonly double Cos20 = Math.Cos(20.0 * Math.PI / 180.0);
@@ -311,6 +328,10 @@ public sealed class IncidenteService(
         if (!tipos.TryGetValue(solicitud.IdTipo ?? incidente.IdTipo, out var tipo))
             return ResultadoIncidente.Falla(ResultadoAccion.Invalido, "Elegí un tipo de incidente del catálogo.");
 
+        string? elegida = null;
+        if (solicitud.TipoRestriccion is not null && (elegida = ReglaRestriccion.Normalizar(solicitud.TipoRestriccion)) is null)
+            return ResultadoIncidente.Falla(ResultadoAccion.Invalido, "tipoRestriccion debe ser Bloqueo o Penalizacion.");
+
         var ahora = time.GetUtcNow();
         var indicadas = (solicitud.VigenciaHoras is null ? 0 : 1) + (solicitud.VigenteHasta is null ? 0 : 1) + (solicitud.HastaResolver ? 1 : 0);
         if (indicadas > 1) return ResultadoIncidente.Falla(ResultadoAccion.Invalido, "Indicá una sola vigencia: vigenciaHoras, vigenteHasta o hastaResolver.");
@@ -335,15 +356,18 @@ public sealed class IncidenteService(
         }
         else vigenteHasta = ahora.AddHours(tipo.VigenciaPorDefectoHoras);
 
-        // Restrictions only for types that block or penalize (D29, D39, V22).
+        // Restrictions only for types that block or penalize (D29, D39, V22), or the one the validator chose (S30 C1).
         var creadas = new List<RestriccionTramo>();
-        if (tipo.RestriccionRuteo != RestriccionesRuteo.Ninguna)
+        var efecto = elegida ?? tipo.RestriccionRuteo;
+        if (efecto != RestriccionesRuteo.Ninguna)
         {
             if (grafos.Estado is null) return ResultadoIncidente.Falla(ResultadoAccion.SinGrafo, RuteoEndpoints.SinGrafo);
-            var penaliza = tipo.RestriccionRuteo == RestriccionesRuteo.Penalizacion;
-            if (penaliza && (tipo.FactorPenalizacion is null || (solicitud.Tramos is null && tipo.RadioPenalizacionM is null)))
+            var penaliza = efecto == RestriccionesRuteo.Penalizacion;
+            if (elegida is null && penaliza && (tipo.FactorPenalizacion is null || (solicitud.Tramos is null && tipo.RadioPenalizacionM is null)))
                 return ResultadoIncidente.Falla(ResultadoAccion.Conflicto, $"El tipo {tipo.Nombre} todavía no tiene factor y radio de penalización. Pedile a una persona administradora que los configure.");
-            var tramos = (solicitud.Tramos ?? TramosSugeridos(incidente, tipo)).Distinct().ToList();
+            // Without a choice the type's factor (checked above); a chosen Penalizacion uses the type's factor or ×3.
+            uint? factor = !penaliza ? null : elegida is null ? (uint)tipo.FactorPenalizacion!.Value : ReglaRestriccion.Factor(tipo);
+            var tramos = (solicitud.Tramos ?? (elegida is null ? TramosSugeridos(incidente, tipo) : TramosElegidos(incidente, tipo, elegida))).Distinct().ToList();
             if (tramos.Count == 0)
                 return ResultadoIncidente.Falla(ResultadoAccion.Invalido, "No hay ningún tramo de la red cerca del incidente: indicá los tramos a mano.");
             try
@@ -352,7 +376,7 @@ public sealed class IncidenteService(
                     creadas.Add(await restricciones.AgregarAsync(new NuevaRestriccion(
                         tramo,
                         penaliza ? RestrictionKind.Penalizacion : RestrictionKind.Bloqueo,
-                        penaliza ? (uint)tipo.FactorPenalizacion!.Value : null,
+                        factor,
                         ahora,
                         vigenteHasta,
                         id), cancellationToken));

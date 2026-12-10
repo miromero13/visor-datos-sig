@@ -31,6 +31,8 @@ public static class AlertaLluviaEndpoints
         services.TryAddSingleton<AuthAuditService>();
         services.TryAddSingleton<IAlertaLluviaRepository, SqlAlertaLluviaRepository>();
         services.TryAddSingleton<IRedDrenajeRepository, SqlRedDrenajeRepository>();
+        // S30 C4: hourly series of every poll (script 23).
+        services.TryAddSingleton<ILluviaHorariaRepository, SqlLluviaHorariaRepository>();
         services.TryAddSingleton<IOpenMeteoClient>(sp => new OpenMeteoHttpClient(
             new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15) }) { Timeout = Timeout.InfiniteTimeSpan },
             sp.GetRequiredService<AlertaLluviaOptions>(),
@@ -70,6 +72,26 @@ public static class AlertaLluviaEndpoints
             {
                 var ultima = await servicio.ObtenerUltimaAsync(cancellationToken);
                 return Results.Ok(new { data = AlertaDtos.Publica(ultima, options, time.GetUtcNow()), meta = new { } });
+            }))
+            .AllowAnonymous()
+            .RequireRateLimiting(AccountRateLimits.PublicoPorIp);
+
+        // S30 C4: the stored hourly series (last 6 h observed, next 12 h forecast); never invented, empty before the first poll.
+        app.MapGet("/api/public/clima/pronostico", (AlertaLluviaService servicio, ILogger<AlertaLluviaService> logger, CancellationToken cancellationToken) =>
+            Seguro(logger, "el pronóstico por hora", async () =>
+            {
+                var pronostico = await servicio.PronosticoAsync(cancellationToken);
+                return Results.Ok(new
+                {
+                    data = new
+                    {
+                        generadoEn = pronostico.GeneradoEn,
+                        fuente = PronosticoLluvia.Fuente,
+                        umbralMmHora = pronostico.UmbralMmHora,
+                        horas = pronostico.Horas.Select(h => new { hora = h.Hora, precipitacionMm = h.PrecipitacionMm, observada = h.Observada })
+                    },
+                    meta = new { }
+                });
             }))
             .AllowAnonymous()
             .RequireRateLimiting(AccountRateLimits.PublicoPorIp);

@@ -156,6 +156,7 @@ builder.Services.AddAlertaNotificaciones(builder.Configuration);
 builder.Services.AddAlertaCuadrillas();
 builder.Services.AddAlertaAnalisis(builder.Configuration);
 builder.Services.AddAlertaLluvia(builder.Configuration);
+builder.Services.AddAlertaSala(builder.Configuration);
 builder.Services.AddAlertaMetricas();
 builder.Services.AddSalud();
 builder.Services.AddAdministradorEntorno();
@@ -190,6 +191,7 @@ app.MapAlertaNotificaciones();
 app.MapAlertaCuadrillas();
 app.MapAlertaAnalisis();
 app.MapAlertaLluvia();
+app.MapAlertaSala();
 app.MapAlertaMetricas();
 
 app.MapPost("/api/migrations/validate", async ([FromForm] IFormFileCollection files, ShapefileMigrationService migration, CancellationToken cancellationToken) =>

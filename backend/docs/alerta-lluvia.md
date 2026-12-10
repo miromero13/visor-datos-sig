@@ -17,6 +17,9 @@ Registrado en `DatabaseScriptRunner` después de `18_Analisis.sql`, idempotente:
 | `dbo.AlertasLluvia` | Lecturas de Open-Meteo (`LluviaObservadaMm`, `PrecipitacionMm`, `PrecipitacionMaxHorariaMm`, `Nivel`, `Umbral`, `FuenteUmbral`, `VigenteDesde`, `VigenteHasta`). |
 | `UX_NotificacionesEnviadas_TipoCuentaSinIncidente` | Deduplicación atómica de avisos `AlertaLluvia:<idAlerta>` en `dbo.NotificacionesEnviadas` (`IdIncidente IS NULL`), borrados al eliminar la cuenta (D19). |
 
+`ScriptDatabase/23_Sala_Eventos_Y_Lluvia_Horaria.sql` agrega `dbo.LluviaHoraria`: la serie
+horaria de cada sondeo (S30 C4, ver abajo).
+
 ## Umbrales calibrados
 
 - Al iniciar, los tres niveles nacen en `NULL`. Mientras ningún umbral esté calibrado con
@@ -39,6 +42,18 @@ Registrado en `DatabaseScriptRunner` después de `18_Analisis.sql`, idempotente:
     celdas, registra cada envío en `NotificacionesEnviadas` (`Tipo = AlertaLluvia:<idAlerta>`) y
     reintenta los envíos fallidos.
 
+## Serie por hora y pronóstico (S30 C4)
+
+- Cada sondeo guarda en `dbo.LluviaHoraria` todas las horas que devolvió Open-Meteo
+  (`past_hours = AlertaLluvia__HorasObservadas`, `forecast_hours = AlertaLluvia__HorasPronostico`):
+  una fila por hora; el sondeo siguiente reemplaza el valor y la marca `Observada` (hora ya
+  pasada al leer) de esa hora. Una hora sin valor no se guarda: nunca se inventa un 0.
+- Si guardar la serie falla se registra en el log; la alerta del sondeo igual se guarda y se
+  evalúa.
+- `GET /api/public/clima/pronostico` sirve las horas guardadas después de `ahora − 6 h` y
+  hasta `ahora + 12 h` tal como están (sin rellenar huecos). Con `HorasObservadas` menor que 6
+  o `HorasPronostico` menor que 12 la serie es más corta.
+
 ## Lista priorizada y órdenes preventivas
 
 - Con alerta activa, `GET /api/clima/alerta/prioridades` cruza `dbo.RedDrenaje` y los
@@ -54,6 +69,7 @@ Registrado en `DatabaseScriptRunner` después de `18_Analisis.sql`, idempotente:
 | Método y ruta | Acceso | Propósito |
 |---|---|---|
 | `GET /api/public/clima/alerta` | Anónimo; límite por IP `RateLimits__Publico__*` (T30) | Nivel actual (o `SinUmbralCalibrado` / `SinDatos`), fuente Open-Meteo, fecha, atribución P9 y marca `desactualizado`. |
+| `GET /api/public/clima/pronostico` | Anónimo; límite por IP `RateLimits__Publico__*` | `{ generadoEn, fuente: "Open-Meteo", umbralMmHora, horas: [{ hora, precipitacionMm, observada }] }`. `generadoEn` = hora del último sondeo que guardó la serie (`null` si nunca); `horas` vacía antes del primer sondeo. `umbralMmHora` = umbral calibrado (con fuente) del nivel más bajo cuya ventana es de 1 hora; `null` si no hay ninguno (un umbral de una ventana mayor nunca se divide por horas). |
 | `GET /api/clima/alerta/prioridades` | `Validador`, `Administrador` | Lista priorizada de drenajes y sumideros cerca de tramos de alta susceptibilidad (solo con alerta activa). |
 | `POST /api/clima/alerta/ordenes-preventivas` | `Validador`, `Administrador` | Crea una orden preventiva en `CuadrillaService` durante una alerta activa. |
 | `GET /api/admin/clima/umbrales` | `Administrador` | Consulta los umbrales y si hay calibración vigente. |

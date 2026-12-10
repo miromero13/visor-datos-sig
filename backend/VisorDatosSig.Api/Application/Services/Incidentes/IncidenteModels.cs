@@ -31,6 +31,69 @@ public static class RestriccionesRuteo
     public const string Penalizacion = "Penalizacion";
 }
 
+/// <summary>
+/// Restriction a validator may choose when validating (S30 C1, <c>tipoRestriccion</c>). Without a choice the incident type
+/// decides (<see cref="TipoIncidente.RestriccionRuteo"/>). A chosen Penalizacion uses the type's factor, else
+/// <see cref="FactorPorDefecto"/> (×3, in thousandths like every factor of the API).
+/// </summary>
+public static class ReglaRestriccion
+{
+    public const uint FactorPorDefecto = 3000;
+
+    /// <summary><c>Bloqueo</c> or <c>Penalizacion</c> (any case, trimmed); null for anything else.</summary>
+    public static string? Normalizar(string? texto) =>
+        string.Equals(texto?.Trim(), RestriccionesRuteo.Bloqueo, StringComparison.OrdinalIgnoreCase) ? RestriccionesRuteo.Bloqueo
+        : string.Equals(texto?.Trim(), RestriccionesRuteo.Penalizacion, StringComparison.OrdinalIgnoreCase) ? RestriccionesRuteo.Penalizacion
+        : null;
+
+    /// <summary>The restriction the type suggests; null when the type does not affect routing.</summary>
+    public static string? Sugerido(TipoIncidente tipo) =>
+        tipo.RestriccionRuteo is RestriccionesRuteo.Bloqueo or RestriccionesRuteo.Penalizacion ? tipo.RestriccionRuteo : null;
+
+    /// <summary>Penalty factor in thousandths: the type's configured factor, else 3000 (×3).</summary>
+    public static uint Factor(TipoIncidente tipo) => tipo.FactorPenalizacion is { } f && f >= 1000 ? (uint)f : FactorPorDefecto;
+}
+
+/// <summary>Two pending reports that look like the same incident: <see cref="A"/> is the newer one, <see cref="B"/> the older one.</summary>
+public sealed record ParDuplicado(Incidente A, Incidente B, double DistanciaM, double MinutosDiferencia);
+
+/// <summary>
+/// Duplicate rule shared by the fusion suggestion of the detail (with <c>Incidentes__FusionDistanciaMetros</c> and
+/// <c>Incidentes__FusionVentanaMinutos</c>) and <c>GET /api/incidentes/duplicados</c> (S30 C3: 400 m and 60 min): two
+/// pending reports of the same type, the second reported at most <c>ventana</c> before the first, at most
+/// <c>distanciaMaxM</c> apart (great circle, rounded to 0.1 m).
+/// </summary>
+public static class ReglaDuplicados
+{
+    public const double DistanciaMaximaM = 400;
+    public static readonly TimeSpan Ventana = TimeSpan.FromMinutes(60);
+
+    /// <summary>True when <paramref name="previo"/> is a duplicate candidate of the newer report <paramref name="nuevo"/>.</summary>
+    public static bool EsPar(Incidente nuevo, Incidente previo, double distanciaMaxM, TimeSpan ventana, out double distanciaM)
+    {
+        distanciaM = Math.Round(IncidenteService.DistanciaM(nuevo.Lat, nuevo.Lon, previo.Lat, previo.Lon), 1);
+        return nuevo.IdIncidente != previo.IdIncidente
+               && nuevo.Estado == EstadosIncidente.Pendiente && previo.Estado == EstadosIncidente.Pendiente
+               && nuevo.IdTipo == previo.IdTipo
+               && previo.FechaReporte <= nuevo.FechaReporte && previo.FechaReporte >= nuevo.FechaReporte - ventana
+               && distanciaM <= distanciaMaxM;
+    }
+
+    /// <summary>Every pair among <paramref name="incidentes"/> (400 m, 60 min by default), newest report first, then closest.</summary>
+    public static IReadOnlyList<ParDuplicado> Pares(IEnumerable<Incidente> incidentes, double distanciaMaxM = DistanciaMaximaM, TimeSpan? ventana = null)
+    {
+        var limite = ventana ?? Ventana;
+        var ordenados = incidentes.Where(i => i.Estado == EstadosIncidente.Pendiente)
+            .OrderByDescending(i => i.FechaReporte).ThenBy(i => i.IdIncidente).ToList();
+        var pares = new List<ParDuplicado>();
+        for (var i = 0; i < ordenados.Count; i++)
+            for (var j = i + 1; j < ordenados.Count; j++)
+                if (EsPar(ordenados[i], ordenados[j], distanciaMaxM, limite, out var distancia))
+                    pares.Add(new ParDuplicado(ordenados[i], ordenados[j], distancia, Math.Round((ordenados[i].FechaReporte - ordenados[j].FechaReporte).TotalMinutes, 1)));
+        return pares.OrderByDescending(p => p.A.FechaReporte).ThenBy(p => p.DistanciaM).ThenByDescending(p => p.B.FechaReporte).ToList();
+    }
+}
+
 /// <summary>States of an incident (plan Etapa 5, §7.3); values of <c>dbo.Incidentes.Estado</c>.</summary>
 public static class EstadosIncidente
 {
