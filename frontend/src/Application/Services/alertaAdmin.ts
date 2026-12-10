@@ -33,9 +33,16 @@ export interface TipoAdmin {
   vigenciaPorDefectoHoras: number | null;
   vigenciaHastaResolver: boolean;
   muestraAvisoSeguridad: boolean;
+  /** T63: lower ranks first; null is unassigned, older responses may omit it. */
+  prioridad?: number | null;
 }
-/** Only the fields sent change. */
-export interface CambioTipo { factorPenalizacion?: number; radioPenalizacionM?: number; vigenciaPorDefectoHoras?: number }
+/** Only the fields sent change; an explicit null clears the priority. */
+export interface CambioTipo {
+  factorPenalizacion?: number;
+  radioPenalizacionM?: number;
+  vigenciaPorDefectoHoras?: number;
+  prioridad?: number | null;
+}
 export interface CuentaAdmin extends CuentaAlerta { fechaAlta: string; ultimoAcceso: string | null }
 export interface PaginaCuentas { items: CuentaAdmin[]; total: number; page: number; pageSize: number }
 /** `asignadoPor`: the administrator's account id, `configuracion` (initial administrators) or `sistema`. */
@@ -64,7 +71,7 @@ export const CATEGORIAS_INCIDENTE = [
   { categoria: "Riesgo", nombre: "Riesgo" },
 ] as const;
 
-/** `GET /api/admin/tipos-incidente` (T35): every type with its saved default duration, factor and radius. */
+/** `GET /api/admin/tipos-incidente`: every type with its saved duration, factor, radius and priority (if returned). */
 export async function listarTipos(): Promise<TipoAdmin[]> {
   return (await leer<{ items: TipoAdmin[] }>("/api/admin/tipos-incidente")).items ?? [];
 }

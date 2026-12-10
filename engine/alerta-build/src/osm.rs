@@ -20,12 +20,16 @@
 //! relaciones) para descartar vías fuera del área sin guardar todo el país.
 
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::{self, BufReader, Read};
 use std::path::Path;
 
 use alerta_core::units::{polyline_length_cm, travel_time_ms};
 use alerta_core::{Coord, Direction};
 use osmpbf::{BlobDecode, BlobReader, Element, RelMemberType};
+use sha2::{Digest, Sha256};
 
+use crate::places::Place;
 use crate::tags::{self, Tags};
 use crate::{
     Config, Drain, DrainKind, Error, Import, Network, Node, OsmType, PART_ID_FACTOR, Segment,
@@ -57,6 +61,7 @@ struct Pass1 {
     snapshot: Option<i64>,
     nodes: HashMap<i64, Coord>,
     services: Vec<Service>,
+    places: Option<Vec<Place>>,
     roads: Vec<WayRec>,
     drains: Vec<WayRec>,
     amenity_ways: Vec<WayRec>,
@@ -90,7 +95,17 @@ impl Pass1 {
             return;
         }
         self.nodes.insert(id, coord);
-        let t = collect_tags(tags, &["amenity", "name"]);
+        let keys: &[_] = if self.places.is_some() {
+            &["amenity", "name", "place"]
+        } else {
+            &["amenity", "name"]
+        };
+        let t = collect_tags(tags, keys);
+        if let Some(places) = &mut self.places
+            && let Some(place) = Place::from_node(id, coord, &t)
+        {
+            places.push(place);
+        }
         if let Some(kind) = t.tag("amenity").and_then(ServiceKind::from_amenity) {
             self.services.push(Service {
                 osm_type: OsmType::Node,
@@ -182,7 +197,52 @@ pub fn read_snapshot(path: &Path) -> Result<Option<i64>, Error> {
 pub fn import(path: &Path, config: &Config) -> Result<Import, Error> {
     let size_bytes = std::fs::metadata(path)?.len();
     let sha256 = crate::sha256_file(path)?;
-    let p1 = pass1(path, config)?;
+    let p1 = pass1(BlobReader::from_path(path)?, config, false)?;
+    finish_import(path, config, &p1, sha256, size_bytes)
+}
+
+/// El grafo y los lugares salen de la misma lectura, que también calcula su hash.
+pub(crate) fn import_with_places(
+    path: &Path,
+    config: &Config,
+) -> Result<(Import, Vec<Place>), Error> {
+    let mut input = SourceReader {
+        reader: BufReader::new(File::open(path)?),
+        hash: Sha256::new(),
+        size_bytes: 0,
+    };
+    let mut p1 = pass1(BlobReader::new(&mut input), config, true)?;
+    let mut places = p1.places.take().unwrap_or_default();
+    places.sort_by_key(|place| place.osm_id);
+    if let Some(pair) = places.windows(2).find(|pair| pair[0].osm_id == pair[1].osm_id) {
+        return Err(Error::Invalid(format!("nodo OSM repetido: {}", pair[0].osm_id)));
+    }
+    let imported = finish_import(path, config, &p1, input.hash.finalize().into(), input.size_bytes)?;
+    Ok((imported, places))
+}
+
+struct SourceReader<R> {
+    reader: R,
+    hash: Sha256,
+    size_bytes: u64,
+}
+
+impl<R: Read> Read for SourceReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.reader.read(buf)?;
+        self.hash.update(&buf[..n]);
+        self.size_bytes += n as u64;
+        Ok(n)
+    }
+}
+
+fn finish_import(
+    path: &Path,
+    config: &Config,
+    p1: &Pass1,
+    sha256: [u8; 32],
+    size_bytes: u64,
+) -> Result<Import, Error> {
     let member_ways = if p1.relations.is_empty() {
         HashMap::new()
     } else {
@@ -193,9 +253,9 @@ pub fn import(path: &Path, config: &Config) -> Result<Import, Error> {
             .collect();
         pass2(path, &wanted)?
     };
-    let (segments, nodes, drivable_ways) = roads(&p1, config)?;
-    let services = services(&p1, &member_ways);
-    let drains = drains(&p1)?;
+    let (segments, nodes, drivable_ways) = roads(p1, config)?;
+    let services = services(p1, &member_ways);
+    let drains = drains(p1)?;
     Ok(Import {
         source: SourceInfo {
             sha256,
@@ -212,11 +272,14 @@ pub fn import(path: &Path, config: &Config) -> Result<Import, Error> {
     })
 }
 
-fn pass1(path: &Path, config: &Config) -> Result<Pass1, Error> {
+fn pass1(blobs: BlobReader<impl Read + Send>, config: &Config, places: bool) -> Result<Pass1, Error> {
     let bbox = config.bbox;
-    let mut st = Pass1::default();
+    let mut st = Pass1 {
+        places: places.then(Vec::new),
+        ..Pass1::default()
+    };
     let mut header_seen = false;
-    for blob in BlobReader::from_path(path)? {
+    for blob in blobs {
         match blob?.decode()? {
             BlobDecode::OsmHeader(h) => {
                 header_seen = true;

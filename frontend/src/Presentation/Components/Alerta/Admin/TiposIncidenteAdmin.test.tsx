@@ -73,6 +73,89 @@ describe("TiposIncidenteAdmin", () => {
     expect(puts()).toEqual([]);
   });
 
+  it("shows the saved priority and explains the order, with blank inputs for null and omitted values", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { data: { items: [tipos[0], { ...tipos[1], prioridad: null }, { ...tipos[2], prioridad: 1 }] } }));
+    render(<TiposIncidenteAdmin />);
+    const bloqueada = await screen.findByRole("form", { name: "Tipo Calle bloqueada" });
+    const prioridad = within(bloqueada).getByLabelText("Prioridad");
+    expect(prioridad).toHaveValue("1");
+    expect(prioridad).toHaveAccessibleDescription("El 1 es el más urgente. Dejá el campo vacío para quitar la prioridad; los tipos sin prioridad van al final.");
+    expect(within(bloqueada).getByText("Guardado: vigencia 24 h, prioridad 1.")).toBeInTheDocument();
+    for (const nombre of ["Tipo Canal desbordado", "Tipo Sumidero tapado"]) {
+      expect(within(screen.getByRole("form", { name: nombre })).getByLabelText("Prioridad")).toHaveValue("");
+    }
+    expect(puts()).toEqual([]);
+  });
+
+  it.each([1, 2147483647])("sets priority %i as an integer and does not write it again", async (valor) => {
+    render(<TiposIncidenteAdmin />);
+    const sumidero = within(await screen.findByRole("form", { name: "Tipo Sumidero tapado" }));
+    const prioridad = sumidero.getByLabelText("Prioridad");
+    fireEvent.change(prioridad, { target: { value: String(valor) } });
+    fireEvent.click(sumidero.getByRole("button", { name: "Guardar tipo" }));
+    expect(await sumidero.findByRole("status")).toHaveTextContent(`Guardado: factor 3000 (×3), radio 150 m, vigencia 12 h, prioridad ${valor}.`);
+    expect(prioridad).toHaveValue(String(valor));
+    expect(puts()).toEqual([["/api/admin/tipos-incidente/2", { prioridad: valor }]]);
+
+    fireEvent.change(prioridad, { target: { value: `0${valor}` } });
+    fireEvent.click(sumidero.getByRole("button", { name: "Guardar tipo" }));
+    expect(sumidero.getByRole("alert")).toHaveTextContent("Indicá al menos un valor para cambiar.");
+    expect(puts()).toEqual([["/api/admin/tipos-incidente/2", { prioridad: valor }]]);
+  });
+
+  it("clears an assigned priority with null and leaves an already unassigned one alone", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { data: { items: [{ ...tipos[0], prioridad: 2 }] } }));
+    render(<TiposIncidenteAdmin />);
+    const sumidero = within(await screen.findByRole("form", { name: "Tipo Sumidero tapado" }));
+    const prioridad = sumidero.getByLabelText("Prioridad");
+    fireEvent.change(prioridad, { target: { value: "" } });
+    fireEvent.click(sumidero.getByRole("button", { name: "Guardar tipo" }));
+    expect(await sumidero.findByRole("status")).toHaveTextContent("Guardado: factor 3000 (×3), radio 150 m, vigencia 12 h, prioridad sin asignar.");
+    expect(prioridad).toHaveValue("");
+    expect(puts()).toEqual([["/api/admin/tipos-incidente/2", { prioridad: null }]]);
+
+    fireEvent.click(sumidero.getByRole("button", { name: "Guardar tipo" }));
+    expect(sumidero.getByRole("alert")).toHaveTextContent("Indicá al menos un valor para cambiar.");
+    expect(puts()).toEqual([["/api/admin/tipos-incidente/2", { prioridad: null }]]);
+  });
+
+  it.each(["0", "2147483648", "1.5", "-", "abc"])("rejects invalid priority %s without saving any changes", async (valor) => {
+    fetchMock.mockResolvedValueOnce(json(200, { data: { items: [{ ...tipos[0], prioridad: 2 }] } }));
+    render(<TiposIncidenteAdmin />);
+    const sumidero = within(await screen.findByRole("form", { name: "Tipo Sumidero tapado" }));
+    const prioridad = sumidero.getByLabelText("Prioridad");
+    fireEvent.change(prioridad, { target: { value: valor } });
+    fireEvent.change(sumidero.getByLabelText("Vigencia por defecto (horas)"), { target: { value: "15" } });
+    fireEvent.click(sumidero.getByRole("button", { name: "Guardar tipo" }));
+    expect(sumidero.getByRole("alert")).toHaveTextContent("Indicá una prioridad entera del 1 al 2147483647.");
+    expect(prioridad).toBeInvalid();
+    expect(sumidero.getByText("Guardado: factor 3000 (×3), radio 150 m, vigencia 12 h, prioridad 2.")).toBeInTheDocument();
+    expect(puts()).toEqual([]);
+  });
+
+  it("keeps the legacy update body and API validation when priority is not returned", async () => {
+    render(<TiposIncidenteAdmin />);
+    const sumidero = within(await screen.findByRole("form", { name: "Tipo Sumidero tapado" }));
+    const factor = sumidero.getByLabelText(/Factor de penalización/);
+    const vigencia = sumidero.getByLabelText("Vigencia por defecto (horas)");
+    const guardar = sumidero.getByRole("button", { name: "Guardar tipo" });
+    const mensaje = "El factor de penalización va en milésimas y debe ser 1000 o más.";
+    fetchMock.mockResolvedValueOnce(json(400, { detail: mensaje }));
+    fireEvent.change(factor, { target: { value: "999" } });
+    fireEvent.click(guardar);
+    expect(await sumidero.findByRole("alert")).toHaveTextContent(mensaje);
+    expect(sumidero.getByText("Guardado: factor 3000 (×3), radio 150 m, vigencia 12 h.")).toBeInTheDocument();
+
+    fireEvent.change(factor, { target: { value: "4000" } });
+    fireEvent.change(vigencia, { target: { value: "15" } });
+    fireEvent.click(guardar);
+    expect(await sumidero.findByRole("status")).toHaveTextContent("Guardado: factor 4000 (×4), radio 150 m, vigencia 15 h.");
+    expect(puts()).toEqual([
+      ["/api/admin/tipos-incidente/2", { factorPenalizacion: 999 }],
+      ["/api/admin/tipos-incidente/2", { factorPenalizacion: 4000, vigenciaPorDefectoHoras: 15 }],
+    ]);
+  });
+
   it("shows the API message when the types cannot be read", async () => {
     fetchMock.mockImplementationOnce(async () => json(403, { detail: "Tu cuenta no tiene permiso para esta acción." }));
     render(<TiposIncidenteAdmin />);

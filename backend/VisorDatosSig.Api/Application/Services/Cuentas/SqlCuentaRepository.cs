@@ -19,7 +19,8 @@ public sealed class SqlCuentaRepository(IConfiguration configuration) : ICuentaR
 
     private const string SelectCuenta = """
         SELECT c.IdCuenta, c.GoogleSub, c.IdUsuarioLocal, c.Email, c.EmailVerificado, c.Nombre, c.Estado, c.FechaAlta, c.UltimoAcceso, c.FechaEliminacion,
-               (SELECT STRING_AGG(r.Rol, ',') FROM dbo.CuentaRoles r WHERE r.IdCuenta = c.IdCuenta) AS Roles
+               (SELECT STRING_AGG(r.Rol, ',') FROM dbo.CuentaRoles r WHERE r.IdCuenta = c.IdCuenta) AS Roles,
+               c.CodigoCuadrilla
         FROM dbo.Cuentas c
         """;
 
@@ -232,7 +233,7 @@ public sealed class SqlCuentaRepository(IConfiguration configuration) : ICuentaR
             DELETE FROM dbo.CuentaRoles WHERE IdCuenta = @id;
             UPDATE dbo.Cuentas
                SET GoogleSub = NULL, IdUsuarioLocal = NULL, Email = NULL, EmailVerificado = 0, Nombre = NULL,
-                   Estado = 'Eliminada', FechaEliminacion = @now
+                   CodigoCuadrilla = NULL, Estado = 'Eliminada', FechaEliminacion = @now
              WHERE IdCuenta = @id AND Estado <> 'Eliminada';
             DECLARE @filas INT = @@ROWCOUNT;
             COMMIT TRANSACTION;
@@ -390,6 +391,55 @@ public sealed class SqlCuentaRepository(IConfiguration configuration) : ICuentaR
         };
     }
 
+    public async Task<(ResultadoCodigoCuadrilla Resultado, Cuenta? Cuenta)> SetCodigoCuadrillaAsync(Guid id, string? codigo, CancellationToken cancellationToken)
+    {
+        await using var connection = Open(configuration);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            DECLARE @estado VARCHAR(20), @actual VARCHAR(8), @resultado INT;
+            SELECT @estado = Estado, @actual = CodigoCuadrilla
+            FROM dbo.Cuentas WITH (UPDLOCK, HOLDLOCK) WHERE IdCuenta = @id;
+            IF @estado IS NULL OR @estado = 'Eliminada' SET @resultado = 2;
+            ELSE IF (@actual IS NULL AND @codigo IS NULL) OR (@actual = @codigo) SET @resultado = 1;
+            ELSE IF @codigo IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM dbo.CuentaRoles WITH (UPDLOCK, HOLDLOCK) WHERE IdCuenta = @id AND Rol = 'Cuadrilla')
+                SET @resultado = 3;
+            ELSE IF @codigo IS NOT NULL AND EXISTS (
+                SELECT 1 FROM dbo.Cuentas WITH (UPDLOCK, HOLDLOCK) WHERE IdCuenta <> @id AND CodigoCuadrilla = @codigo)
+                SET @resultado = 4;
+            ELSE
+            BEGIN
+                UPDATE dbo.Cuentas SET CodigoCuadrilla = @codigo WHERE IdCuenta = @id;
+                SET @resultado = 0;
+            END;
+            COMMIT TRANSACTION;
+            SELECT @resultado;
+            """;
+        command.Parameters.Add("@id", SqlDbType.UniqueIdentifier).Value = id;
+        command.Parameters.Add("@codigo", SqlDbType.VarChar, CodigosCuadrilla.MaxLongitud).Value = (object?)codigo ?? DBNull.Value;
+        int resultado;
+        try
+        {
+            resultado = (int)(await command.ExecuteScalarAsync(cancellationToken))!;
+        }
+        catch (SqlException exception) when (exception.Number is 2601 or 2627)
+        {
+            resultado = 4;
+        }
+        if (resultado == 2) return (ResultadoCodigoCuadrilla.CuentaNoEncontrada, null);
+        var cuenta = await FindAsync(connection, "c.IdCuenta = @id", p => p.Add("@id", SqlDbType.UniqueIdentifier).Value = id, cancellationToken);
+        return (resultado switch
+        {
+            0 => ResultadoCodigoCuadrilla.Guardado,
+            1 => ResultadoCodigoCuadrilla.SinCambios,
+            3 => ResultadoCodigoCuadrilla.SinRolCuadrilla,
+            _ => ResultadoCodigoCuadrilla.Duplicado
+        }, cuenta);
+    }
+
     public async Task<IReadOnlyList<CambioRol>?> HistorialRolesAsync(Guid id, CancellationToken cancellationToken)
     {
         await using var connection = Open(configuration);
@@ -433,7 +483,8 @@ public sealed class SqlCuentaRepository(IConfiguration configuration) : ICuentaR
             Utc(7),
             reader.IsDBNull(8) ? null : Utc(8),
             reader.IsDBNull(9) ? null : Utc(9),
-            RolesAlerta.Todos.Where(roles.Contains).ToArray());
+            RolesAlerta.Todos.Where(roles.Contains).ToArray(),
+            reader.IsDBNull(11) ? null : reader.GetString(11));
     }
 
     private static string? Truncate(string? value, int length) => value is null || value.Length <= length ? value : value[..length];

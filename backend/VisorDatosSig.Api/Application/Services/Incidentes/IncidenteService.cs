@@ -294,6 +294,24 @@ public sealed class IncidenteService(
         return result;
     }
 
+    /// <summary>The segment of <paramref name="ids"/> closest to the point (UTM 20S); ties go to the lower id. Null when none has geometry.</summary>
+    internal static long? TramoMasCercano(IReadOnlyDictionary<long, Coord[]> geometria, IEnumerable<long> ids, double lat, double lon)
+    {
+        var p = Utm20S.Proyectar(lat, lon);
+        long? mejor = null;
+        var minima = double.MaxValue;
+        foreach (var id in ids.Order())
+        {
+            if (!geometria.TryGetValue(id, out var coords) || coords.Length == 0) continue;
+            var puntos = coords.Select(Utm20S.Proyectar).ToArray();
+            var distancia = puntos.Length == 1
+                ? Math.Sqrt(Math.Pow(p.X - puntos[0].X, 2) + Math.Pow(p.Y - puntos[0].Y, 2))
+                : Enumerable.Range(0, puntos.Length - 1).Min(i => DistanciaASegmento(p, puntos[i], puntos[i + 1]));
+            if (distancia < minima) (minima, mejor) = (distancia, id);
+        }
+        return mejor;
+    }
+
     private static double DistanciaASegmento((double X, double Y) p, (double X, double Y) a, (double X, double Y) b)
     {
         double dx = b.X - a.X, dy = b.Y - a.Y;

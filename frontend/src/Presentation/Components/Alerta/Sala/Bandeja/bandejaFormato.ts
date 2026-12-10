@@ -112,6 +112,7 @@ export interface OpcionTramo {
   idTramo: number;
   origen: "sugerido" | "mapa" | "busqueda";
   nombre: string | null;
+  barrio?: string | null;
   lineas: GeoJSON.Position[][];
   longitudM: number | null;
   distanciaM: number | null;
@@ -119,8 +120,17 @@ export interface OpcionTramo {
   nivel: string | null;
 }
 
-/** A tap on the map snapped to a segment by alerta-core while picking for the card; `n` grows with every tap. */
-export interface ToqueMapa { n: number; idTramo: number; lineas: GeoJSON.Position[][] }
+/** A click on a street of the Sala map while a pending report card is active; `n` grows with every click. */
+export interface ToqueMapa {
+  n: number;
+  idTramo: number;
+  lineas: GeoJSON.Position[][];
+  nombre?: string | null;
+  barrio?: string | null;
+  longitudM?: number | null;
+  indice?: number | null;
+  nivel?: string | null;
+}
 
 const ORIGEN_TRAMO = { sugerido: "sugerido", mapa: "elegido en el mapa", busqueda: "agregado por búsqueda" };
 

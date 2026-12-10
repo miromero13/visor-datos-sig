@@ -101,6 +101,14 @@ class CiudadanoViewModelTest {
     @Test
     fun savedPlacesAreOnTheMapAndATapRoutesThere() {
         routes.on("GET", "/api/lugares", lugares)
+        // Ruta primero por el grafo Rust de la API; las maniobras salen de OSRM con puntos de paso sobre esa geometría.
+        routes.on(
+            "POST", "/api/rutas",
+            MockResponse().setBody(
+                """{"data":{"motor":"grafo","resultado":"Ruta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":{"geometria":{"type":"LineString",""" +
+                    """"coordinates":[[-63.18,-17.78],[-63.19,-17.79],[-63.20,-17.80]]},"distanciaM":3000.0,"duracionS":300.0,"tramos":[]}},"meta":{}}"""
+            ),
+        )
         val vm = viewModel()
 
         vm.loadSaved()
@@ -115,6 +123,10 @@ class CiudadanoViewModelTest {
 
         val route = vm.route.awaitValue { !it.computing && it.outcome != null }
         assertEquals(Place("lugar:p2", "Trabajo", -17.80, -63.20), route.destination)
+        assertEquals(listOf("/api/rutas"), routes.paths("POST"))
+        val found = route.outcome as RouteOutcome.Found
+        assertEquals("grafo", found.motor)
+        assertTrue(found.maneuvers.isNotEmpty())
         assertTrue(routes.paths("GET").toString(), routes.paths("GET").any { it.startsWith("/osrm/route/v1/driving/") && it.contains("steps=true") })
     }
 
@@ -226,8 +238,10 @@ class CiudadanoViewModelTest {
         routes.on("POST", "/api/rutas", MockResponse().setBody("""{"data":{"motor":"grafo","resultado":"SinRuta","fechaInstantaneaOsm":"2026-12-07T21:21:35+00:00","ruta":null},"meta":{}}"""))
         offlineAnswer = offlineFound
 
-        assertEquals(RouteOutcome.NoRoute("2026-12-07T21:21:35+00:00", true), chooseAndAwait(viewModel()))
+        // Grafo primero: SinRuta no consulta OSRM, así que OSRM no figura como caído.
+        assertEquals(RouteOutcome.NoRoute("2026-12-07T21:21:35+00:00", false), chooseAndAwait(viewModel()))
         assertEquals(emptyList<Pair<LatLon, LatLon>>(), offlineCalls)
+        assertTrue(routes.paths("GET").toString(), routes.paths("GET").none { it.startsWith("/osrm/") })
     }
 
     // ---- Radar de calle (S22) ----

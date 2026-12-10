@@ -30,7 +30,7 @@ export class FakeMap {
   setStyle = vi.fn();
   getCanvas = () => document.createElement("canvas");
   hits: any[] = [];
-  queryRenderedFeatures = () => this.hits;
+  queryRenderedFeatures = (_geometry?: unknown, _options?: { layers?: string[] }) => this.hits;
   constructor(options: any) {
     if (engine.fail) throw new Error("WebGL unavailable");
     this.options = options;

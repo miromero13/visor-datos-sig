@@ -33,7 +33,8 @@ const incidente = (id: string, codigo: string, estado: string, extra: Record<str
   vigenteHasta: null, derivadoA: null, fechaDerivacion: null, ultimaEvidenciaEn: null, idIncidenteFusion: null, fechaCierre: null, ...extra,
 });
 const p1 = incidente("p1", "AC-PEND1-00001", "Pendiente");
-const p2 = incidente("p2", "AC-PEND2-00002", "Pendiente", { fechaReporte: "2026-12-09T14:20:00Z" });
+const p2 = incidente("p2", "AC-PEND2-00002", "Pendiente", { fechaReporte: "2026-12-09T14:20:00Z", lat: -17.81, lon: -63.12 });
+const p3 = incidente("p3", "AC-PEND3-00003", "Pendiente", { lat: -17.84, lon: -63.15 });
 const r1 = incidente("r1", "AC-RECH1-00001", "Rechazado", { fechaCierre: "2026-12-09T13:00:00Z" });
 const linea = (_id: number): GeoJSON.LineString => ({ type: "LineString", coordinates: [[-63.18, -17.78], [-63.17, -17.79]] as GeoJSON.Position[] });
 const detalle = (i: ReturnType<typeof incidente>) => ({
@@ -57,6 +58,7 @@ const grafoBytes = new TextEncoder().encode("grafo vigente");
 let grafoSha = "";
 let bandeja: unknown[] = [];
 let accionStatus = 200;
+let respuestaAccion: Promise<void> | null = null;
 let cuadrillas: unknown[] = [];
 let historial: unknown[] = [];
 let hospitales: unknown[] = [];
@@ -79,10 +81,15 @@ const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
   if (url.startsWith("/api/public/servicios?tipos=Hospital")) return json(200, { data: { items: hospitales, fuente: null, fecha: null, nota: null } });
   if (url === "/api/grafo/vigente") return json(200, { data: { idArchivoGrafo: 7, idInstantanea: 2, versionFormato: 1, versionMotor: "0.1.0", sha256: grafoSha, tamanoBytes: grafoBytes.length, fechaInstantaneaOsm: null, fechaGeneracion: "2026-12-08T10:00:00Z" } });
   if (url === "/api/grafo/vigente/archivo") return new Response(grafoBytes.slice(), { status: 200 });
-  if (method === "GET" && url === "/api/incidentes/p1") return json(200, { data: detalle(p1) });
+  if (method === "GET" && url === "/api/incidentes/p1") return json(200, { data: { ...detalle(p1), sugerenciaFusion: { id: p2.id, codigoSeguimiento: p2.codigoSeguimiento, distanciaM: 80, fechaReporte: p2.fechaReporte } } });
   if (method === "GET" && url === "/api/incidentes/p2") return json(200, { data: detalle(p2) });
-  if (method === "POST" && url.startsWith("/api/incidentes/"))
-    return accionStatus === 200 ? json(200, { data: { incidente: p1, restricciones: [] } }) : json(accionStatus, { detail: "El incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intentar." });
+  if (method === "GET" && url === "/api/incidentes/p3") return json(200, { data: detalle(p3) });
+  if (method === "POST" && url.startsWith("/api/incidentes/")) {
+    if (respuestaAccion) await respuestaAccion;
+    if (accionStatus !== 200) return json(accionStatus, { detail: "El incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intentar." });
+    bandeja = bandeja.filter((i) => (i as typeof p1).id !== url.split("/")[3]);
+    return json(200, { data: { incidente: { ...p1, estado: "Validado" }, restricciones: [] } });
+  }
   return json(404, {});
 });
 const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").map(([url, init]) => [String(url), JSON.parse(String(init!.body)), init!.keepalive ?? false]);
@@ -101,6 +108,7 @@ async function abrirSala(roles = ["Validador"]) {
 }
 const tarjeta = (codigo = "AC-PEND1-00001") => screen.findByRole("article", { name: `Incidente ${codigo}` });
 const tecla = (key: string) => fireEvent.keyDown(document.body, { key });
+const elegirDeLaCola = (codigo: string) => fireEvent.click(within(screen.getByRole("list", { name: "Bandeja de incidentes" })).getByRole("button", { name: new RegExp(codigo) }));
 const aviso = () => screen.getAllByRole("status").find((el) => el.getAttribute("aria-live") === "polite" && el.querySelector("button"))!;
 
 beforeAll(() => {
@@ -116,6 +124,7 @@ beforeEach(async () => {
   grafoSha ||= Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", grafoBytes)), (b) => b.toString(16).padStart(2, "0")).join("");
   bandeja = [p1, p2];
   accionStatus = 200;
+  respuestaAccion = null;
   cuadrillas = [];
   historial = [];
   hospitales = [];
@@ -172,9 +181,11 @@ describe("Sala T58: envío demorado con «Deshacer» (D2)", () => {
     expect(screen.queryByRole("button", { name: "Deshacer" })).not.toBeInTheDocument();
   });
 
-  it("shows the inline error with «Reintentar» on the report when the send fails after the delay, and retries with a new delay", async () => {
+  it("shows the inline failure, retries with a new delay, then opens and flies to the next card on success", async () => {
     accionStatus = 409;
-    await abrirSala();
+    bandeja = [p3, p1, p2];
+    const { map } = await abrirSala();
+    elegirDeLaCola(p1.codigoSeguimiento);
     const card = await tarjeta();
     await within(card).findByRole("checkbox", { name: "Tramo 11" });
     fireEvent.click(within(card).getByRole("button", { name: /^Validar/ }));
@@ -183,11 +194,17 @@ describe("Sala T58: envío demorado con «Deshacer» (D2)", () => {
     const error = await within(deNuevo).findByRole("alert");
     expect(error).toHaveTextContent("No se pudo validar AC-PEND1-00001. El incidente cambió mientras lo revisabas. Actualizá la bandeja y volvé a intentar.");
     accionStatus = 200;
+    map.flyTo.mockClear();
     fireEvent.click(within(error).getByRole("button", { name: "Reintentar" }));
     expect(screen.getByRole("button", { name: "Deshacer" })).toBeInTheDocument();
+    expect(posts()).toEqual([["/api/incidentes/p1/validar", { tramos: [11] }, false]]);
+    expect(map.flyTo).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     expect(await screen.findByText("Incidente AC-PEND1-00001 validado y publicado.")).toBeInTheDocument();
-    expect(posts()).toHaveLength(2);
+    expect(await tarjeta(p2.codigoSeguimiento)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Detalle del incidente" })).not.toBeInTheDocument();
+    expect(map.flyTo).toHaveBeenCalledExactlyOnceWith({ center: [p2.lon, p2.lat], zoom: 17 });
+    expect(posts()).toEqual(Array.from({ length: 2 }, () => ["/api/incidentes/p1/validar", { tramos: [11] }, false]));
   });
 
   it("merges a duplicate pair behind the same notice, hiding the pair until it is sent", async () => {
@@ -204,6 +221,101 @@ describe("Sala T58: envío demorado con «Deshacer» (D2)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     await waitFor(() => expect(posts()).toEqual([["/api/incidentes/p2/fusionar", { idIncidenteDestino: "p1" }, false]]));
     expect(await screen.findByText("Incidente AC-PEND2-00002 fusionado con AC-PEND1-00001.")).toBeInTheDocument();
+  });
+});
+
+describe("Sala 9A: avance de triaje", () => {
+  it.each([
+    ["validar", "v", { tramos: [11] }],
+    ["rechazar", "r", { motivo: "Fuera de zona" }],
+    ["fusionar", "f", { idIncidenteDestino: "p2" }],
+  ])("after staging %s, opens and flies to the successor, not the first item", async (accion, atajo, body) => {
+    bandeja = [p3, p1, p2];
+    const { map } = await abrirSala();
+    await tarjeta(p3.codigoSeguimiento);
+    elegirDeLaCola(p1.codigoSeguimiento);
+    const card = await tarjeta();
+    await within(card).findByRole("checkbox", { name: "Tramo 11" });
+    tecla(atajo);
+    if (accion === "rechazar") fireEvent.click(within(card).getByRole("button", { name: "Fuera de zona" }));
+    expect(await tarjeta(p2.codigoSeguimiento)).toBeInTheDocument();
+    expect(map.flyTo).toHaveBeenCalledExactlyOnceWith({ center: [p2.lon, p2.lat], zoom: 17 });
+    expect(posts()).toEqual([]);
+    expect(screen.getByRole("button", { name: "Deshacer" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+    await waitFor(() => expect(posts()).toEqual([[`/api/incidentes/p1/${accion}`, body, false]]));
+  });
+
+  it("keeps a newer operator selection while a retry is in flight", async () => {
+    bandeja = [p1, p2, p3];
+    accionStatus = 409;
+    const { map } = await abrirSala();
+    await within(await tarjeta()).findByRole("checkbox", { name: "Tramo 11" });
+    tecla("v");
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+    const retry = await within(await tarjeta()).findByRole("button", { name: "Reintentar" });
+    accionStatus = 200;
+    let resolver!: () => void;
+    respuestaAccion = new Promise((resolve) => { resolver = resolve; });
+    fireEvent.click(retry);
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+    expect(posts()).toHaveLength(2);
+    elegirDeLaCola(p3.codigoSeguimiento);
+    expect(await tarjeta(p3.codigoSeguimiento)).toBeInTheDocument();
+    map.flyTo.mockClear();
+    await act(async () => { resolver(); });
+    expect(await screen.findByText("Incidente AC-PEND1-00001 validado y publicado.")).toBeInTheDocument();
+    expect(await tarjeta(p3.codigoSeguimiento)).toBeInTheDocument();
+    expect(map.flyTo).not.toHaveBeenCalled();
+    expect(posts()).toHaveLength(2);
+  });
+
+  it("does not stage a failed validation's retry while disconnected", async () => {
+    accionStatus = 409;
+    const { hub } = await abrirSala();
+    await within(await tarjeta()).findByRole("checkbox", { name: "Tramo 11" });
+    tecla("v");
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+    const retry = await within(await tarjeta()).findByRole("button", { name: "Reintentar" });
+    act(() => hub.reconnecting?.());
+    expect(retry).toBeDisabled();
+    fireEvent.click(retry);
+    expect(posts()).toEqual([["/api/incidentes/p1/validar", { tramos: [11] }, false]]);
+    expect(screen.queryByRole("button", { name: "Deshacer" })).not.toBeInTheDocument();
+  });
+
+  it("wraps to the first ordered report with an instant camera move under reduced motion", async () => {
+    const matchMedia = vi.spyOn(window, "matchMedia").mockImplementation((media) => ({ matches: media.includes("prefers-reduced-motion") }) as MediaQueryList);
+    try {
+      const { map } = await abrirSala();
+      await tarjeta();
+      elegirDeLaCola(p2.codigoSeguimiento);
+      await within(await tarjeta(p2.codigoSeguimiento)).findByRole("checkbox", { name: "Tramo 11" });
+      tecla("v");
+      expect(await tarjeta()).toBeInTheDocument();
+      expect(map.jumpTo).toHaveBeenCalledExactlyOnceWith({ center: [p1.lon, p1.lat], zoom: 17 });
+      expect(map.flyTo).not.toHaveBeenCalled();
+      expect(posts()).toEqual([]);
+    } finally { matchMedia.mockRestore(); }
+  });
+
+  it("leaves the camera alone on the empty queue and sends once at 8 s, even after pagehide", async () => {
+    bandeja = [p1];
+    const { map } = await abrirSala();
+    await within(await tarjeta()).findByRole("checkbox", { name: "Tramo 11" });
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: new Date("2026-12-09T14:35:00Z") });
+    tecla("v");
+    expect(screen.getByRole("heading", { name: "Bandeja al día" })).toBeInTheDocument();
+    expect(map.flyTo).not.toHaveBeenCalled();
+    expect(map.jumpTo).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(7999); });
+    expect(posts()).toEqual([]);
+    expect(screen.getByRole("button", { name: "Deshacer" })).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    act(() => { window.dispatchEvent(new Event("pagehide")); });
+    expect(posts()).toEqual([["/api/incidentes/p1/validar", { tramos: [11] }, false]]);
+    expect(screen.queryByRole("button", { name: "Deshacer" })).not.toBeInTheDocument();
   });
 });
 
@@ -289,7 +401,10 @@ describe("Sala T58: línea de tiempo y «Repetir 6 h» (C6)", () => {
       .toEqual([["h1", "cerrado", "cuadrado"]]));
     expect(map.getSource("sala-restricciones").data.features.map((f: GeoJSON.Feature) => f.properties!.tipo)).toEqual(["Bloqueo"]);
     // Buttons, shortcuts and map picks pause.
-    expect(within(await tarjeta()).getByRole("button", { name: /^Validar/ })).toBeDisabled();
+    const validar = within(await tarjeta()).getByRole("button", { name: /^Validar/ });
+    expect(validar).toBeDisabled();
+    expect(validar).toHaveAttribute("disabled");
+    expect(validar).toHaveClass("disabled:opacity-50");
     expect(screen.getByText("Acciones en pausa mientras se repiten las últimas 6 horas. Volvé a en vivo con G.")).toBeInTheDocument();
     tecla("v");
     tecla("j");

@@ -38,6 +38,9 @@ public static class CuentaEndpoints
     internal const string ClaveInvalida = "La contraseña inicial necesita al menos 16 caracteres, con mayúscula, minúscula, número y símbolo.";
     internal const string LoginExistente = "Ya existe un usuario local con ese nombre de usuario. Elegí otro o vinculá ese usuario a una cuenta existente.";
     internal const string EmailExistente = "Ya existe una cuenta de Alerta Cruceña con ese correo. Buscala en la lista y asignale los roles desde ahí.";
+    internal const string CodigoCuadrillaInvalido = "El código de cuadrilla va de 1 a 8 caracteres: letras sin tilde, números o guion (por ejemplo C-02). Mandá null para quitarlo.";
+    internal const string CodigoCuadrillaDuplicado = "Ese código de cuadrilla ya lo usa otra cuenta. Elegí otro.";
+    internal const string SinRolCuadrilla = "La cuenta no tiene el rol Cuadrilla. Asignale el rol Cuadrilla antes de cargar su código.";
     /// <summary><c>dbo.Cuentas.Email</c> is NVARCHAR(320).</summary>
     private const int MaxEmailCuenta = 320;
     /// <summary><c>dbo.Usuarios.Nombre</c> is NVARCHAR(120).</summary>
@@ -72,6 +75,7 @@ public static class CuentaEndpoints
         roles = cuenta.Roles,
         estado = cuenta.Estado,
         vinculadaLocal = cuenta.IdUsuarioLocal is not null,
+        codigoCuadrilla = cuenta.CodigoCuadrilla,
         fechaAlta = cuenta.FechaAlta,
         ultimoAcceso = cuenta.UltimoAcceso
     };
@@ -323,6 +327,46 @@ public static class CuentaEndpoints
             {
                 var result = await cuentas.ListAsync(string.IsNullOrWhiteSpace(q) ? null : q.Trim(), filtroRol, currentPage, size, cancellationToken);
                 return Results.Ok(new { data = new { items = result.Items.Select(CuentaDto), total = result.Total, page = result.Page, pageSize = result.PageSize }, meta = new { } });
+            }
+            catch (SqlException) { return Problem(503, Unavailable); }
+        }).RequireAuthorization(ApiAuthentication.AlertaAdministradorPolicy);
+
+        app.MapPatch("/api/admin/cuentas/{id:guid}", async (Guid id, HttpContext context, ClaimsPrincipal principal, ICuentaRepository cuentas, AuthAuditService audit, CancellationToken cancellationToken) =>
+        {
+            var body = await JsonBody(context.Request, cancellationToken);
+            if (body is not { ValueKind: JsonValueKind.Object } obj)
+                return Problem(400, "Indicá un objeto JSON con los campos a actualizar.");
+            var admin = JwtTokenService.CuentaIdFromPrincipal(principal);
+            if (!obj.TryGetProperty("codigoCuadrilla", out var prop))
+            {
+                try
+                {
+                    var actual = await cuentas.FindAsync(id, cancellationToken);
+                    return actual is null || actual.Estado == EstadosCuenta.Eliminada ? Problem(404, NotFound) : Results.Ok(Envelope(actual));
+                }
+                catch (SqlException) { return Problem(503, Unavailable); }
+            }
+            string? codigo;
+            if (prop.ValueKind == JsonValueKind.Null) codigo = null;
+            else if (prop.ValueKind == JsonValueKind.String)
+            {
+                codigo = CodigosCuadrilla.Normalizar(prop.GetString());
+                if (codigo is null) return Problem(400, CodigoCuadrillaInvalido);
+            }
+            else return Problem(400, CodigoCuadrillaInvalido);
+
+            try
+            {
+                var (resultado, cuenta) = await cuentas.SetCodigoCuadrillaAsync(id, codigo, cancellationToken);
+                switch (resultado)
+                {
+                    case ResultadoCodigoCuadrilla.CuentaNoEncontrada: return Problem(404, NotFound);
+                    case ResultadoCodigoCuadrilla.SinRolCuadrilla: return Problem(409, SinRolCuadrilla);
+                    case ResultadoCodigoCuadrilla.Duplicado: return Problem(409, CodigoCuadrillaDuplicado);
+                    case ResultadoCodigoCuadrilla.SinCambios: return Results.Ok(Envelope(cuenta!));
+                }
+                audit.Record("AlertaCodigoCuadrillaAssigned", login: "cuenta:" + admin, reason: $"cuenta:{id};codigoCuadrilla:{cuenta!.CodigoCuadrilla ?? "null"}");
+                return Results.Ok(Envelope(cuenta));
             }
             catch (SqlException) { return Problem(503, Unavailable); }
         }).RequireAuthorization(ApiAuthentication.AlertaAdministradorPolicy);

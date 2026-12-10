@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type KeyboardEvent, type RefObject } from "react";
-import { ApiError, TRAMOS_BUSQUEDA_MINIMO, buscarTramos, type TramoBuscado } from "@/Application/Services/alertaEquipo";
+import { ApiError, TRAMOS_BUSQUEDA_MINIMO, buscarTramos, textoLugar, type TramoBuscado } from "@/Application/Services/alertaEquipo";
 import type { EstadoMotorSala } from "@/Presentation/Hooks/useMotorSala";
 import { bandeja } from "./Bandeja/bandejaEstilos";
 import { detalleTramo, type OpcionTramo } from "./Bandeja/bandejaFormato";
@@ -16,9 +16,9 @@ interface BandejaTramosProps {
   punto: { lat: number; lon: number };
   error: boolean;
   campoRef: RefObject<HTMLInputElement | null>;
-  eligiendo: boolean;
-  onEligiendo: (eligiendo: boolean) => void;
-  motor: EstadoMotorSala;
+  eligiendo?: boolean;
+  onEligiendo?: (eligiendo: boolean) => void;
+  motor?: EstadoMotorSala;
   avisoMapa: string;
 }
 
@@ -28,7 +28,7 @@ type Busqueda = { estado: "inactiva" } | { estado: "lista"; tramos: TramoBuscado
  * «Tramos afectados» of the active card (design 01 `.segopts`): suggested, picked on the map and found by name (C2) as
  * checkboxes, plus the «Agregar tramo» combobox (↑ ↓ move, Enter adds, Esc closes; 2 characters minimum, 8 results).
  */
-export function BandejaTramos({ opciones, marcados, onAlternar, onAgregar, punto, error, campoRef, eligiendo, onEligiendo, motor, avisoMapa }: BandejaTramosProps) {
+export function BandejaTramos({ opciones, marcados, onAlternar, onAgregar, punto, error, campoRef, avisoMapa }: BandejaTramosProps) {
   const base = useId();
   const [texto, setTexto] = useState("");
   const [busqueda, setBusqueda] = useState<Busqueda>({ estado: "inactiva" });
@@ -74,9 +74,7 @@ export function BandejaTramos({ opciones, marcados, onAlternar, onAgregar, punto
     <>
       <div className={bandeja.rotulo} id={`${base}-rotulo`}>
         <span>Tramos afectados</span>
-        <button type="button" aria-pressed={eligiendo} onClick={() => onEligiendo(!eligiendo)} className="border-0 bg-transparent p-0 text-xs text-[var(--a-tenue)] underline hover:text-[var(--a-texto)]">
-          {eligiendo ? "Terminar de elegir" : "Elegir en el mapa"}
-        </button>
+        <span className="text-xs text-[var(--a-tenue)]">Clic en el mapa para sumar o quitar</span>
       </div>
       {opciones.length > 0 && (
         <div role="group" aria-labelledby={`${base}-rotulo`} className="flex flex-col gap-1">
@@ -90,7 +88,7 @@ export function BandejaTramos({ opciones, marcados, onAlternar, onAgregar, punto
                 aria-describedby={`${base}-d${o.idTramo}`}
               />
               <span className="flex-1">
-                <span id={`${base}-t${o.idTramo}`}>{o.nombre ?? `Tramo ${o.idTramo}`}</span>
+                <span id={`${base}-t${o.idTramo}`}>{textoLugar(o.nombre, o.barrio) ?? `Tramo ${o.idTramo}`}</span>
                 <small id={`${base}-d${o.idTramo}`} className={bandeja.opcionDetalle}>
                   {detalleTramo(o)}
                   {o.nivel && <>{" "}<span className={`${bandeja.pastilla} ${bandeja.pastillaNivel[o.nivel] ?? bandeja.pastillaNivel.baja}`}>{o.nivel}</span></>}
@@ -100,10 +98,7 @@ export function BandejaTramos({ opciones, marcados, onAlternar, onAgregar, punto
           ))}
         </div>
       )}
-      {eligiendo && motor.estado === "cargando" && <p role="status" className={bandeja.mensajeCampo}>Cargando la red vial para elegir tramos…</p>}
-      {eligiendo && motor.estado === "error" && <p role="alert" className={bandeja.errorCampo}>{motor.mensaje}</p>}
-      {eligiendo && motor.estado === "listo" && <p className={bandeja.mensajeCampo}>Tocá el mapa para sumar o quitar tramos.</p>}
-      {eligiendo && avisoMapa && <p role="status" className={bandeja.mensajeCampo}>{avisoMapa}</p>}
+      {avisoMapa && <p role="status" className={bandeja.mensajeCampo}>{avisoMapa}</p>}
       <div className="mt-1.5 flex gap-1.5">
         <input
           ref={campoRef}
@@ -134,7 +129,7 @@ export function BandejaTramos({ opciones, marcados, onAlternar, onAgregar, punto
               onMouseDown={(evento) => evento.preventDefault()}
               onClick={() => agregar(t)}
             >
-              <span>{t.nombre}</span>
+              <span>{textoLugar(t.nombre, t.barrio) ?? t.nombre}</span>
               <small className="ml-2 whitespace-nowrap text-[var(--a-tenue)]">{Math.round(t.longitudM)} m</small>
             </li>
           ))}

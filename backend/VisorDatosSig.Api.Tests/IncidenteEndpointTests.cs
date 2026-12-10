@@ -487,7 +487,7 @@ public sealed class IncidenteEndpointTests
         var antes = (await IncidentesHost.Data(await host.Get(admin, "/api/admin/tipos-incidente"))).GetProperty("items").EnumerateArray().ToArray();
         Assert.Equal(Enumerable.Range(1, 15), antes.Select(t => t.GetProperty("idTipo").GetInt32()));
         Assert.Equal(
-            ["idTipo", "codigo", "categoria", "nombre", "restriccionRuteo", "factorPenalizacion", "radioPenalizacionM", "vigenciaPorDefectoHoras", "vigenciaHastaResolver", "muestraAvisoSeguridad"],
+            ["idTipo", "codigo", "categoria", "nombre", "restriccionRuteo", "factorPenalizacion", "radioPenalizacionM", "vigenciaPorDefectoHoras", "vigenciaHastaResolver", "muestraAvisoSeguridad", "prioridad"],
             antes[0].EnumerateObject().Select(p => p.Name));
         var sumidero = antes[1];
         Assert.Equal(("SumideroTapado", "AguaDrenaje", "Penalizacion", JsonValueKind.Null, JsonValueKind.Null, 168, false),

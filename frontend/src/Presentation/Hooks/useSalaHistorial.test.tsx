@@ -58,8 +58,8 @@ describe("useSala · historial de eventos (C5)", () => {
     await waitFor(() => expect(result.current.eventos).toHaveLength(2));
     expect(llamadas("/api/sala/eventos")).toEqual(["/api/sala/eventos"]);
     expect(result.current.eventos.map((e) => [e.at, e.grupo, e.titulo, e.detalle])).toEqual([
-      ["2026-12-10T19:40:00Z", "restricciones", "Restricción activada", "Bloqueo · tramo 44 · AC-VALI1-00001"],
-      ["2026-12-10T19:00:00Z", "reportes", "Nuevo reporte · Sumidero tapado", "AC-PEND9-00009 · AguaDrenaje"],
+      ["2026-12-10T19:40:00Z", "restricciones", "Restricción activada", "Bloqueo · 1 tramo · AC-VALI1-00001"],
+      ["2026-12-10T19:00:00Z", "reportes", "Nuevo reporte · Sumidero tapado", "AC-PEND9-00009 · Agua y drenaje"],
     ]);
     expect(result.current.historialCargado).toBe(true);
   });
@@ -118,14 +118,15 @@ describe("useSala · ganchos de la Sala (T58)", () => {
     expect(result.current.eventos.map((e) => e.titulo)).toEqual(["Turno de cuadrilla terminado"]);
   });
 
-  it("asks for the duplicate pairs again when a new report arrives, without reloading the inbox (T53 gap)", async () => {
+  it("asks for the duplicate pairs again when a new report arrives; the inbox reloads once only to place it by priority (T53 gap, D8)", async () => {
     const { result } = renderHook(() => useSala({ duplicados: true }));
     await waitFor(() => expect(result.current.duplicados).toEqual([]));
     const antesDuplicados = llamadas("/api/incidentes/duplicados").length;
     const antesBandeja = llamadas("/api/incidentes?").length;
     act(() => signalr.connections[0].emit("IncidenteReportado", { incidente: incidente("p7", "AC-PEND7-00007"), sugerenciaFusion: null }));
-    await waitFor(() => expect(llamadas("/api/incidentes/duplicados").length).toBe(antesDuplicados + 1));
-    expect(llamadas("/api/incidentes?").length).toBe(antesBandeja);
+    // One debounced reload of the lists (inbox + map), as any other hub change; the duplicates are asked again with it.
+    await waitFor(() => expect(llamadas("/api/incidentes?").length).toBe(antesBandeja + 2));
+    await waitFor(() => expect(llamadas("/api/incidentes/duplicados").length).toBeGreaterThan(antesDuplicados));
   });
 
   it("adds a local entry (accessibility recompute) and takes a report out of the inbox at once", async () => {

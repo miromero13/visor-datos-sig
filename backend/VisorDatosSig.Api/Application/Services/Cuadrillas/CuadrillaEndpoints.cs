@@ -151,7 +151,7 @@ public static class CuadrillaEndpoints
             Seguro(logger, "la lista de cuadrillas", async () =>
             {
                 var items = (await repositorio.ListarCuadrillasAsync(cancellationToken))
-                    .Select(c => new { idCuenta = c.IdCuenta, nombre = c.Nombre, ordenesAbiertas = c.OrdenesAbiertas }).ToList();
+                    .Select(c => new { idCuenta = c.IdCuenta, nombre = c.Nombre, ordenesAbiertas = c.OrdenesAbiertas, codigo = c.Codigo }).ToList();
                 return Results.Ok(new { data = new { items }, meta = new { } });
             }))
             .RequireAuthorization(ApiAuthentication.AlertaValidadorPolicy);

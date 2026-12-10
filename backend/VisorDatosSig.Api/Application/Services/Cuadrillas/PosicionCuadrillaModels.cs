@@ -44,8 +44,8 @@ public sealed record PosicionCuadrilla(
     int EjecucionesEnCola,
     string Turno);
 
-/// <summary>The last stored position of a crew on shift, with the name of its account.</summary>
-public sealed record UltimaPosicionCuadrilla(Guid IdCuenta, string? Nombre, double Lat, double Lon, DateTimeOffset FechaRecepcion, int EjecucionesEnCola);
+/// <summary>The last stored position of a crew on shift, with the name and the crew code (T68, D10) of its account.</summary>
+public sealed record UltimaPosicionCuadrilla(Guid IdCuenta, string? Nombre, double Lat, double Lon, DateTimeOffset FechaRecepcion, int EjecucionesEnCola, string? Codigo = null);
 
 /// <summary>An item of <c>GET /api/cuadrillas/en-turno</c> and the payload of <see cref="EventosPosicionCuadrilla.PosicionCuadrillaActualizada"/>.</summary>
 public sealed record CuadrillaEnTurno(
@@ -57,7 +57,8 @@ public sealed record CuadrillaEnTurno(
     int EjecucionesEnCola,
     string Estado,
     int OrdenesAbiertas,
-    Guid? IdOrdenEnCurso);
+    Guid? IdOrdenEnCurso,
+    string? Codigo);
 
 /// <summary>Crew positions (<c>ScriptDatabase/24_Cuadrillas_Posiciones.sql</c>).</summary>
 public interface IPosicionCuadrillaRepository

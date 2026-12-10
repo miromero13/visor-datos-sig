@@ -64,7 +64,7 @@ public sealed class SqlPosicionCuadrillaRepository(IConfiguration configuration)
         await using var command = connection.CreateCommand();
         // Same accounts as ListarCuadrillasAsync (active, with the Cuadrilla role); the last point by reception, ties by IdPosicion.
         command.CommandText = """
-            SELECT c.IdCuenta, c.Nombre, u.Lat, u.Lon, u.FechaRecepcion, u.EjecucionesEnCola
+            SELECT c.IdCuenta, c.Nombre, u.Lat, u.Lon, u.FechaRecepcion, u.EjecucionesEnCola, c.CodigoCuadrilla
             FROM dbo.Cuentas c
             JOIN dbo.CuentaRoles r ON r.IdCuenta = c.IdCuenta AND r.Rol = 'Cuadrilla'
             CROSS APPLY (
@@ -82,7 +82,7 @@ public sealed class SqlPosicionCuadrillaRepository(IConfiguration configuration)
         var items = new List<UltimaPosicionCuadrilla>();
         while (await reader.ReadAsync(cancellationToken))
             items.Add(new UltimaPosicionCuadrilla(reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetDouble(2), reader.GetDouble(3),
-                SqlRuteo.Utc(reader.GetDateTime(4)), reader.GetInt32(5)));
+                SqlRuteo.Utc(reader.GetDateTime(4)), reader.GetInt32(5), reader.IsDBNull(6) ? null : reader.GetString(6)));
         return items;
     }
 

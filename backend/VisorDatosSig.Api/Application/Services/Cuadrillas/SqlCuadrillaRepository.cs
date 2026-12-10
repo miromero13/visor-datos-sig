@@ -134,7 +134,8 @@ public sealed class SqlCuadrillaRepository(IConfiguration configuration) : ICuad
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT c.IdCuenta, c.Nombre,
-                (SELECT COUNT(*) FROM dbo.OrdenesCuadrilla o WHERE o.IdCuenta = c.IdCuenta AND o.Estado IN ('Asignada', 'Observada'))
+                (SELECT COUNT(*) FROM dbo.OrdenesCuadrilla o WHERE o.IdCuenta = c.IdCuenta AND o.Estado IN ('Asignada', 'Observada')),
+                c.CodigoCuadrilla
             FROM dbo.Cuentas c
             JOIN dbo.CuentaRoles r ON r.IdCuenta = c.IdCuenta AND r.Rol = 'Cuadrilla'
             WHERE c.Estado = 'Activa'
@@ -143,7 +144,8 @@ public sealed class SqlCuadrillaRepository(IConfiguration configuration) : ICuad
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var items = new List<CuadrillaDisponible>();
         while (await reader.ReadAsync(cancellationToken))
-            items.Add(new CuadrillaDisponible(reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetInt32(2)));
+            items.Add(new CuadrillaDisponible(reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetInt32(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3)));
         return items;
     }
 

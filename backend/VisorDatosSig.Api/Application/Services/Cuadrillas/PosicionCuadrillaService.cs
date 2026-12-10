@@ -50,7 +50,7 @@ public sealed class PosicionCuadrillaService(
             var estado = ahora - u.FechaRecepcion > PosicionCuadrillaOptions.SinConexionTras ? EstadosCuadrillaEnTurno.SinConexion
                 : abiertas.Count > 0 ? EstadosCuadrillaEnTurno.EnRuta
                 : EstadosCuadrillaEnTurno.EnTurno;
-            items.Add(new CuadrillaEnTurno(u.IdCuenta, u.Nombre, u.Lat, u.Lon, u.FechaRecepcion, u.EjecucionesEnCola, estado, abiertas.Count, abiertas.FirstOrDefault()?.IdOrden));
+            items.Add(new CuadrillaEnTurno(u.IdCuenta, u.Nombre, u.Lat, u.Lon, u.FechaRecepcion, u.EjecucionesEnCola, estado, abiertas.Count, abiertas.FirstOrDefault()?.IdOrden, u.Codigo));
         }
         return items;
     }

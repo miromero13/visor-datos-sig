@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  fusionar, obtenerDetalle, obtenerFoto, rechazar, validar,
-  type DetalleIncidente, type IncidenteEquipo, type SolicitudValidacion, type TipoRestriccion, type TramoBuscado, type TramosGeoJson,
+  fusionar, obtenerDetalle, obtenerFoto, rechazar, textoLugar, validar,
+  type DetalleIncidente, type IncidenteEquipo, type PropiedadesTramo, type SolicitudValidacion, type TipoRestriccion, type TramoBuscado, type TramosGeoJson,
 } from "@/Application/Services/alertaEquipo";
 import type { CatalogoIncidentes } from "@/Application/Services/alertaPublic";
 import type { EstadoMotorSala } from "@/Presentation/Hooks/useMotorSala";
@@ -21,6 +21,7 @@ interface BandejaTarjetaProps {
   cambio: number;
   /** Realtime connection up: without it nothing is validated (plan phase 1 item 9). */
   conectado: boolean;
+  enVivo: boolean;
   ahora: Date;
   /** Keyboard shortcuts on (the card is visible on the «Pendientes» tab and no other detail is open). */
   atajos: boolean;
@@ -29,11 +30,13 @@ interface BandejaTarjetaProps {
   onSiguiente: () => void;
   /** Geometry of the checked segments to draw on the map; null when the card closes. */
   onTramos: (tramos: TramosGeoJson | null) => void;
-  eligiendo: boolean;
-  onEligiendo: (eligiendo: boolean) => void;
-  motor: EstadoMotorSala;
+  eligiendo?: boolean;
+  onEligiendo?: (eligiendo: boolean) => void;
+  motor?: EstadoMotorSala;
   avisoMapa: string;
   toqueMapa: ToqueMapa | null;
+  /** Graph version of the area hit layer (`idInstantanea:idArchivoGrafo`): changing it clears map picks. */
+  versionArea?: string | null;
   /**
    * Delayed send (D2, T58): Validar, Rechazar and Fusionar go to the Sala, which sends them after the 8 s «Deshacer» notice.
    * Without it the card sends at once.
@@ -50,16 +53,24 @@ type Accion = "validar" | "rechazar" | "fusionar";
 const VERBO: Record<Accion, string> = { validar: "validar", rechazar: "rechazar", fusionar: "fusionar" };
 const esRestriccion = (valor: string | null | undefined): valor is TipoRestriccion => valor === "Bloqueo" || valor === "Penalizacion";
 
-/** Suggested segments of the detail with their length and distance to the report, computed from the real geometry. */
+/** Suggested segments of the detail with their metadata (T62/T64c), length and distance to the report. */
 function sugeridos(detalle: DetalleIncidente): OpcionTramo[] {
   const { incidente, tramosSugeridos, tramosSugeridosGeometria } = detalle;
   return tramosSugeridos.map((idTramo) => {
-    const lineas = tramosSugeridosGeometria.features.filter((f) => Number(f.properties?.idTramo ?? f.id) === idTramo).flatMap((f) => lineasDe(f.geometry));
+    const rasgos = tramosSugeridosGeometria.features.filter((f) => Number(f.properties?.idTramo ?? f.id) === idTramo);
+    const props = rasgos[0]?.properties as PropiedadesTramo | undefined;
+    const lineas = rasgos.flatMap((f) => lineasDe(f.geometry));
+    const largoApi = typeof props?.longitudM === "number" && Number.isFinite(props.longitudM) ? props.longitudM : null;
+    const indiceApi = typeof props?.indiceSusceptibilidad === "number" && Number.isFinite(props.indiceSusceptibilidad) ? props.indiceSusceptibilidad : null;
     return {
-      idTramo, origen: "sugerido", nombre: null, lineas,
-      longitudM: lineas.length ? longitudM(lineas) : null,
+      idTramo, origen: "sugerido",
+      nombre: typeof props?.nombre === "string" && props.nombre.trim() ? props.nombre.trim() : null,
+      barrio: typeof props?.barrio === "string" && props.barrio.trim() ? props.barrio.trim() : null,
+      lineas,
+      longitudM: largoApi ?? (lineas.length ? longitudM(lineas) : null),
       distanciaM: lineas.length ? distanciaM(incidente, lineas) : null,
-      indice: null, nivel: null,
+      indice: indiceApi,
+      nivel: typeof props?.nivelSusceptibilidad === "string" && props.nivelSusceptibilidad ? props.nivelSusceptibilidad : null,
     };
   });
 }
@@ -70,10 +81,10 @@ function sugeridos(detalle: DetalleIncidente): OpcionTramo[] {
  * and Validar V / Rechazar R (three reasons) / Siguiente J. Only real fields: what the API does not know says «a verificar».
  */
 export function BandejaTarjeta(props: BandejaTarjetaProps) {
-  const { incidente, catalogo, cambio, conectado, ahora, atajos, onHecho, onAviso, onSiguiente, onTramos, eligiendo, onEligiendo, motor, avisoMapa, toqueMapa, onProgramar, errorEnvio } = props;
+  const { incidente, catalogo, cambio, conectado, enVivo, ahora, atajos, onHecho, onAviso, onSiguiente, onTramos, eligiendo, onEligiendo, motor, avisoMapa, toqueMapa, versionArea, onProgramar, errorEnvio } = props;
   const [detalle, setDetalle] = useState<DetalleIncidente | null>(null);
   const [errorCarga, setErrorCarga] = useState("");
-  const [foto, setFoto] = useState<{ url: string } | { error: string } | null>(null);
+  const [foto, setFoto] = useState<{ url: string; fuente: string; etiqueta: string } | { error: string } | null>(null);
   const [opciones, setOpciones] = useState<OpcionTramo[]>([]);
   const [marcados, setMarcados] = useState<number[]>([]);
   const [tipo, setTipo] = useState<TipoRestriccion | null>(null);
@@ -106,7 +117,14 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
     iniciado.current = true;
     const iniciales = sugeridos(detalle);
     setOpciones(iniciales);
-    setMarcados(iniciales.map((o) => o.idTramo));
+    let cercano: { id: number; distancia: number } | undefined;
+    for (const { idTramo, distanciaM } of iniciales) {
+      if (distanciaM === null || !Number.isFinite(distanciaM)) continue;
+      if (!cercano || distanciaM < cercano.distancia || (distanciaM === cercano.distancia && idTramo < cercano.id)) {
+        cercano = { id: idTramo, distancia: distanciaM };
+      }
+    }
+    setMarcados(cercano ? [cercano.id] : []);
     const sugerido = detalle.tipoRestriccionSugerido ?? detalle.incidente.restriccionRuteo;
     setTipo(esRestriccion(sugerido) ? sugerido : null);
   }, [detalle]);
@@ -118,23 +136,50 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
     let activo = true;
     let objectUrl: string | null = null;
     obtenerFoto(fotoUrl)
-      .then((blob) => { if (activo) { objectUrl = URL.createObjectURL(blob); setFoto({ url: objectUrl }); } })
+      .then((blob) => {
+        if (!activo) return;
+        objectUrl = URL.createObjectURL(blob);
+        // IncidenteFotoStore only saves sanitized uploads. EvidenceImage keeps JPEG orientation, when present.
+        let etiqueta = "Foto adjunta";
+        if (fotoUrl === `/api/incidentes/${incidente.id}/foto`) {
+          if (blob.type === "image/png" || blob.type === "image/webp") etiqueta += " · EXIF eliminado";
+          else if (blob.type === "image/jpeg") etiqueta += " · EXIF eliminado salvo la orientación";
+        }
+        setFoto({ url: objectUrl, fuente: fotoUrl, etiqueta });
+      })
       .catch((cause) => { if (activo) setFoto({ error: cause instanceof Error ? cause.message : "No pudimos cargar la foto." }); });
     return () => {
       activo = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [fotoUrl]);
+  }, [fotoUrl, incidente.id]);
 
-  // Checked segments on the map.
+  // Segments of the active card on the map: picked = solid (`marcado: true`), unpicked suggestions = dashed.
   const tramosRef = useRef(onTramos);
   tramosRef.current = onTramos;
   useEffect(() => {
     if (!detalle) return;
     // A corrected type makes the API recompute the segments: the marked ones are not sent, so they are not drawn.
     const features = opciones
-      .filter((o) => idTipo === incidente.idTipo && marcados.includes(o.idTramo))
-      .flatMap((o) => o.lineas.map((coordinates): GeoJSON.Feature<GeoJSON.LineString, { idTramo: number }> => ({ type: "Feature", id: o.idTramo, geometry: { type: "LineString", coordinates }, properties: { idTramo: o.idTramo } })));
+      .filter(() => idTipo === incidente.idTipo)
+      .flatMap((o) => {
+        const marcado = marcados.includes(o.idTramo);
+        return o.lineas.map((coordinates): GeoJSON.Feature<GeoJSON.LineString, PropiedadesTramo & { marcado: boolean; origen: OpcionTramo["origen"] }> => ({
+          type: "Feature",
+          id: o.idTramo,
+          geometry: { type: "LineString", coordinates },
+          properties: {
+            idTramo: o.idTramo,
+            marcado,
+            origen: o.origen,
+            nombre: o.nombre,
+            barrio: o.barrio ?? null,
+            longitudM: o.longitudM,
+            indiceSusceptibilidad: o.indice,
+            nivelSusceptibilidad: (o.nivel as PropiedadesTramo["nivelSusceptibilidad"]) ?? null,
+          },
+        }));
+      });
     tramosRef.current({ type: "FeatureCollection", features });
   }, [detalle, opciones, marcados, idTipo, incidente.idTipo]);
   useEffect(() => () => tramosRef.current(null), []);
@@ -144,14 +189,18 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
     setMarcados((previos) => (previos.includes(idTramo) ? previos.filter((t) => t !== idTramo) : [...previos, idTramo]));
   };
 
-  // A tap on the map (snapped by alerta-core) adds the segment or toggles it.
+  // A click on any street of the map (hit layer, phase 12) adds the segment or toggles it.
   const ultimoToque = useRef(toqueMapa?.n ?? 0);
   useEffect(() => {
     if (!toqueMapa || toqueMapa.n === ultimoToque.current) return;
     ultimoToque.current = toqueMapa.n;
-    const { idTramo, lineas } = toqueMapa;
+    const { idTramo, lineas, nombre, barrio, longitudM: largo, indice, nivel } = toqueMapa;
     if (!opciones.some((o) => o.idTramo === idTramo)) {
-      setOpciones((previas) => [...previas, { idTramo, origen: "mapa", nombre: null, lineas, longitudM: lineas.length ? longitudM(lineas) : null, distanciaM: null, indice: null, nivel: null }]);
+      setOpciones((previas) => [...previas, {
+        idTramo, origen: "mapa", nombre: nombre ?? null, barrio: barrio ?? null, lineas,
+        longitudM: largo ?? (lineas.length ? longitudM(lineas) : null),
+        distanciaM: null, indice: indice ?? null, nivel: nivel ?? null,
+      }]);
       setFaltanTramos(false);
       setMarcados((previos) => [...previos, idTramo]);
       return;
@@ -159,11 +208,25 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
     alternar(idTramo);
   }, [toqueMapa, opciones]);
 
+  // Changing the graph version of the loaded area invalidates segments picked from the previous graph.
+  const versionPrevia = useRef<string | null>(null);
+  useEffect(() => {
+    if (!versionArea) return;
+    if (versionPrevia.current && versionPrevia.current !== versionArea) {
+      setOpciones((previas) => {
+        const quitados = new Set(previas.filter((o) => o.origen === "mapa").map((o) => o.idTramo));
+        if (quitados.size > 0) setMarcados((m) => m.filter((id) => !quitados.has(id)));
+        return previas.filter((o) => o.origen !== "mapa");
+      });
+    }
+    versionPrevia.current = versionArea;
+  }, [versionArea]);
+
   const agregar = (tramo: TramoBuscado) => {
     setFaltanTramos(false);
     if (!opciones.some((o) => o.idTramo === tramo.idTramo)) {
       setOpciones((previas) => [...previas, {
-        idTramo: tramo.idTramo, origen: "busqueda", nombre: tramo.nombre, lineas: lineasDe(tramo.geometria), longitudM: tramo.longitudM,
+        idTramo: tramo.idTramo, origen: "busqueda", nombre: tramo.nombre, barrio: tramo.barrio ?? null, lineas: lineasDe(tramo.geometria), longitudM: tramo.longitudM,
         distanciaM: tramo.distanciaM ?? null, indice: tramo.indiceSusceptibilidad ?? null, nivel: tramo.nivelSusceptibilidad ?? null,
       }]);
     }
@@ -201,7 +264,7 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
   }
 
   function validarReporte() {
-    if (!detalle || enCurso) return;
+    if (!enVivo || !detalle || enCurso) return;
     if (!conectado) { setSinConexion(true); return; }
     setSinConexion(false);
     const solicitud: SolicitudValidacion = {};
@@ -224,13 +287,13 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
   }
 
   function rechazarReporte(motivo: string) {
-    if (enCurso) return;
+    if (!enVivo || enCurso) return;
     void ejecutar("rechazar", (opciones) => rechazar(incidente.id, motivo, opciones), `Incidente ${codigo} rechazado.`, () => rechazarReporte(motivo),
       `${codigo} rechazado: ${motivo.toLocaleLowerCase("es")}. No se publica. Se envía en 8 s.`);
   }
 
   function fusionarReporte() {
-    if (enCurso || !detalle) return;
+    if (!enVivo || enCurso || !detalle) return;
     const destino = detalle.sugerenciaFusion;
     if (!destino) { onAviso("Este reporte no tiene un duplicado sugerido."); return; }
     void ejecutar("fusionar", (opciones) => fusionar(incidente.id, destino.id, opciones), `Incidente ${codigo} fusionado con ${destino.codigoSeguimiento}.`, fusionarReporte,
@@ -263,7 +326,11 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
   const sugerencia = detalle?.sugerenciaFusion ?? null;
   const minutosDuplicado = sugerencia ? Math.round(Math.abs(Date.parse(incidente.fechaReporte) - Date.parse(sugerencia.fechaReporte)) / 60_000) : 0;
   const primerSugerido = opciones.find((o) => o.origen === "sugerido");
-  const lugar = detalle ? (primerSugerido ? `Tramo ${primerSugerido.idTramo} · barrio a verificar` : "Lugar a verificar") : null;
+  const lugarIncidente = textoLugar(detalle?.incidente.calle ?? incidente.calle, detalle?.incidente.barrio ?? incidente.barrio);
+  const lugarSugerido = primerSugerido ? textoLugar(primerSugerido.nombre, primerSugerido.barrio) : null;
+  const lugar = detalle
+    ? lugarIncidente ?? lugarSugerido ?? (primerSugerido ? `Tramo ${primerSugerido.idTramo} · barrio a verificar` : "Lugar a verificar")
+    : lugarIncidente;
 
   return (
     <article aria-label={`Incidente ${codigo}`} className={bandeja.tarjeta}>
@@ -295,8 +362,8 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
       {incidente.descripcion && <p className={bandeja.nota}>“{incidente.descripcion}”</p>}
       <div className={bandeja.evidencia}>
         {incidente.tieneFoto ? (
-          foto && "url" in foto
-            ? <><img src={foto.url} alt={`Foto del reporte ${codigo}`} width={64} height={44} className="h-11 w-16 flex-none rounded-md object-cover" /><span>Foto adjunta</span></>
+          foto && "url" in foto && foto.fuente === fotoUrl
+            ? <><img src={foto.url} alt={`Foto del reporte ${codigo}`} width={64} height={44} className="h-11 w-16 flex-none rounded-md object-cover" /><span>{foto.etiqueta}</span></>
             : foto && "error" in foto ? <span role="alert" className="text-[var(--a-tinta-peligro)]">{foto.error}</span> : <span role="status">Cargando foto…</span>
         ) : <span>Sin foto adjunta</span>}
         <span className="ml-auto text-right">{ORIGEN_TEXTO[incidente.origen] ?? `Origen: ${incidente.origen}`}</span>
@@ -361,8 +428,8 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
       )}
 
       <div className={bandeja.decidir}>
-        <button type="button" className={`${bandeja.botonPrimario} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-busy={enCurso === "validar"} disabled={!detalle}
-          aria-disabled={!conectado || undefined} title={!conectado ? "Validar se habilita al reconectar." : undefined} onClick={validarReporte}>
+        <button type="button" className={`${bandeja.botonPrimario} disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-busy={enCurso === "validar"} disabled={!enVivo || !detalle}
+          aria-disabled={!conectado || undefined} title={!enVivo ? "Volvé a en vivo para validar." : !conectado ? "Validar se habilita al reconectar." : undefined} onClick={validarReporte}>
           {enCurso === "validar" ? "Validando…" : <>Validar {tecla("V", true)}</>}
         </button>
         <button type="button" className={bandeja.botonPeligro} aria-expanded={motivos} onClick={alternarMotivos}>Rechazar {tecla("R")}</button>
@@ -384,7 +451,8 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
         return (
           <div role="alert" className={bandeja.errorEnLinea}>
             <p><b>No se pudo {VERBO[error.accion]} {codigo}.</b> {error.mensaje}</p>
-            <button type="button" className={bandeja.boton} onClick={error.reintentar}>Reintentar</button>
+            <button type="button" className={`${bandeja.boton} disabled:cursor-not-allowed disabled:opacity-50`} disabled={!enVivo || (error.accion === "validar" && !conectado)}
+              title={error.accion === "validar" && !conectado ? "Reconectá para reintentar la validación." : undefined} onClick={error.reintentar}>Reintentar</button>
           </div>
         );
       })()}

@@ -1,6 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { Map as GLMap } from "maplibre-gl";
+import type { Map as GLMap, TransformStyleFunction } from "maplibre-gl";
 import type { CuentaAlerta } from "@/Application/Services/alertaAuth";
 import { getCatalogo, type CatalogoIncidentes } from "@/Application/Services/alertaPublic";
 import {
@@ -9,17 +9,22 @@ import {
   type ServicioPublicoApi,
   type TipoServicioCatalogoApi,
 } from "@/Application/Services/alertaAnalisis";
-import { CAPA_SERVICIOS, CAPA_SUSCEPTIBILIDAD, dibujarServiciosEmergencia } from "@/Infrastructure/Maps/analisisLayers";
+import { CAPA_SUSCEPTIBILIDAD } from "@/Infrastructure/Maps/analisisLayers";
+import { CAPAS_SERVICIOS_SALA } from "@/Infrastructure/Maps/salaCapasAnalisis";
+import { ajustarEstiloOscuroSala } from "@/Infrastructure/Maps/salaEstiloOscuro";
 import {
   ApiError, ROLES_REVISORES, buscarTramos, listarBandeja,
   type IncidenteEquipo, type RestriccionSinRemapear, type RestriccionVigente, type TramosGeoJson,
 } from "@/Application/Services/alertaEquipo";
+import { zoomTramosAreaHabilitado, type VistaTramosArea } from "@/Application/Services/alertaTramosArea";
 import type { OrdenEquipo } from "@/Application/Services/alertaCuadrillas";
 import { cargarAlertaCore } from "@/Infrastructure/Engine/alertaCore";
 import { crearCacheGrafo } from "@/Infrastructure/Storage/grafoCache";
+import { actualizarCapaTramosArea, buscarTramosEnPixel } from "@/Infrastructure/Maps/salaTramosArea";
 import { useMotorSala, type DependenciasMotorSala } from "@/Presentation/Hooks/useMotorSala";
 import { useBaseMap } from "@/Presentation/Hooks/useBaseMap";
 import { useSala } from "@/Presentation/Hooks/useSala";
+import { useTramosArea } from "@/Presentation/Hooks/useTramosArea";
 import { useAtajosSala } from "@/Presentation/Hooks/useAtajosSala";
 import { useAvisosSala } from "@/Presentation/Hooks/useAvisosSala";
 import { useConexionHub } from "@/Presentation/Hooks/useConexionHub";
@@ -48,7 +53,7 @@ import { BandejaError } from "./BandejaError";
 import { BandejaEsqueleto } from "./BandejaEsqueleto";
 import { BandejaLista } from "./BandejaLista";
 import { BandejaPestanas, type PestanaBandeja, type PestanaConContador } from "./BandejaPestanas";
-import { BandejaTarjeta, type ErrorEnvioTarjeta } from "./BandejaTarjeta";
+import { BandejaTarjeta } from "./BandejaTarjeta";
 import { BandejaVacio } from "./BandejaVacio";
 import { BandejaValidados } from "./BandejaValidados";
 import { lineasDe, type ToqueMapa } from "./Bandeja/bandejaFormato";
@@ -67,10 +72,12 @@ import { BannerDesconexion } from "./Conexion/BannerDesconexion";
 import { AvisosSala } from "./Avisos/AvisosSala";
 import { TooltipTramo } from "./Mapa/TooltipTramo";
 import { useTooltipTramo } from "./Mapa/useTooltipTramo";
+import { CAPA_TRAMOS_ELEGIDOS, dibujarTramosElegidos, infoDeTramoArea, separarTramosTarjeta } from "./Mapa/tramosTarjetaMapa";
 import { useTecladoMapa } from "./Mapa/useTecladoMapa";
-import { LeyendaSala } from "./Mapa/LeyendaSala";
+import { LeyendaSala, type ServicioLeyenda } from "./Mapa/LeyendaSala";
 import { etiquetasCapasSala } from "./Mapa/capasSala";
-import { cargarCapaAnalisisSala, esCapaAnalisisSala, limpiarCapaAnalisisSala, SERVICIO_ACCESIBILIDAD, type CapaAnalisisSala } from "./Mapa/capasAnalisisSala";
+import { CAPAS_ANALISIS_RAPIDO, SERVICIO_ACCESIBILIDAD, type CapaAnalisisRapido, type DibujoAnalisisSala } from "./Mapa/capasAnalisisSala";
+import { useAnalisisMapaSala, useConsultaAnalisisSala } from "./Mapa/useAnalisisMapaSala";
 import { CuadrillasEnTurno } from "./Cuadrillas/CuadrillasEnTurno";
 import { useMarcadoresCuadrillas } from "./Cuadrillas/useMarcadoresCuadrillas";
 import { LineaTiempoSala } from "./LineaTiempo/LineaTiempoSala";
@@ -87,6 +94,8 @@ const ESCRITORIO = "(min-width: 1024px)";
 /** States the palette «Otros reportes» browses (the map and the inbox already have the others). */
 const ESTADOS_OTROS = ["Resuelto", "Expirado", "Rechazado", "Fusionado"];
 const CAPAS_INICIALES: Partial<Record<CapaPanelSala, boolean>> = { reportes: true, restricciones: true, cuadrillas: true };
+/** D6 (plan phase 17): only the Sala's dark basemap gets stronger roads and neighbourhood labels; bright passes through. */
+const ESTILO_SALA: TransformStyleFunction = (_previo, siguiente) => ajustarEstiloOscuroSala(siguiente);
 const VERBO_FALLO = { validar: "validar", rechazar: "rechazar", fusionar: "fusionar" } as const;
 const DESHECHO = { validar: "Validación", rechazar: "Rechazo", fusionar: "Fusión" } as const;
 
@@ -146,9 +155,12 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const [eligiendo, setEligiendo] = useState(false);
   const [avisoMapa, setAvisoMapa] = useState("");
   const [pestana, setPestana] = useState<PestanaBandeja>("pendientes");
-  /** Picking segments on the map for the active report card, and the last tap snapped to a segment. */
-  const [eligiendoTarjeta, setEligiendoTarjeta] = useState(false);
+  /** Last street clicked on the map for the active report card (phase 12) and settled street-level viewport. */
   const [toque, setToque] = useState<ToqueMapa | null>(null);
+  const [vistaMapa, setVistaMapa] = useState<VistaTramosArea | null>(null);
+  const tramosArea = useTramosArea(enVivo ? vistaMapa : null);
+  const versionArea = tramosArea.area ? `${tramosArea.area.idInstantanea}:${tramosArea.area.idArchivoGrafo}` : null;
+  const conTarjetaRef = useRef(false);
   const [movil, setMovil] = useState<"bandeja" | "eventos">("bandeja");
   const [paletaAbierta, setPaletaAbierta] = useState(false);
   const [capasAbiertas, setCapasAbiertas] = useState(false);
@@ -156,7 +168,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const [pronosticoAbierto, setPronosticoAbierto] = useState(false);
   const [preventivasAbierto, setPreventivasAbierto] = useState(false);
   const [capas, setCapas] = useState<Partial<Record<CapaPanelSala, boolean>>>(CAPAS_INICIALES);
-  const [estadosCapas, setEstadosCapas] = useState<Partial<Record<CapaPanelSala, { cargando?: boolean; error?: string; nota?: string | null }>>>({});
+  const [detalleAnalisis, setDetalleAnalisis] = useState<DibujoAnalisisSala | null>(null);
   const [tiposServicio, setTiposServicio] = useState<TipoServicioCatalogoApi[]>([]);
   const [serviciosVisibles, setServiciosVisibles] = useState<Record<string, boolean>>({});
   const [serviciosMapa, setServiciosMapa] = useState<ServicioPublicoApi[]>([]);
@@ -164,7 +176,11 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const [serviciosPaleta, setServiciosPaleta] = useState<ServicioPaleta[]>([]);
   const [otrosReportes, setOtrosReportes] = useState<IncidenteEquipo[]>([]);
   const [hospitales, setHospitales] = useState<Array<{ lat: number; lon: number }> | null>(null);
-  const [erroresEnvio, setErroresEnvio] = useState<Record<string, ErrorEnvioTarjeta>>({});
+  const [erroresEnvio, setErroresEnvio] = useState<Record<string, { envio: EnvioDemorado; mensaje: string }>>({});
+  // A response may direct the camera only while the operator is still in the same review context.
+  const contextoTriaje = useRef(0);
+  const intentos = useRef(new Map<string, { contexto: number; reintento: boolean; siguiente?: string }>());
+  const [vueloTriaje, setVueloTriaje] = useState<{ incidente: IncidenteEquipo; contexto: number } | null>(null);
   const serviciosMapaRef = useRef<ServicioPublicoApi[]>([]);
   serviciosMapaRef.current = serviciosMapa;
   const navigate = useNavigate();
@@ -184,18 +200,12 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     theme: estiloMapaDe(tema),
     maxBounds: LIMITES_BOLIVIA,
     minZoom: ZOOM_MINIMO_BOLIVIA,
+    transformStyle: ESTILO_SALA,
+    // The Sala shows the mandatory attribution once, itself (the style's and the custom one repeated it).
+    attributionControl: false,
     onClick: (point, screen) => {
       // While the timeline replays the past every action pauses, map picks included (plan phase 3).
       if (!enVivoRef.current) return;
-      if (eligiendoTarjeta) {
-        if (motor.estado.estado !== "listo") return;
-        const ajuste = motor.estado.motor.ajustar(point);
-        if (!ajuste) { setAvisoMapa("No hay un tramo a menos de 50 m de donde tocaste."); return; }
-        setAvisoMapa("");
-        const lineas = lineasDe(motor.estado.motor.geometriaTramo(ajuste.idTramo));
-        setToque((previo) => ({ n: (previo?.n ?? 0) + 1, idTramo: ajuste.idTramo, lineas }));
-        return;
-      }
       if (remapeo && eligiendo) {
         if (motor.estado.estado !== "listo") return;
         const ajuste = motor.estado.motor.ajustar(point);
@@ -207,26 +217,51 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
       }
       const actual = mapRef.current;
       // Only layers that exist: MapLibre answers nothing at all when one of the requested layers is missing.
-      const capasClic = [CAPA_SALA_SIMBOLOS, CAPA_SALA_PULSO, CAPA_ORDENES, CAPA_SERVICIOS].filter((id) => !actual?.getLayer || actual.getLayer(id));
+      const capasClic = [CAPA_SALA_SIMBOLOS, CAPA_SALA_PULSO, CAPA_ORDENES, ...CAPAS_SERVICIOS_SALA].filter((id) => !actual?.getLayer || actual.getLayer(id));
       const hits = actual?.queryRenderedFeatures([screen.x, screen.y], { layers: capasClic }) ?? [];
-      // An incident point wins over the ring of its order or service markers.
+      // An incident point wins over the ring of its order, service markers, or any street below it.
       const hit = hits.find((h) => h.layer?.id === CAPA_SALA_SIMBOLOS || h.layer?.id === CAPA_SALA_PULSO)
         ?? hits.find((h) => h.layer?.id === CAPA_ORDENES)
         ?? hits[0];
-      if (!hit?.properties?.id) return;
-      if (hit.layer?.id === CAPA_SERVICIOS) {
-        const encontrado = serviciosMapaRef.current.find((sv) => sv.id === String(hit.properties?.id));
-        if (encontrado) {
-          setSeleccionado(null);
-          setOrdenSeleccionada(null);
-          setServicioSeleccionado(encontrado);
+      if (hit?.properties?.id) {
+        if ((CAPAS_SERVICIOS_SALA as readonly string[]).includes(hit.layer?.id ?? "")) {
+          const encontrado = serviciosMapaRef.current.find((sv) => sv.id === String(hit.properties?.id));
+          if (encontrado) {
+            contextoTriaje.current++;
+            setSeleccionado(null);
+            setOrdenSeleccionada(null);
+            setServicioSeleccionado(encontrado);
+          }
+          return;
         }
+        contextoTriaje.current++;
+        setServicioSeleccionado(null);
+        if (hit.layer?.id === CAPA_ORDENES) { setOrdenSeleccionada(String(hit.properties.id)); return; }
+        setOrdenSeleccionada(null);
+        setSeleccionado(String(hit.properties.id));
         return;
       }
-      setServicioSeleccionado(null);
-      if (hit.layer?.id === CAPA_ORDENES) { setOrdenSeleccionada(String(hit.properties.id)); return; }
-      setOrdenSeleccionada(null);
-      setSeleccionado(String(hit.properties.id));
+      // Phase 12: direct click on any street adds or removes it from the active report card.
+      if (!conTarjetaRef.current || !actual) return;
+      const tramoHit = buscarTramosEnPixel(actual, screen)[0];
+      if (tramoHit) {
+        setAvisoMapa("");
+        const info = infoDeTramoArea(tramoHit.tramo);
+        setToque((previo) => ({
+          n: (previo?.n ?? 0) + 1,
+          idTramo: tramoHit.tramo.id,
+          lineas: [tramoHit.tramo.geometry.coordinates],
+          nombre: info.nombre,
+          barrio: info.barrio,
+          longitudM: info.longitudM,
+          indice: info.indiceSusceptibilidad,
+          nivel: info.nivelSusceptibilidad,
+        }));
+        return;
+      }
+      if (!zoomTramosAreaHabilitado(actual.getZoom())) {
+        setAvisoMapa("Acercá el mapa para sumar o quitar calles con un clic.");
+      }
     },
   });
   mapRef.current = map;
@@ -243,6 +278,25 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     consulta?.addEventListener?.("change", aplicar);
     return () => consulta?.removeEventListener?.("change", aplicar);
   }, [map]);
+
+  // Settled street-level viewport for the invisible hit layer (`GET /api/tramos/area`, phase 12).
+  useEffect(() => {
+    if (!map) return;
+    const alMover = () => {
+      const b = map.getBounds?.();
+      const zoom = map.getZoom?.();
+      if (!b || typeof zoom !== "number" || !Number.isFinite(zoom)) return;
+      setVistaMapa({ zoom, bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] });
+    };
+    map.on("moveend", alMover);
+    return () => { map.off("moveend", alMover); };
+  }, [map]);
+
+  useEffect(() => {
+    if (!map) return;
+    actualizarCapaTramosArea(map, enVivo ? tramosArea.area : null);
+  }, [map, tramosArea.area, enVivo, styleVersion]);
+  useEffect(() => () => { if (map) actualizarCapaTramosArea(map, null); }, [map]);
 
   // Map animations of design 01 (pulse, drop, flash, draw-in); nothing moves with reduced motion.
   useEffect(() => {
@@ -271,19 +325,19 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     return () => controller.abort();
   }, [serviciosVisibles]);
 
-  // Draw active service markers with dynamic catalog colors.
-  useEffect(() => {
-    if (!map) return;
-    const colores: Record<string, string> = {};
-    for (const t of tiposServicio) colores[t.codigo] = t.colorHex;
-    dibujarServiciosEmergencia(map, serviciosMapa.length > 0 ? serviciosMapa : null, colores);
-  }, [map, serviciosMapa, tiposServicio, styleVersion]);
+  // Service catalog colours, stable between renders so the map is redrawn only when they change.
+  const coloresServicios = useMemo(() => Object.fromEntries(tiposServicio.map((t) => [t.codigo, t.colorHex])), [tiposServicio]);
 
   /* ---------- delayed send with «Deshacer» (D2) ---------- */
   const envios = useEnvioDemorado({
     avisar: avisos.avisar,
     cerrar: avisos.cerrar,
     alHecho: (envio) => {
+      const intento = intentos.current.get(envio.idIncidente);
+      intentos.current.delete(envio.idIncidente);
+      if (enVivo && intento?.reintento && intento.contexto === contextoTriaje.current) {
+        avanzarTriaje(envio.idIncidente, true, intento.siguiente);
+      }
       s.quitarDeBandeja(envio.idIncidente);
       setErroresEnvio(({ [envio.idIncidente]: _quitado, ...resto }) => resto);
       s.setAnuncio(envio.hecho);
@@ -291,13 +345,16 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
       s.recargar();
     },
     alFallar: (envio, mensaje) => {
-      setErroresEnvio((previos) => ({ ...previos, [envio.idIncidente]: { accion: envio.accion, mensaje, reintentar: () => programar(envio) } }));
+      const intento = intentos.current.get(envio.idIncidente);
+      intentos.current.delete(envio.idIncidente);
+      setErroresEnvio((previos) => ({ ...previos, [envio.idIncidente]: { envio, mensaje } }));
       s.setAnuncio(`No se pudo ${VERBO_FALLO[envio.accion]} ${envio.codigo}.`);
-      volverAlReporte(envio.idIncidente);
+      if (enVivo && intento?.contexto === contextoTriaje.current) volverAlReporte(envio.idIncidente);
     },
     alDeshacer: (envio) => {
+      intentos.current.delete(envio.idIncidente);
       s.setAnuncio(`${DESHECHO[envio.accion]} de ${envio.codigo} deshech${envio.accion === "rechazar" ? "o" : "a"}.`);
-      volverAlReporte(envio.idIncidente);
+      if (enVivo) volverAlReporte(envio.idIncidente);
     },
   });
   const ocultos = envios.ocultos;
@@ -311,13 +368,16 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     if (momento) {
       dibujarRestriccionesSala(map, restriccionesEn(momento.datos, momento.instante).map((r) => ({ idTramo: r.id, tipo: r.tipo, geometria: r.geometria })));
       dibujarTramosPropuestos(map, "sugeridos", null);
+      dibujarTramosElegidos(map, null);
       dibujarTramosPropuestos(map, "remapeo", null);
       dibujarOrdenesSala(map, [], null);
       dibujarIncidentesSimbolosSala(map, incidentesEn(momento.datos, momento.instante).map((i) => ({ id: i.id, lat: i.lat, lon: i.lon, estado: "Historico", tipo: nombreTipo(i.idTipo) })), null);
       dibujarEjecucionesSala(map, null);
     } else {
+      const { elegidos, sugeridos: sugeridosPendientes } = separarTramosTarjeta(sugeridos);
       dibujarRestriccionesSala(map, s.vigentes ?? []);
-      dibujarTramosPropuestos(map, "sugeridos", sugeridos);
+      dibujarTramosPropuestos(map, "sugeridos", sugeridosPendientes);
+      dibujarTramosElegidos(map, elegidos);
       dibujarTramosPropuestos(map, "remapeo", remapeo ? geometriaRemapeo : null);
       dibujarOrdenesSala(map, s.ordenesAbiertas ?? [], ordenSeleccionada);
       dibujarIncidentesSimbolosSala(map, s.mapa.filter((i) => !ocultos.includes(i.id)), seleccionado);
@@ -378,19 +438,49 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.vigentes, motor.estado, hospitales]);
 
-  function volverAlReporte(id: string) {
+  function volverAlReporte(id: string | null) {
+    contextoTriaje.current++;
     setVista("bandeja");
     setPestana("pendientes");
     setOrdenSeleccionada(null);
+    setServicioSeleccionado(null);
     setSeleccionado(id);
   }
-  function programar(envio: EnvioDemorado) {
-    setErroresEnvio(({ [envio.idIncidente]: _quitado, ...resto }) => resto);
-    const item = s.mapa.find((i) => i.id === envio.idIncidente) ?? s.bandeja?.items.find((i) => i.id === envio.idIncidente);
+
+  function avanzarTriaje(id: string, volar: boolean, respaldo?: string) {
+    // Use the inbox order before removing the source; wrap just like J/K, skipping staged reports.
+    const cola = s.bandeja?.items ?? [];
+    const actual = cola.findIndex((i) => i.id === id);
+    const disponibles = (actual === -1 ? cola : [...cola.slice(actual + 1), ...cola.slice(0, actual)])
+      .filter((i) => i.estado === "Pendiente" && !ocultos.includes(i.id));
+    // A hub refresh may already have removed the retried report before its response arrives.
+    const siguiente = (actual === -1 ? disponibles.find((i) => i.id === respaldo) : undefined) ?? disponibles[0];
+    volverAlReporte(siguiente?.id ?? null);
+    if (volar && siguiente) setVueloTriaje({ incidente: siguiente, contexto: contextoTriaje.current });
+    return siguiente?.id;
+  }
+
+  function programar(envio: EnvioDemorado, reintento = false) {
+    const id = envio.idIncidente;
+    if (!enVivo || intentos.current.has(id) || (envio.accion === "validar" && !puedeValidar)) return;
+    setErroresEnvio(({ [id]: _quitado, ...resto }) => resto);
+    const item = s.mapa.find((i) => i.id === id) ?? s.bandeja?.items.find((i) => i.id === id);
     if (item) animaciones.current?.destello(item.lat, item.lon, envio.accion === "validar" ? COLOR_SALA_BLOQUEO : COLOR_SALA_ACENTO);
-    if (seleccionado === envio.idIncidente) setSeleccionado(null);
+    const siguiente = idActivo === id ? avanzarTriaje(id, !reintento) : undefined;
+    intentos.current.set(id, { contexto: contextoTriaje.current, reintento, siguiente });
     envios.programar(envio);
   }
+
+  useEffect(() => {
+    if (!vueloTriaje) return;
+    if (!enVivo || vueloTriaje.contexto !== contextoTriaje.current) { setVueloTriaje(null); return; }
+    if (!map) return;
+    const { lon, lat } = vueloTriaje.incidente;
+    const destino = { center: [lon, lat] as [number, number], zoom: 17 };
+    if (prefiereMovimientoReducido()) map.jumpTo(destino);
+    else map.flyTo(destino);
+    setVueloTriaje(null);
+  }, [map, enVivo, vueloTriaje]);
 
   function cerrarRemapeo() {
     setRemapeo(null);
@@ -416,6 +506,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const candidatos = [...s.mapa, ...items.filter((item) => !s.mapa.some((m) => m.id === item.id)), ...otrosReportes.filter((o) => !s.mapa.some((m) => m.id === o.id) && !items.some((i) => i.id === o.id))];
 
   const abrir = (id: string) => {
+    contextoTriaje.current++;
     setOrdenSeleccionada(null);
     setSeleccionado(id);
     const item = candidatos.find((candidate) => candidate.id === id);
@@ -428,11 +519,13 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   };
 
   const abrirOrden = (id: string) => {
+    contextoTriaje.current++;
     setOrdenSeleccionada(id);
     const orden = s.ordenesAbiertas?.find((candidate) => candidate.id === id);
     if (map && orden?.incidente) map.easeTo({ center: [orden.incidente.lon, orden.incidente.lat] });
   };
   const cerrarDetalle = () => {
+    contextoTriaje.current++;
     setSeleccionado(null);
     setOrdenSeleccionada(null);
     setServicioSeleccionado(null);
@@ -441,10 +534,12 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const centrar = () => map?.easeTo({ center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 12 });
   const verCuadrilla = (c: { lat?: number | null; lon?: number | null; estadoAhora?: string; estado?: string | null }) => {
     if (!map || typeof c.lat !== "number" || typeof c.lon !== "number") return;
+    contextoTriaje.current++;
     map.easeTo({ center: [c.lon, c.lat], zoom: 16 });
     animaciones.current?.destello(c.lat, c.lon, (c.estadoAhora ?? c.estado) === "SinConexion" ? "#f5b04a" : "#e7edf3");
   };
   const verLineas = (lineas: GeoJSON.Position[][]) => {
+    contextoTriaje.current++;
     const caja = limites(lineas);
     if (map && caja) map.fitBounds(caja, { padding: 80, maxZoom: 17 });
   };
@@ -458,19 +553,21 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const activo = revisa ? (elegidoPendiente ? elegido : items.find((item) => item.estado === "Pendiente") ?? null) : null;
   const enBandeja = !revisa || vista === "bandeja";
   const conTarjeta = !!activo && enBandeja && pestana === "pendientes" && !conDetalle;
+  conTarjetaRef.current = conTarjeta;
   const puedeValidar = conectado && hub.estado === "conectado";
   const actualEnCola = conTarjeta ? activo?.id ?? null : seleccionado;
   const pares = s.duplicados ? s.duplicados.filter((p) => !ocultos.includes(p.a.id) && !ocultos.includes(p.b.id)) : null;
 
-  // Picking on the map belongs to one card: a new active report starts without it.
+  // Map notice belongs to one card: a new active report starts clean.
   const idActivo = conTarjeta ? activo?.id : undefined;
-  useEffect(() => { setEligiendoTarjeta(false); setAvisoMapa(""); }, [idActivo]);
-  useEffect(() => { if (!enVivo) { setEligiendoTarjeta(false); setEligiendo(false); } }, [enVivo]);
-  const elegirTarjeta = (valor: boolean) => {
-    setEligiendoTarjeta(valor);
-    setAvisoMapa("");
-    if (valor) { setEligiendo(false); void motor.cargar(); }
-  };
+  const errorActivo = idActivo ? erroresEnvio[idActivo] : undefined;
+  useEffect(() => { setAvisoMapa(""); }, [idActivo]);
+  useEffect(() => {
+    if (!enVivo) {
+      contextoTriaje.current++;
+      setEligiendo(false);
+    }
+  }, [enVivo]);
 
   const moverSeleccion = (paso: 1 | -1) => {
     if (items.length === 0) return;
@@ -485,6 +582,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   };
   const hechoResolver = (mensaje: string) => { s.setAnuncio(mensaje); pedirAccesibilidad(); s.recargar(); };
   const irAVista = (v: Vista) => { setVista(v); cerrarDetalle(); };
+  const cambiarPestana = (p: PestanaBandeja) => { contextoTriaje.current++; setPestana(p); };
   useAtajosSala({
     siguiente: () => { if (enVivo) moverSeleccion(1); },
     anterior: () => { if (enVivo) moverSeleccion(-1); },
@@ -501,7 +599,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     enVivo: linea.volverEnVivo,
   });
 
-  /* ---------- layers panel (D3: analysis layers live here) ---------- */
+  /* ---------- layers panel (D3: analysis layers live here; T66: Sala styles, one drawing owner) ---------- */
   const serviciosActivos = Object.values(serviciosVisibles).some(Boolean);
   const visiblesPanel: Partial<Record<CapaPanelSala, boolean>> = { ...capas, servicios: serviciosActivos };
   const cambiarCapa = (capa: CapaPanelSala, visible: boolean) => {
@@ -512,20 +610,32 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
       return;
     }
     setCapas((previas) => ({ ...previas, [capa]: visible }));
-    if (!esCapaAnalisisSala(capa) || !map) return;
-    if (!visible) {
-      limpiarCapaAnalisisSala(map, capa);
-      setEstadosCapas((previos) => ({ ...previos, [capa]: {} }));
-      return;
-    }
-    setEstadosCapas((previos) => ({ ...previos, [capa]: { cargando: true } }));
-    cargarCapaAnalisisSala(map, capa as CapaAnalisisSala)
-      .then(({ nota }) => setEstadosCapas((previos) => ({ ...previos, [capa]: { nota } })))
-      .catch((causa) => {
-        setCapas((previas) => ({ ...previas, [capa]: false }));
-        setEstadosCapas((previos) => ({ ...previos, [capa]: { error: causa instanceof Error && causa.message ? causa.message : "No pudimos cargar la capa." } }));
-      });
   };
+  // A failed quick layer switches itself off and keeps its error on the row.
+  const desactivarCapa = useCallback((capa: CapaAnalisisRapido) => setCapas((previas) => ({ ...previas, [capa]: false })), []);
+  const consultaAccesibilidad = useConsultaAnalisisSala(map, "accesibilidad", Boolean(capas.accesibilidad), desactivarCapa);
+  const consultaConcentracion = useConsultaAnalisisSala(map, "concentracion", Boolean(capas.concentracion), desactivarCapa);
+  const consultaSusceptibilidad = useConsultaAnalisisSala(map, "susceptibilidad", Boolean(capas.susceptibilidad), desactivarCapa);
+  const notasAnalisis = useAnalisisMapaSala({
+    map, styleVersion,
+    accesibilidad: consultaAccesibilidad.dibujo, concentracion: consultaConcentracion.dibujo, susceptibilidad: consultaSusceptibilidad.dibujo,
+    detalle: detalleAnalisis, servicios: serviciosMapa, coloresServicios,
+  });
+  const consultasAnalisis = { accesibilidad: consultaAccesibilidad, concentracion: consultaConcentracion, susceptibilidad: consultaSusceptibilidad };
+  const estadosCapas: Partial<Record<CapaPanelSala, { cargando?: boolean; error?: string; nota?: string | null }>> = Object.fromEntries(
+    CAPAS_ANALISIS_RAPIDO.map((capa) => {
+      const { cargando, error, nota } = consultasAnalisis[capa];
+      return [capa, { cargando, error, nota: nota ?? notasAnalisis[capa] ?? null }];
+    }),
+  );
+  // The legend follows what is drawn: a quick layer, or the detailed analysis result with the same classes.
+  const visiblesLeyenda: Partial<Record<CapaPanelSala, boolean>> = {
+    ...visiblesPanel,
+    ...(detalleAnalisis && detalleAnalisis.capa !== "cobertura" && detalleAnalisis.modo !== "diferencia" ? { [detalleAnalisis.capa]: true } : {}),
+  };
+  const serviciosLeyenda: ServicioLeyenda[] = tiposServicio
+    .filter((t) => serviciosVisibles[t.codigo])
+    .map((t) => ({ codigo: t.codigo, nombre: t.nombre, colorHex: t.colorHex }));
   const etiquetasCapas = etiquetasCapasSala().filter((c) => revisa || !["cuadrillas", "susceptibilidad", "concentracion", "accesibilidad"].includes(c.capa));
 
   /* ---------- crews on shift (C7) ---------- */
@@ -585,11 +695,20 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     ...(revisa ? [{ id: "duplicados" as const, etiqueta: "Duplicados", n: pares ? pares.length : null }] : []),
   ];
 
+  const buscarTramoEnPixel = useCallback((punto: { x: number; y: number }) => {
+    const actual = mapRef.current;
+    if (!actual) return null;
+    const hit = buscarTramosEnPixel(actual, punto)[0];
+    if (!hit) return null;
+    return { idTramo: hit.tramo.id, geometria: hit.tramo.geometry, info: infoDeTramoArea(hit.tramo) };
+  }, []);
+
   const tooltip = useTooltipTramo({
     map,
-    capas: ["sala-restricciones-line", "sala-restricciones-penalizadas-line", "sala-sugeridos-line", "sala-remapeo-line", CAPA_SUSCEPTIBILIDAD],
+    capas: ["sala-restricciones-line", "sala-restricciones-penalizadas-line", CAPA_TRAMOS_ELEGIDOS, "sala-sugeridos-line", "sala-remapeo-line", CAPA_SUSCEPTIBILIDAD],
     restricciones: s.vigentes ?? [],
-    pista: eligiendoTarjeta ? "Clic para asociar o quitar del reporte actual" : undefined,
+    buscarEnPixel: buscarTramoEnPixel,
+    pista: conTarjeta ? "Clic para asociar o quitar del reporte actual" : undefined,
     activo: enVivo,
   });
   useTecladoMapa({ map, contenedor: containerRef, alCentrar: centrar });
@@ -606,14 +725,8 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
       style={estiloTema(tema)}
       className={
         "relative h-[100dvh] overflow-hidden bg-[var(--a-fondo)] text-[var(--a-texto)] " +
-        // Floating controls replace MapLibre's; the mandatory attribution moves to the visible map area.
-        "[&_.maplibregl-ctrl-top-left]:hidden [&_.maplibregl-ctrl-bottom-right]:bottom-[calc(55dvh+3rem)] " +
-        // Below lg the attribution keeps clear of the two-column map controls at the right (no overlap on phones).
-        "max-lg:[&_.maplibregl-ctrl-bottom-right]:right-[108px] " +
-        // The attribution sits on glass of the active theme so it stays readable on dark.json and bright.json.
-        "[&_.maplibregl-ctrl-attrib]:!bg-[var(--a-vidrio)] [&_.maplibregl-ctrl-attrib]:!text-[var(--a-tenue)] [&_.maplibregl-ctrl-attrib_a]:!text-[var(--a-tenue)] " +
-        "[&_.maplibregl-ctrl-attrib]:rounded-md [&_.maplibregl-ctrl-attrib]:border [&_.maplibregl-ctrl-attrib]:border-[var(--a-borde)] " +
-        `lg:[&_.maplibregl-ctrl-bottom-right]:right-[352px] ${conLineaTiempo ? "lg:[&_.maplibregl-ctrl-bottom-right]:bottom-[140px]" : "lg:[&_.maplibregl-ctrl-bottom-right]:bottom-[52px]"}`
+        // Floating controls replace MapLibre's; the Sala draws the mandatory attribution itself, once (T66).
+        "[&_.maplibregl-ctrl-top-left]:hidden"
       }
     >
       <div ref={containerRef} tabIndex={0} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--a-acento)]"
@@ -677,8 +790,8 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
       </header>
 
       <div role="group" aria-label="Vista del panel" className={`${sala.glass} absolute bottom-[calc(55dvh+0.75rem)] left-2 z-20 flex gap-1 p-1 lg:hidden`}>
-        <button type="button" aria-pressed={movil === "bandeja"} className={segmento} onClick={() => setMovil("bandeja")}>Bandeja</button>
-        <button type="button" aria-pressed={movil === "eventos"} className={segmento} onClick={() => setMovil("eventos")}>Eventos</button>
+        <button type="button" aria-pressed={movil === "bandeja"} className={segmento} onClick={() => { contextoTriaje.current++; setMovil("bandeja"); }}>Bandeja</button>
+        <button type="button" aria-pressed={movil === "eventos"} className={segmento} onClick={() => { contextoTriaje.current++; setMovil("eventos"); }}>Eventos</button>
       </div>
 
       <section
@@ -697,14 +810,14 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
             Acciones en pausa mientras se repiten las últimas 6 horas. Volvé a en vivo con G.
           </p>
         )}
-        {enBandeja && <BandejaPestanas pestanas={pestanas} activa={pestana} onCambiar={setPestana} panel="bandeja-cuerpo" />}
+        {enBandeja && <BandejaPestanas pestanas={pestanas} activa={pestana} onCambiar={cambiarPestana} panel="bandeja-cuerpo" />}
 
         <fieldset
           id="bandeja-cuerpo"
           disabled={!enVivo}
           role={enBandeja ? "tabpanel" : undefined}
           aria-labelledby={enBandeja ? `bandeja-pestana-${pestana}` : undefined}
-          className="m-0 min-h-0 min-w-0 flex-1 overflow-y-auto border-0 p-0 [scrollbar-width:thin]"
+          className="m-0 min-h-0 min-w-0 flex-1 overflow-y-auto border-0 p-0 [scrollbar-width:thin] disabled:[&_:is(button,input,select,textarea):disabled]:cursor-not-allowed disabled:[&_:is(button,input,select,textarea):disabled]:opacity-50"
         >
           {conDetalle && (
             <section aria-label="Detalle del incidente" className={`${sala.panel} relative m-3 p-3 pt-10`}>
@@ -772,7 +885,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
           ) : vista === "analisis" && revisa ? (
             <div className="grid gap-3 p-3">
               <Suspense fallback={<p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando análisis…</p>}>
-                <AnalisisPanel map={map} styleVersion={styleVersion} catalogo={catalogo} administra={administra} />
+                <AnalisisPanel map={map} onDibujo={setDetalleAnalisis} catalogo={catalogo} administra={administra} />
               </Suspense>
             </div>
           ) : (<>
@@ -786,26 +899,29 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
                 catalogo={catalogo}
                 cambio={s.cambio?.id === activo.id ? s.cambio.n : 0}
                 conectado={puedeValidar}
+                enVivo={enVivo}
                 ahora={hora.fecha}
                 atajos={!paletaAbierta && !ayudaAbierta && !preventivasAbierto && enVivo}
                 onHecho={hechoEnTarjeta}
                 onAviso={s.setAnuncio}
                 onSiguiente={() => moverSeleccion(1)}
                 onTramos={setSugeridos}
-                eligiendo={eligiendoTarjeta}
-                onEligiendo={elegirTarjeta}
-                motor={motor.estado}
                 avisoMapa={avisoMapa}
                 toqueMapa={toque}
+                versionArea={versionArea}
                 onProgramar={programar}
-                errorEnvio={erroresEnvio[activo.id] ?? null}
+                errorEnvio={errorActivo ? {
+                  accion: errorActivo.envio.accion,
+                  mensaje: errorActivo.mensaje,
+                  reintentar: () => programar(errorActivo.envio, true),
+                } : null}
               />
             )}
             {s.bandeja && items.length === 0 && (
               <BandejaVacio
                 titulo="Bandeja al día"
                 texto="No hay reportes pendientes. Los nuevos reportes llegan acá en tiempo real."
-                accion={{ etiqueta: validados.length === 1 ? "Ver 1 restricción vigente" : `Ver ${validados.length} restricciones vigentes`, onClick: () => setPestana("validados") }}
+                accion={{ etiqueta: validados.length === 1 ? "Ver 1 restricción vigente" : `Ver ${validados.length} restricciones vigentes`, onClick: () => cambiarPestana("validados") }}
               />
             )}
             {items.length > 0 && (
@@ -815,40 +931,40 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
               <div className="px-3.5 pb-3"><button type="button" className={sala.secondary} onClick={() => void s.cargarMas()}>Cargar más</button></div>
             )}
           </>)}
-          {pestana === "validados" && (
+          {pestana === "validados" && (<>
             <BandejaValidados incidentes={validados} ahora={hora.fecha} puedeResolver onAbrir={abrir} onHecho={hechoResolver} />
-          )}
+            <div className={`${sala.panel} m-3 p-3`}>
+              <h2 className={`${sala.label} m-0 mb-2`}>Restricciones</h2>
+              <RestriccionesResumen
+                vigentes={s.vigentes}
+                sinRemapear={s.sinRemapear}
+                grafoNoDisponible={s.grafoNoDisponible}
+                onAbrir={abrir}
+                puedeRevalidar={revisa}
+                remapeando={remapeo?.restriccion.idRestriccion ?? null}
+                onRemapear={(restriccion) => { cerrarRemapeo(); setRemapeo({ restriccion, tramos: [] }); }}
+                onHecho={revalidada}
+                formularioRemapeo={remapeo && (
+                  <RemapearForm
+                    key={remapeo.restriccion.idRestriccion}
+                    restriccion={remapeo.restriccion}
+                    tramos={remapeo.tramos}
+                    onTramos={(tramos) => setRemapeo((previous) => previous && { ...previous, tramos })}
+                    eligiendo={eligiendo}
+                    onEligiendo={elegir}
+                    motor={motor.estado}
+                    avisoMapa={avisoMapa}
+                    onGeometria={setGeometriaRemapeo}
+                    onHecho={(mensaje) => revalidada(mensaje, remapeo.restriccion.idRestriccion)}
+                    onCancelar={cerrarRemapeo}
+                  />
+                )}
+              />
+            </div>
+          </>)}
           {pestana === "duplicados" && revisa && (
             <BandejaDuplicados pares={pares} error={s.errorDuplicados} onReintentar={s.recargar} onHecho={hechoEnTarjeta} onProgramar={programar} />
           )}
-          <div className={`${sala.panel} m-3 p-3`}>
-            <h2 className={`${sala.label} m-0 mb-2`}>Restricciones</h2>
-            <RestriccionesResumen
-              vigentes={s.vigentes}
-              sinRemapear={s.sinRemapear}
-              grafoNoDisponible={s.grafoNoDisponible}
-              onAbrir={abrir}
-              puedeRevalidar={revisa}
-              remapeando={remapeo?.restriccion.idRestriccion ?? null}
-              onRemapear={(restriccion) => { cerrarRemapeo(); setEligiendoTarjeta(false); setRemapeo({ restriccion, tramos: [] }); }}
-              onHecho={revalidada}
-              formularioRemapeo={remapeo && (
-                <RemapearForm
-                  key={remapeo.restriccion.idRestriccion}
-                  restriccion={remapeo.restriccion}
-                  tramos={remapeo.tramos}
-                  onTramos={(tramos) => setRemapeo((previous) => previous && { ...previous, tramos })}
-                  eligiendo={eligiendo}
-                  onEligiendo={elegir}
-                  motor={motor.estado}
-                  avisoMapa={avisoMapa}
-                  onGeometria={setGeometriaRemapeo}
-                  onHecho={(mensaje) => revalidada(mensaje, remapeo.restriccion.idRestriccion)}
-                  onCancelar={cerrarRemapeo}
-                />
-              )}
-            />
-          </div>
           </>)}
         </fieldset>
       </section>
@@ -900,9 +1016,9 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
         acciones={acciones}
         onAbrirIncidente={abrir}
         onAbrirOrden={(id) => { setVista("bandeja"); abrirOrden(id); }}
-        onIrA={(lugar) => map?.easeTo({ center: [lugar.lon, lugar.lat], zoom: 16 })}
+        onIrA={(lugar) => { contextoTriaje.current++; map?.easeTo({ center: [lugar.lon, lugar.lat], zoom: 16 }); }}
         restricciones={restriccionesPaleta}
-        onVerRestriccion={(r) => { setVista("bandeja"); setPestana("validados"); if (r.geometria) verLineas(lineasDe(r.geometria)); }}
+        onVerRestriccion={(r) => { setVista("bandeja"); cambiarPestana("validados"); if (r.geometria) verLineas(lineasDe(r.geometria)); }}
         buscarCalles={buscarCalles}
         onVerCalle={(c) => { if (c.geometria) verLineas(lineasDe(c.geometria)); }}
         servicios={serviciosPaleta}
@@ -928,7 +1044,17 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
             onRepetir={linea.alternarRepetir} onIrA={linea.irA} onEnVivo={linea.volverEnVivo} />
         </div>
       )}
-      <LeyendaSala visibles={visiblesPanel} revisa={revisa} enVivo={enVivo} conLineaTiempo={conLineaTiempo} />
+      <LeyendaSala visibles={visiblesLeyenda} revisa={revisa} enVivo={enVivo} conLineaTiempo={conLineaTiempo} servicios={serviciosLeyenda} />
+      {/* Mandatory attribution on glass of the active theme, clear of the map controls (right column below lg). */}
+      <p
+        className={
+          `${sala.glass} absolute bottom-[calc(55dvh+3rem)] right-2 z-[9] m-0 max-w-[calc(100%-1rem)] !rounded-md px-2 py-0.5 text-[11px] text-[var(--a-tenue)] max-lg:right-[108px] ` +
+          `[&_a]:text-[var(--a-tenue)] [&_a]:underline lg:right-[352px] ${conLineaTiempo ? "lg:bottom-[140px]" : "lg:bottom-[52px]"}`
+        }
+      >
+        © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors · ©{" "}
+        <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a>
+      </p>
 
       <div className="pointer-events-none absolute inset-x-2 top-[136px] z-[15] grid justify-items-center gap-2 lg:left-[392px] lg:right-[352px] lg:top-[84px] [&>*]:pointer-events-auto">
         <BannerDesconexion estado={hub.estado} ultimoDato={hub.ultimoDato} reintentando={hub.reintentando} onReintentar={() => void hub.reintentar()} />

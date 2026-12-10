@@ -3,7 +3,7 @@ import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { engine, resetEngine } from "@/test/maplibreMock";
 import { useBaseMap, type BaseMapOptions } from "./useBaseMap";
-import { LIMITES_BOLIVIA, ZOOM_MINIMO_BOLIVIA } from "@/Infrastructure/Maps/mapServer";
+import { basemapStyle, LIMITES_BOLIVIA, MAP_ATTRIBUTION, mapStyleUrl, ZOOM_MINIMO_BOLIVIA } from "@/Infrastructure/Maps/mapServer";
 
 vi.mock("maplibre-gl", async () => (await import("@/test/maplibreMock")).maplibreMock);
 
@@ -30,5 +30,39 @@ describe("useBaseMap bounds (T42, S19)", () => {
     await waitFor(() => expect(engine.maps).toHaveLength(1));
     expect(engine.maps[0].options.maxBounds).toBeUndefined();
     expect(engine.maps[0].options.minZoom).toBeUndefined();
+  });
+
+  it("keeps the default attribution, theme swap, blank fallback and cleanup for other maps", async () => {
+    const view = render(<Mapa />);
+    await waitFor(() => expect(engine.maps).toHaveLength(1));
+    const map = engine.maps[0];
+    expect(map.options.style).toBe(mapStyleUrl("bright"));
+    expect(map.options.attributionControl).toEqual({ compact: false, customAttribution: MAP_ATTRIBUTION });
+    expect(map.options).not.toHaveProperty("transformStyle");
+    act(() => map.emit("load"));
+    view.rerender(<Mapa theme="dark" />);
+    expect(map.setStyle).toHaveBeenLastCalledWith(mapStyleUrl("dark"));
+    map.isStyleLoaded = () => false;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      act(() => map.emit("error", { error: new Error("fixture") }));
+      expect(map.setStyle).toHaveBeenLastCalledWith(basemapStyle("none"));
+    } finally { warn.mockRestore(); }
+    view.unmount();
+    expect(map.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads the blank fallback directly even if an opted-in style never loaded", async () => {
+    const view = render(<Mapa transformStyle={(_previous, next) => next} />);
+    await waitFor(() => expect(engine.maps).toHaveLength(1));
+    const map = engine.maps[0];
+    map.isStyleLoaded = () => false;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      act(() => map.emit("error", { error: new Error("fixture") }));
+      expect(map.setStyle).toHaveBeenLastCalledWith(basemapStyle("none"), { diff: false, transformStyle: undefined });
+    } finally { warn.mockRestore(); }
+    view.unmount();
+    expect(map.remove).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { obtenerDetalle, resolver, type IncidenteEquipo, type RestriccionIncidente } from "@/Application/Services/alertaEquipo";
+import { obtenerDetalle, resolver, textoLugar, type IncidenteEquipo, type RestriccionIncidente } from "@/Application/Services/alertaEquipo";
 import { BandejaVacio } from "./BandejaVacio";
 import { bandeja } from "./Bandeja/bandejaEstilos";
 import { momentoLaPaz, textoRestriccion } from "./Bandeja/bandejaFormato";
@@ -62,7 +62,12 @@ export function BandejaValidados({ incidentes, ahora, puedeResolver, onAbrir, on
       {incidentes.map((incidente) => {
         const propias = restricciones[clave(incidente)];
         const primera = propias?.[0];
-        const tramo = propias === undefined ? null : propias.length === 0 ? "Sin restricción de ruteo" : propias.length === 1 ? `Tramo ${propias[0].idTramo}` : `${propias.length} tramos`;
+        const lugar = textoLugar(incidente.calle, incidente.barrio);
+        const tramo = propias === undefined
+          ? lugar
+          : propias.length === 0
+            ? (lugar ? `${lugar} · Sin restricción de ruteo` : "Sin restricción de ruteo")
+            : lugar ?? (propias.length === 1 ? `Tramo ${propias[0].idTramo}` : `${propias.length} tramos`);
         const fin = incidente.vigenteHasta ? `vigente hasta ${momentoLaPaz(new Date(incidente.vigenteHasta), ahora)}` : "hasta resolver";
         const tipo = primera && (primera.tipo === "Bloqueo" || primera.tipo === "Penalizacion") ? primera.tipo : null;
         return (

@@ -6,7 +6,10 @@ import { longitudLineaM, textoTooltipTramo } from "./textoTramo";
 import { useTooltipTramo } from "./useTooltipTramo";
 import { TooltipTramo } from "./TooltipTramo";
 
-/** Tooltip of a segment under the pointer (T54, S29 phase 1 item 8; design 01 l.855): name, index, class, length, restriction. */
+/**
+ * Tooltip of a segment under the pointer (T54; T65, S31 plan phase 12, user capture tooltip.png): «nombre · barrio»,
+ * «Índice de susceptibilidad 0,35 (baja) · 439 m», the current restriction and the hint; on hover and on click.
+ */
 
 const linea: GeoJSON.LineString = { type: "LineString", coordinates: [[-63.18, -17.78], [-63.18, -17.77]] };
 
@@ -18,19 +21,29 @@ describe("longitudLineaM", () => {
 });
 
 describe("textoTooltipTramo", () => {
-  it("joins the known data of the segment and its current restriction", () => {
-    expect(textoTooltipTramo({ idTramo: 7, nombre: "Avenida Banzer", indiceSusceptibilidad: 0.724, nivelSusceptibilidad: "Alta", longitudM: 340.4 }, { tipo: "Bloqueo", factor: null, hasta: "2026-12-10T22:30:00Z" })).toEqual({
-      titulo: "Avenida Banzer · tramo 7",
-      detalle: "Índice de susceptibilidad 0,72 (alta) · 340 m · Bloqueo vigente hasta las 18:30",
+  it("reads as the capture: «nombre · barrio», index with its level and length, as the prototype", () => {
+    expect(textoTooltipTramo({ idTramo: 7, nombre: "Doble Vía Santa Cruz de la Sierra-Cotoca", barrio: "San José Obrero", indiceSusceptibilidad: 0.35, nivelSusceptibilidad: "baja", longitudM: 439.2, clase: "trunk" }, null)).toEqual({
+      titulo: "Doble Vía Santa Cruz de la Sierra-Cotoca · San José Obrero",
+      detalle: "Índice de susceptibilidad 0,35 (baja) · 439 m",
     });
-    expect(textoTooltipTramo({ idTramo: 8, nombre: null, clase: "secondary", longitudM: 90 }, { tipo: "Penalizacion", factor: 3000, hasta: null }).detalle)
-      .toBe("Vía secondary · 90 m · Penalización ×3 vigente");
   });
 
-  it("uses the geometry length and omits what is unknown, without inventing figures", () => {
-    expect(textoTooltipTramo({ idTramo: 9, geometria: linea }, null)).toEqual({ titulo: "Calle sin nombre · tramo 9", detalle: "1112 m" });
-    expect(textoTooltipTramo({ idTramo: 9 }, null)).toEqual({ titulo: "Calle sin nombre · tramo 9", detalle: "" });
-    expect(textoTooltipTramo({ idTramo: 9, nivelSusceptibilidad: "media" }, { tipo: "Penalizacion", factor: 1500, hasta: null }).detalle).toBe("Susceptibilidad media · Penalización ×1,5 vigente");
+  it("adds the current restriction on its own line", () => {
+    expect(textoTooltipTramo({ idTramo: 7, nombre: "Avenida Banzer", indiceSusceptibilidad: 0.724, nivelSusceptibilidad: "Alta", longitudM: 340.4 }, { tipo: "Bloqueo", factor: null, hasta: "2026-12-10T22:30:00Z" })).toEqual({
+      titulo: "Avenida Banzer",
+      detalle: "Índice de susceptibilidad 0,72 (alta) · 340 m",
+      restriccion: "Bloqueo vigente hasta las 18:30",
+    });
+    expect(textoTooltipTramo({ idTramo: 8, nombre: null, clase: "secondary", longitudM: 90 }, { tipo: "Penalizacion", factor: 3000, hasta: null }))
+      .toEqual({ titulo: "Calle sin nombre", detalle: "90 m", restriccion: "Penalización ×3 vigente" });
+  });
+
+  it("omits what is unknown, without inventing figures; «Calle sin nombre» only without a name", () => {
+    expect(textoTooltipTramo({ idTramo: 9, geometria: linea }, null)).toEqual({ titulo: "Calle sin nombre", detalle: "1112 m" });
+    expect(textoTooltipTramo({ idTramo: 9 }, null)).toEqual({ titulo: "Calle sin nombre", detalle: "" });
+    expect(textoTooltipTramo({ idTramo: 9, barrio: "Malvinas", indiceSusceptibilidad: null, longitudM: 12 }, null)).toEqual({ titulo: "Calle sin nombre · Malvinas", detalle: "12 m" });
+    expect(textoTooltipTramo({ idTramo: 9, nombre: "  ", barrio: "  " }, null).titulo).toBe("Calle sin nombre");
+    expect(textoTooltipTramo({ idTramo: 9, nivelSusceptibilidad: "media" }, { tipo: "Penalizacion", factor: 1500, hasta: null })).toEqual({ titulo: "Calle sin nombre", detalle: "Susceptibilidad media", restriccion: "Penalización ×1,5 vigente" });
   });
 
   it("adds the hint line when given", () => {
@@ -45,9 +58,9 @@ describe("TooltipTramo", () => {
   });
 
   it("renders the title, detail and hint near the pointer", () => {
-    render(<TooltipTramo tooltip={{ x: 100, y: 50, titulo: "Avenida Banzer · tramo 7", detalle: "340 m", pista: "Clic para asociar" }} />);
+    render(<TooltipTramo tooltip={{ x: 100, y: 50, titulo: "Avenida Banzer · Equipetrol", detalle: "340 m", restriccion: "Bloqueo vigente", pista: "Clic para asociar" }} />);
     const tip = screen.getByRole("tooltip");
-    expect(tip).toHaveTextContent("Avenida Banzer · tramo 7340 mClic para asociar");
+    expect(tip).toHaveTextContent("Avenida Banzer · Equipetrol340 mBloqueo vigenteClic para asociar");
     expect(tip.style.left).toBe("114px");
     expect(tip.style.top).toBe("64px");
   });
@@ -72,9 +85,9 @@ describe("useTooltipTramo", () => {
       obtenerGeometria,
     }));
     mover(fake);
-    expect(result.current).toEqual({ x: 216, y: 196, titulo: "Calle Junín · tramo 7", detalle: "Índice de susceptibilidad 0,50 (media) · Bloqueo vigente" });
-    await waitFor(() => expect(result.current?.detalle).toBe("Índice de susceptibilidad 0,50 (media) · 1112 m · Bloqueo vigente"));
-    expect(result.current).toMatchObject({ x: 216, y: 196, titulo: "Calle Junín · tramo 7" });
+    expect(result.current).toEqual({ x: 216, y: 196, titulo: "Calle Junín", detalle: "Índice de susceptibilidad 0,50 (media)", restriccion: "Bloqueo vigente" });
+    await waitFor(() => expect(result.current?.detalle).toBe("Índice de susceptibilidad 0,50 (media) · 1112 m"));
+    expect(result.current).toMatchObject({ x: 216, y: 196, titulo: "Calle Junín", restriccion: "Bloqueo vigente" });
     expect(fake.sources.get("sala-tramo-hover").data.features[0].geometry).toEqual(linea);
   });
 
@@ -106,6 +119,29 @@ describe("useTooltipTramo", () => {
     expect(result.current).toBeNull();
   });
 
+  it("falls back to the street under the pointer (hit layer of the area, phase 12) with its metadata, on hover and on click", () => {
+    const { fake, map } = mapa();
+    fake.hits = [];
+    const buscarEnPixel = vi.fn((p: { x: number; y: number }) => (p.x === 200
+      ? { idTramo: 31, geometria: linea, info: { idTramo: 31, nombre: "Doble Vía Santa Cruz de la Sierra-Cotoca", barrio: "San José Obrero", longitudM: 439, indiceSusceptibilidad: 0.35, nivelSusceptibilidad: "baja" } }
+      : null));
+    const obtenerGeometria = vi.fn(() => new Promise<never>(() => {}));
+    const { result } = renderHook(() => useTooltipTramo({
+      map, capas: ["sala-restricciones-line"], restricciones: [], buscarEnPixel, obtenerGeometria, pista: "Clic para asociar o quitar del reporte actual",
+    }));
+    mover(fake);
+    expect(result.current).toEqual({
+      x: 216, y: 196, titulo: "Doble Vía Santa Cruz de la Sierra-Cotoca · San José Obrero",
+      detalle: "Índice de susceptibilidad 0,35 (baja) · 439 m", pista: "Clic para asociar o quitar del reporte actual",
+    });
+    expect(fake.sources.get("sala-tramo-hover").data.features[0].geometry).toEqual(linea);
+    expect(obtenerGeometria).not.toHaveBeenCalled();
+    mover(fake, 5, 5);
+    expect(result.current).toBeNull();
+    act(() => { fake.emit("click", { point: { x: 200, y: 120 }, originalEvent: { clientX: 210, clientY: 130 } }); });
+    expect(result.current).toMatchObject({ x: 210, y: 130, titulo: "Doble Vía Santa Cruz de la Sierra-Cotoca · San José Obrero" });
+  });
+
   it("stops listening when disabled or unmounted", () => {
     const { fake, map } = mapa();
     fake.hits = [{ geometry: linea, properties: { idTramo: 7 } }];
@@ -117,5 +153,6 @@ describe("useTooltipTramo", () => {
     expect(result.current).not.toBeNull();
     unmount();
     expect(fake.handlers.get("mousemove")?.size ?? 0).toBe(0);
+    expect(fake.handlers.get("click")?.size ?? 0).toBe(0);
   });
 });

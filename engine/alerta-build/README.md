@@ -8,6 +8,7 @@ lo recorta al área metropolitana, aplica el contrato de la red vial
   instantánea OSM (`osmosis_replication_timestamp`), el SHA-256 del `.pbf` y la versión del motor;
 - un **manifiesto JSON** (`<salida>.manifest.json`): conteos, SHA-256 y tamaño, fecha, rectángulo,
   velocidades y comparación con OSRM;
+- con `--places`, un **GeoJSON de lugares OSM** (`<salida>.places.geojson`) del mismo extracto y recorte;
 - opcionalmente, la **carga en SQL Server** (`--load-db`) de `RedVialNodos`, `RedVialTramos`,
   `Servicios`, `RedDrenaje`, `InstantaneasOsm`, `ArchivosGrafo` (el nuevo queda como único
   `Vigente`) y `AreaCobertura`. Las tablas las crea `ScriptDatabase/11_Red_Vial.sql`; si ya corrió
@@ -63,6 +64,7 @@ cargo run --release -p alerta-build --example route -- santa-cruz.graph -17.7834
 | Opción | Efecto |
 |---|---|
 | `--bbox S,O,N,E` | Rectángulo de recorte (por defecto `-17.86,-63.24,-17.72,-63.1`). |
+| `--places` | Escribe también `<output>.places.geojson`; no cambia el grafo, el esquema del manifiesto ni el resumen de la corrida. |
 | `--speed clase=kmh` | Cambia la velocidad por defecto de una clase (repetible). Un `_link` sin valor propio usa el de su clase base. |
 | `--snapshot-date FECHA` | Fecha de la instantánea si el `.pbf` no trae `osmosis_replication_timestamp`. |
 | `--osrm-snapshot FECHA` | Compara con la fecha de OSRM. `AAAA-MM-DD` compara el día UTC; `AAAA-MM-DDTHH:MM:SSZ`, el instante. Si difieren, informa el desfase y termina con código 3 **sin escribir nada**. |
@@ -78,6 +80,42 @@ sin ella termina con código 1 sin escribir nada), `--source-name` y `--load-db`
 y un punto por servicio (`tipo`, `nombre`, `osmTipo`, `osmId`, `fechaFuente`). Corrida real del 2026-12-09
 sobre `bolivia-latest.osm.pbf` (instantánea 2026-12-07T21:21:35Z): **57 hospitales y 6 cuarteles de
 bomberos** en 4,6 s (los mismos conteos que `servicesByKind` del manifiesto del grafo).
+
+## Lugares OSM del grafo (T64, D5)
+
+Agregá `--places` a la importación normal del grafo. El sidecar usa solo nodos OSM dentro del
+mismo `--bbox` (bordes incluidos), con `place=suburb|neighbourhood|quarter` y un `name` que no
+esté vacío ni compuesto solo de espacios en blanco. Copia `name` sin cambios, incluido Unicode;
+no usa traducciones, alias ni nombres de calles. No extrae vías, relaciones ni límites de barrios.
+
+El GeoJSON de formato 1 tiene las siguientes claves en la raíz:
+
+| Clave | Valor |
+|---|---|
+| `type`, `formatVersion` | `"FeatureCollection"`, entero `1` (versión del sidecar, independiente del grafo). |
+| `sha256Pbf` | SHA-256 hexadecimal en minúsculas de los bytes del PBF leídos para construir el grafo y extraer los puntos; coincide con `source.sha256` del manifiesto y con el hash de origen del grafo. |
+| `fuente` | `© colaboradores de OpenStreetMap (ODbL)`. |
+| `fechaFuente`, `origenFechaFuente` | Fecha UTC ISO 8601 y origen `pbf-header` u `option`, iguales a `source.snapshotUtc` y `source.snapshotOrigin` del manifiesto. |
+| `bbox` | Rectángulo de recorte `[oeste, sur, este, norte]` en grados, no la extensión de los puntos encontrados. |
+| `conteo` | Objeto con las tres clases OSM como claves y sus conteos enteros (incluidos los ceros). |
+| `features` | Lista de `Feature` ordenada por `osmId` numérico ascendente: `geometry` es un `Point` `[lon, lat]` en grados WGS 84 y `properties` lleva `osmTipo` (`"N"`), `osmId` (entero de 64 bits), `place` (clase OSM) y `nombre` (texto original). |
+
+Un sidecar con `features: []` y los tres conteos en cero es una extracción válida sin coincidencias,
+distinta de no haberla pedido (`--places` ausente no escribe ni actualiza el sidecar). Conservá el
+sidecar junto al manifiesto de la misma corrida con `--places`; no uses un sidecar que quedó de una
+corrida anterior. El `--load-db` del grafo **no** carga lugares. Para preparar offline el lote de
+lugares, desde `analysis/`:
+
+```sh
+.venv/bin/python -m alerta_analysis.barrios_osm /ruta/santa-cruz.graph.places.geojson \
+  /ruta/santa-cruz.graph.manifest.json > /ruta/de/trabajo/barrios_osm_carga.sql
+```
+
+El comando no conecta a SQL Server. Validá que termine con código 0 antes de usar el archivo;
+con errores de datos sale con código 2, sin emitir SQL. El lote usa el ID de nodo como clave dentro
+de la instantánea, no el nombre; los nombres pueden repetirse. Dos filas con el mismo ID de nodo
+se rechazan. Para el esquema, el control del grafo vigente y los pasos de SQL Server, ver
+[el procedimiento de carga](../../docs/fair/operacion/datos-sala.md#cargar-lugares-osm-t64-d5).
 
 ## Reglas que aplica
 

@@ -3,7 +3,7 @@
 Objetivo: que `https://alerta.devhooh.com/panel` quede **completo y fiel** a
 `design/alerta-crucena-web/01-sala-de-situacion.html`, con **datos reales** (sin datos de demostración en producción).
 
-Fecha: 2026-12-10. Estado: decisiones D1–D4 tomadas; falta la orden de empezar. No se cambió código.
+Fecha: 2026-12-10. Estado: fases 1–5 y 8 implementadas, verificadas y desplegadas el 2026-12-10 (`1368f09`); fase 6 (comparación visual con sesión real) pendiente de la revisión del equipo; fase 7 (Sentinel) espera imágenes reales.
 
 ## 1. Resumen
 
@@ -169,3 +169,60 @@ Cada fase se entrega en commits revisables en `feat/alerta-crucena` y se desplie
 | Nuevas tablas (2d, 2e, 5) | Scripts SQL numerados y probados en CI; sin borrar datos existentes. |
 | Carga del mapa con más capas y animaciones | Medir antes y después; animaciones apagadas con movimiento reducido. |
 | CI bloqueada por facturación de GitHub | Las pruebas SQL se corren en el servidor antes de desplegar. |
+
+## 7. Segunda etapa: cerrar las brechas de la auditoría
+
+Fuente: `docs/fair/AUDITORIA_SALA.md` (2026-12-10, 89 funciones: 52 iguales, 25 parciales, 4 faltan, 5 sin dato en el
+servidor, 3 solo demo) y el flujo que pidió el usuario (capturas del prototipo: tarjeta del reporte, tooltip de tramo y
+las siete capas).
+
+### Flujo de triaje que manda
+
+1. Llega un reporte: la tarjeta muestra código, tipo, «hace N min», **calle · barrio**, nota, foto con «EXIF
+   eliminado» y «Anónimo / con código de seguimiento».
+2. El sistema **recomienda tramos** (solo el más cercano marcado), cada uno con nombre · barrio, distancia al punto,
+   largo, índice de susceptibilidad y nivel.
+3. El operador decide: **clic directo en cualquier calle del mapa** suma o quita el tramo; también por búsqueda.
+4. Pasar o hacer clic sobre una calle muestra el **tooltip**: «Nombre · Barrio / Índice de susceptibilidad 0,35
+   (baja) · 439 m / Clic para asociar o quitar del reporte actual».
+5. **Validar** (Bloqueo o Penalización + vigencia) pasa al siguiente reporte y **el mapa vuela y acerca** a él.
+
+### Fases
+
+| Fase | Qué | Dónde | Depende de |
+|---|---|---|---|
+| 9 | **Flujo de triaje en la web**: volar y acercar al siguiente al validar, rechazar o fusionar; tras «Reintentar» con éxito volver a la tarjeta del siguiente; solo el sugerido más cercano marcado; «EXIF eliminado» y «Anónimo / con código de seguimiento»; Validar visiblemente deshabilitado en repetición (P1, P4 parcial, P7 de problemas, P14 de problemas) | web | — |
+| 10 | **Datos de cada tramo en la API**: nombre, clase, largo, índice y nivel en `tramosSugeridosGeometria`, `/api/tramos` y un nuevo `GET /api/tramos/area?bbox=` (todos los tramos vigentes del área, para el clic y el tooltip), leídos de `RedVialTramos` y `SusceptibilidadTramo` (P2) | API | — |
+| 11 | **Barrios reales** según D5: tabla de lugares OSM (`place=suburb/neighbourhood/quarter`) del mismo `.osm.pbf` del grafo, cargada por `alerta-build`; barrio de cada tramo y de cada reporte = lugar más cercano; se expone en las respuestas de la fase 10 y en el detalle del incidente (P3) | `alerta-build` + SQL + API | D5 |
+| 12 | **Clic directo y tooltip en cualquier calle**: capa invisible de selección con los tramos del área (fase 10) a zoom ≥ 14; clic suma o quita del reporte activo sin botón extra; tooltip con nombre · barrio, índice (nivel), largo, restricción vigente y la pista (P5, P6) | web | 10, 11 |
+| 13 | **Tarjeta, cola, Validados, eventos y paleta con «calle · barrio»**; textos de eventos legibles («Inundación», «Penalización», nombre del tramo en vez de «tramo 50108») (P4, P12 parcial) | web | 10, 11 |
+| 14 | **Capas como el prototipo**: servicios con ícono (cruz para hospitales, bomberos) y nombre al acercar; accesibilidad con cortes <10 / 10–15 / 15–20 / >20 min; susceptibilidad en bajo / medio / alto según D7; Gi* con leyenda 95 % / 99 %; leyenda de una línea que suma una pastilla por capa activa; atribución única (P10, P11, P13 de problemas) | web | D7 |
+| 15 | **Cargas de datos en producción**: `SusceptibilidadTramo` (`python -m alerta_analysis susceptibilidad` + `carga-sql susceptibilidad`) y población WorldPop por hexágono (`poblacion` + `carga-sql poblacion`); revisar el umbral de lluvia «3 mm · fuente 3.5» que muestra producción (P7) | operación en el servidor | acceso al servidor; insumos reales |
+| 16 | **Pulido**: órdenes preventivas que no proponen cuadrillas sin conexión; isla de lluvia completa (enlaces de la barra a «Tu cuenta»); anuncios que se van solos; paleta con barrios reales (fase 11) y clases de vía en castellano; acción «Validar reporte actual»; animación de fusión y «×N»; clic en tramo restringido abre Validados; enlace «Saltar a la bandeja»; encuadre inicial de toda la ciudad (P8, P9, P12) | web | 11 |
+| 17 | **Mapa oscuro más legible** según D6 (vías y barrios marcados como el prototipo) | web o datos del servidor de mapas | D6 |
+| 18 | **Verificación visual** con el arnés local (`frontend/.sala-harness/`, ignorado por git) contra cada captura del prototipo, verificación independiente y despliegue | todo | 9–17 |
+| 7 | Sentinel-1 y Sentinel-2 (sin cambios) | `analysis/` + servidor de mapas | imágenes de Copernicus |
+
+Orden: 9 y 10 en paralelo; 11 después de 10; 12 y 13 después de 10 y 11; 14 y 16 en paralelo con 12; 15 cuando haya
+acceso; 17 según D6; 18 al final. Se despliega al cerrar 9, después de 12–13 y al final.
+
+### Decisiones de esta etapa (tomadas el 2026-12-10; se eligió la recomendación en las tres)
+
+| # | Decisión | Elegido |
+|---|---|---|
+| D5 | Fuente del barrio | Lugares OSM (`place=suburb/neighbourhood/quarter`) del mismo extracto que el grafo: misma fecha y licencia que la red vial, sin depender de una consulta externa por reporte. |
+| D6 | Mapa oscuro con vías marcadas | Ajustar en la Sala, al cargar, el grosor y color de las capas de vías y etiquetas de barrio del estilo `dark.json` (sin tocar el servidor de mapas). |
+| D7 | Clases de susceptibilidad | Mostrar 3 niveles como el prototipo: Muy baja y Baja → bajo, Media → medio, Alta y Muy alta → alto; el índice numérico se muestra igual. |
+
+### Definiciones adicionales (tomadas el 2026-12-10)
+
+| # | Tema | Elegido | Fase |
+|---|---|---|---|
+| D8 | Orden de la cola de pendientes | **Por gravedad del tipo**; dentro de cada tipo, el más antiguo primero. Al validar, rechazar o fusionar se pasa al siguiente de ese orden. | 9 |
+| D9 | Cómo se define la gravedad | Campo **«Prioridad»** por tipo de incidente (1 = más grave), editable en Administración. Arranca con calle bloqueada y canal desbordado arriba; el script de base no inventa otros valores y los tipos sin prioridad van al final. | 9 (API + Administración) |
+| D10 | Etiqueta de las cuadrillas en el mapa | Campo **«Código de cuadrilla»** (p. ej. C-02) que carga el administrador en el panel; sin código se usan las iniciales. | 16 (API + Administración + Sala) |
+| D11 | Cargas de susceptibilidad y población | Se preparan y prueban en local; el usuario corre en el servidor los comandos cortos que se le pasan, como con la cuenta del administrador. | 15 |
+| D12 | Umbral de lluvia «3 mm · fuente 3.5» de producción | **Se deja sin calibrar**: se quita ese umbral y la isla dice «sin umbral calibrado» hasta tener una fuente real. | 15 |
+| D13 | Enlaces de la barra superior (Mesa, Administración, Mapa público) | Pasan al menú **«Tu cuenta»** y a la paleta ⌘K; la barra queda como el prototipo. | 16 |
+| D14 | Bloque «Restricciones» (resumen y re-mapeo) al final de la bandeja | Se **mueve a la pestaña Validados**. | 13 |
+| D15 | Vista inicial del mapa | **Ciudad entera** entre los paneles, incluido Plan 3000. | 16 |

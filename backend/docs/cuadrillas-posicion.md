@@ -66,7 +66,7 @@ Un 400 no guarda nada.
 
 ```json
 { "data": { "items": [
-  { "idCuenta": "…", "nombre": "Cuadrilla Norte", "lat": -17.78, "lon": -63.18,
+  { "idCuenta": "…", "nombre": "Cuadrilla Norte", "codigo": "C-02", "lat": -17.78, "lon": -63.18,
     "ultimaPosicionEn": "2026-12-10T14:15:02+00:00", "ejecucionesEnCola": 2, "estado": "EnRuta",
     "ordenesAbiertas": 2, "idOrdenEnCurso": "…" } ] }, "meta": {} }
 ```

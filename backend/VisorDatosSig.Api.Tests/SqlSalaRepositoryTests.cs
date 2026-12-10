@@ -180,6 +180,87 @@ public sealed class SqlSalaRepositoryTests : IAsyncLifetime
         Assert.Empty(await repo.BuscarAsync(new ConsultaTramos(2, BusquedaTramos.Palabras("nuflo"), null, null, 8), default));
     }
 
+    [SqlServerContainerFact]
+    public async Task The_metadata_batch_uses_the_loaded_file_snapshot_and_latest_model_without_stale_fallbacks()
+    {
+        await Execute(database, """
+            INSERT dbo.InstantaneasOsm (Fuente, FechaExtracto, Suma, UsadoPor) VALUES (N'otro extracto', '2026-01-01', REPLICATE('c', 64), 'Grafo');
+            INSERT dbo.RedVialTramos (IdTramo, OsmWayId, IdNodoOrigen, IdNodoDestino, Clase, SentidoUnico, Nombre, LongitudM, VelocidadKmh, IdInstantanea, Geom)
+            SELECT IdTramo, OsmWayId, IdNodoOrigen, IdNodoDestino, Clase, SentidoUnico, N'otro nombre', 99, VelocidadKmh, 2, Geom
+            FROM dbo.RedVialTramos WHERE IdInstantanea = 1 AND IdTramo = 60;
+            INSERT dbo.SusceptibilidadTramo (IdInstantanea, IdTramo, VersionModelo, Indice, Clase, CriteriosFaltantes, LongitudM, Fuente, FechaModelo, FechaCarga)
+            VALUES (2, 60, 'ahp-2', 0.99, N'Muy alta', 0, 99, N'otro extracto', '2026-12-10', '2026-12-10'),
+                   (1, 63, 'ahp-0', 0.2, N'Baja', 0, 150, N'versión vieja', '2026-12-01', '2026-12-01');
+            UPDATE dbo.ArchivosGrafo SET Vigente = 0;
+            INSERT dbo.ArchivosGrafo (IdInstantanea, VersionFormato, VersionMotor, Ruta, TamanoBytes, Suma, CantidadNodos, CantidadAristas, Vigente)
+            VALUES (2, 1, '0.1.0', 'nuevo.graph', 100, REPLICATE('d', 64), 3, 4, 1);
+            """);
+
+        // The API still has snapshot 1 in memory while SQL has already published snapshot 2.
+        var archivo = Fixtures.Archivo("dos_caminos", id: 1, idInstantanea: 1, suma: new string('b', 64));
+        var repo = new SqlTramoMetadatosRepository(configuration);
+        var filas = await repo.LeerAsync(archivo, [63, 60, 999], default);
+        Assert.Equal([60L, 63L], filas.Keys.Order());
+        Assert.Equal(new TramoMetadatos("Avenida Ñuflo de Chávez", "primary", 211.99, 0.6543m, "Alta"), filas[60]);
+        Assert.Equal(new TramoMetadatos(null, "residential", 150, null, null), filas[63]);
+        Assert.Empty(await repo.LeerAsync(archivo with { Suma = new string('e', 64) }, [60], default));
+
+        // Rebuilding the same extract can replace its rows while the API still holds its old file.
+        await Execute(database, """
+            UPDATE dbo.RedVialTramos SET Nombre = N'otro build' WHERE IdInstantanea = 1 AND IdTramo = 60;
+            UPDATE dbo.ArchivosGrafo SET Vigente = 0;
+            INSERT dbo.ArchivosGrafo (IdInstantanea, VersionFormato, VersionMotor, Ruta, TamanoBytes, Suma, CantidadNodos, CantidadAristas, Vigente)
+            VALUES (1, 1, '0.1.0', 'rebuild.graph', 100, REPLICATE('e', 64), 3, 4, 1);
+            """);
+        Assert.Empty(await repo.LeerAsync(archivo, [60], default));
+        var reconstruido = await repo.LeerAsync(archivo with { IdArchivoGrafo = 3, Suma = new string('e', 64) }, [60], default);
+        Assert.Equal("otro build", reconstruido[60].Nombre);
+    }
+
+    private const string CargaBarrios = """
+        INSERT dbo.BarriosOsmCarga (IdInstantanea, SumaGrafo, OesteE7, SurE7, EsteE7, NorteE7)
+        VALUES (1, REPLICATE('b', 64), -632000000, -178000000, -631000000, -177000000);
+        -- Centro: ~110 m north of segment 60; Norte: ~330 m north (farther); Lejano: ~8.5 km east.
+        INSERT dbo.BarriosOsm (IdInstantanea, OsmId, Place, Nombre, Geom) VALUES
+            (1, 100, 'suburb', N'Centro', geometry::Point(-63.179, -17.779, 4326)),
+            (1, 101, 'neighbourhood', N'Norte', geometry::Point(-63.179, -17.777, 4326)),
+            (1, 102, 'quarter', N'Lejano', geometry::Point(-63.10, -17.78, 4326));
+        """;
+
+    [SqlServerContainerFact]
+    public async Task The_metadata_batch_names_the_nearest_neighbourhood_within_1500_m_of_the_same_snapshot()
+    {
+        var archivo = Fixtures.Archivo("dos_caminos", id: 1, idInstantanea: 1, suma: new string('b', 64));
+        var repo = new SqlTramoMetadatosRepository(configuration);
+        Assert.Null((await repo.LeerAsync(archivo, [60], default))[60].Barrio); // no load for the snapshot
+
+        await Execute(database, CargaBarrios + """
+            INSERT dbo.RedVialTramos (IdTramo, OsmWayId, IdNodoOrigen, IdNodoDestino, Clase, SentidoUnico, Nombre, LongitudM, VelocidadKmh, IdInstantanea, Geom)
+            VALUES (64, 10, 50, 51, 'residential', 0, N'Calle lejana', 100, 30, 1, geometry::STGeomFromText('LINESTRING (-63.15 -17.70, -63.149 -17.70)', 4326));
+            """);
+        var filas = await repo.LeerAsync(archivo, [60, 64], default);
+        Assert.Equal(new TramoMetadatos("Avenida Ñuflo de Chávez", "primary", 211.99, 0.6543m, "Alta", "Centro"), filas[60]);
+        Assert.Null(filas[64].Barrio); // every place is farther than 1500 m
+
+        var busqueda = await new SqlTramoBusquedaRepository(configuration).BuscarAsync(new ConsultaTramos(1, BusquedaTramos.Palabras("nuflo"), null, null, 8), default);
+        Assert.All(busqueda, t => Assert.Equal("Centro", t.Barrio));
+    }
+
+    [SqlServerContainerFact]
+    public async Task The_point_batch_returns_one_neighbourhood_per_point_in_order_or_null()
+    {
+        var archivo = Fixtures.Archivo("dos_caminos", id: 1, idInstantanea: 1, suma: new string('b', 64));
+        var repo = new SqlBarrioOsmRepository(configuration);
+        Assert.Equal([null], await repo.LeerAsync(archivo, [(-17.7801, -63.179)], default));
+
+        await Execute(database, CargaBarrios);
+        var nombres = await repo.LeerAsync(archivo, [(-17.7801, -63.179), (-17.60, -63.30), (-17.7771, -63.179), (-17.7801, -63.179)], default);
+        Assert.Equal(["Centro", null, "Norte", "Centro"], nombres);
+        // Another file of the snapshot (stale build) reads nothing.
+        Assert.Equal([null], await repo.LeerAsync(archivo with { Suma = new string('e', 64) }, [(-17.7801, -63.179)], default));
+        Assert.Empty(await repo.LeerAsync(archivo, [], default));
+    }
+
     private async Task<object?> Scalar(string sql)
     {
         await using var connection = new SqlConnection(database);

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { actualizarTipo, type CambioTipo, type TipoAdmin } from "@/Application/Services/alertaAdmin";
 import { ui } from "@/Presentation/Components/Alerta/temaAlerta";
 
+const PRIORIDAD_MAXIMA = 2_147_483_647;
 const veces = (milesimas: number) => (milesimas / 1000).toLocaleString("es-BO", { maximumFractionDigits: 3 });
 
 /** «Guardado: …» from what the API stored. */
@@ -12,20 +13,22 @@ function textoGuardado(t: TipoAdmin, penaliza: boolean): string {
     partes.push(t.radioPenalizacionM != null ? `radio ${t.radioPenalizacionM} m` : "radio sin cargar");
   }
   partes.push(t.vigenciaPorDefectoHoras != null ? `vigencia ${t.vigenciaPorDefectoHoras} h` : "sin vigencia por defecto");
+  if (t.prioridad !== undefined) partes.push(t.prioridad === null ? "prioridad sin asignar" : `prioridad ${t.prioridad}`);
   return `Guardado: ${partes.join(", ")}.`;
 }
 
 const texto = (valor: number | null | undefined) => (valor == null ? "" : String(valor));
 
 /**
- * One incident type (`PUT /api/admin/tipos-incidente/{id}`; T34, T35): default duration and, for the types that penalize
- * routing, the penalty factor (thousandths) and radius. The fields start with the saved values; only changed, non-empty
- * fields are sent (the API keeps a value that is not sent). The API validates (factor ≥ 1000, radius 1–5000 m,
- * duration 1–8760 h) and its messages are shown as returned.
+ * One incident type (`PUT /api/admin/tipos-incidente/{id}`). Priority is cleared by sending null; blank duration,
+ * penalty factor and radius still leave their saved values intact. The API validates those fields (factor ≥ 1000,
+ * radius 1–5000 m, duration 1–8760 h) and its messages are shown as returned.
  */
 export function TipoIncidenteForm({ tipo: inicial }: { tipo: TipoAdmin }) {
   const [guardado, setGuardado] = useState(inicial);
   const penaliza = guardado.restriccionRuteo === "Penalizacion";
+  const [prioridad, setPrioridad] = useState(texto(inicial.prioridad));
+  const [prioridadInvalida, setPrioridadInvalida] = useState(false);
   const [vigencia, setVigencia] = useState(texto(inicial.vigenciaPorDefectoHoras));
   const [factor, setFactor] = useState(texto(inicial.factorPenalizacion));
   const [radio, setRadio] = useState(texto(inicial.radioPenalizacionM));
@@ -39,7 +42,14 @@ export function TipoIncidenteForm({ tipo: inicial }: { tipo: TipoAdmin }) {
     event.preventDefault();
     setError("");
     setResultado(false);
+    const entrada = prioridad.trim();
+    const nuevaPrioridad = entrada === "" ? null : Number(entrada);
+    if (nuevaPrioridad !== null && (!/^\d+$/.test(entrada) || nuevaPrioridad < 1 || nuevaPrioridad > PRIORIDAD_MAXIMA)) {
+      setPrioridadInvalida(true);
+      return;
+    }
     const cambio: CambioTipo = {};
+    if (nuevaPrioridad !== (guardado.prioridad ?? null)) cambio.prioridad = nuevaPrioridad;
     if (penaliza && cambiado(factor, guardado.factorPenalizacion)) cambio.factorPenalizacion = Number(factor);
     if (penaliza && cambiado(radio, guardado.radioPenalizacionM)) cambio.radioPenalizacionM = Number(radio);
     if (cambiado(vigencia, guardado.vigenciaPorDefectoHoras)) cambio.vigenciaPorDefectoHoras = Number(vigencia);
@@ -48,6 +58,7 @@ export function TipoIncidenteForm({ tipo: inicial }: { tipo: TipoAdmin }) {
     try {
       const nuevo = await actualizarTipo(guardado.idTipo, cambio);
       setGuardado(nuevo);
+      setPrioridad(texto(nuevo.prioridad));
       setFactor(texto(nuevo.factorPenalizacion));
       setRadio(texto(nuevo.radioPenalizacionM));
       setVigencia(texto(nuevo.vigenciaPorDefectoHoras));
@@ -67,6 +78,25 @@ export function TipoIncidenteForm({ tipo: inicial }: { tipo: TipoAdmin }) {
         {guardado.vigenciaHastaResolver ? " · puede quedar vigente hasta que se resuelva" : ""}
       </span>
       <span className={`text-xs ${resultado ? "text-[var(--a-acento)]" : ui.tenue}`} role={resultado ? "status" : undefined}>{textoGuardado(guardado, penaliza)}</span>
+      <div className="grid gap-1">
+        <label className="text-xs" htmlFor={`${id}-prioridad`}>Prioridad</label>
+        <input
+          id={`${id}-prioridad`}
+          type="text"
+          inputMode="numeric"
+          className={ui.control}
+          value={prioridad}
+          aria-invalid={prioridadInvalida || undefined}
+          aria-describedby={`${id}-prioridad-ayuda${prioridadInvalida ? ` ${id}-prioridad-error` : ""}`}
+          onChange={(event) => { setPrioridad(event.target.value); setPrioridadInvalida(false); }}
+        />
+        <span id={`${id}-prioridad-ayuda`} className={`text-xs ${ui.tenue}`}>
+          El 1 es el más urgente. Dejá el campo vacío para quitar la prioridad; los tipos sin prioridad van al final.
+        </span>
+        {prioridadInvalida && (
+          <p id={`${id}-prioridad-error`} role="alert" className={ui.error}>Indicá una prioridad entera del 1 al {PRIORIDAD_MAXIMA}.</p>
+        )}
+      </div>
       <label className="grid gap-1" htmlFor={`${id}-vigencia`}>
         <span className="text-xs">Vigencia por defecto (horas)</span>
         <input id={`${id}-vigencia`} type="number" inputMode="numeric" step={1} className={ui.control} value={vigencia} onChange={(event) => setVigencia(event.target.value)} />

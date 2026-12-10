@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.SqlTypes;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -17,7 +18,8 @@ internal sealed class InMemoryIncidentes : IIncidenteRepository
 {
     private readonly object sync = new();
     private int nextEntidad = 1;
-    public Dictionary<int, TipoIncidente> Tipos { get; } = CatalogoIncidentes.Tipos.ToDictionary(t => t.IdTipo);
+    public Dictionary<int, TipoIncidente> Tipos { get; } = CatalogoIncidentes.Tipos.ToDictionary(t => t.IdTipo,
+        t => t.Codigo is "CalleBloqueada" or "CanalDesbordado" ? t with { Prioridad = 1 } : t);
     public Dictionary<int, EntidadResponsable> Entidades { get; } = new();
     public Dictionary<Guid, Incidente> Filas { get; } = new();
 
@@ -31,19 +33,21 @@ internal sealed class InMemoryIncidentes : IIncidenteRepository
         lock (sync) return Task.FromResult<IReadOnlyList<TipoIncidente>>(Tipos.Values.OrderBy(t => t.IdTipo).ToList());
     }
 
-    public Task<TipoIncidente?> ActualizarTipoAsync(int idTipo, CambioTipoIncidente cambio, DateTimeOffset ahora, CancellationToken cancellationToken)
+    public Task<ActualizacionTipoIncidente?> ActualizarTipoAsync(int idTipo, CambioTipoIncidente cambio, DateTimeOffset ahora, CancellationToken cancellationToken)
     {
         lock (sync)
         {
-            if (!Tipos.TryGetValue(idTipo, out var tipo)) return Task.FromResult<TipoIncidente?>(null);
-            tipo = tipo with
+            if (!Tipos.TryGetValue(idTipo, out var tipo)) return Task.FromResult<ActualizacionTipoIncidente?>(null);
+            var actualizado = tipo with
             {
                 FactorPenalizacion = cambio.FactorPenalizacion ?? tipo.FactorPenalizacion,
                 RadioPenalizacionM = cambio.RadioPenalizacionM ?? tipo.RadioPenalizacionM,
-                VigenciaPorDefectoHoras = cambio.VigenciaPorDefectoHoras ?? tipo.VigenciaPorDefectoHoras
+                VigenciaPorDefectoHoras = cambio.VigenciaPorDefectoHoras ?? tipo.VigenciaPorDefectoHoras,
+                Prioridad = cambio.CambiarPrioridad ? cambio.Prioridad : tipo.Prioridad
             };
-            Tipos[idTipo] = tipo;
-            return Task.FromResult<TipoIncidente?>(tipo);
+            var modificado = !cambio.CambiarPrioridad || actualizado != tipo;
+            if (modificado) Tipos[idTipo] = actualizado;
+            return Task.FromResult<ActualizacionTipoIncidente?>(new(actualizado, modificado));
         }
     }
 
@@ -92,9 +96,12 @@ internal sealed class InMemoryIncidentes : IIncidenteRepository
             var all = Filas.Values
                 .Where(i => f.Estados.Count == 0 || f.Estados.Contains(i.Estado))
                 .Where(i => f.IdTipos.Count == 0 || f.IdTipos.Contains(i.IdTipo))
-                .Where(i => f.Bbox is null || f.Bbox.Contiene(i.Lat, i.Lon))
-                .OrderByDescending(i => i.FechaReporte).ToList();
-            return Task.FromResult(new PaginaIncidentes(all.Skip((f.Page - 1) * f.PageSize).Take(f.PageSize).ToList(), all.Count, f.Page, f.PageSize));
+                .Where(i => f.Bbox is null || f.Bbox.Contiene(i.Lat, i.Lon));
+            var ordenados = f.OrdenarPorPrioridad
+                ? all.OrderBy(i => Tipos[i.IdTipo].Prioridad is null)
+                     .ThenBy(i => Tipos[i.IdTipo].Prioridad).ThenBy(i => i.FechaReporte).ThenBy(i => new SqlGuid(i.IdIncidente))
+                : all.OrderByDescending(i => i.FechaReporte);
+            return Task.FromResult(new PaginaIncidentes(ordenados.Skip((f.Page - 1) * f.PageSize).Take(f.PageSize).ToList(), all.Count(), f.Page, f.PageSize));
         }
     }
 

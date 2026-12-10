@@ -6,6 +6,8 @@ import { engine, resetEngine, type FakeMap } from "@/test/maplibreMock";
 import { resetSignalr } from "@/test/signalrMock";
 import { alertaCoreMock } from "@/test/alertaCoreMock";
 import { cacheEnMemoria } from "@/Infrastructure/Storage/grafoCache";
+import { guardarTema } from "@/Presentation/Hooks/useTemaAlerta";
+import { CAPAS_SERVICIOS_SALA } from "@/Infrastructure/Maps/salaCapasAnalisis";
 import type { AlertaCoreModule } from "@/Infrastructure/Engine/motorEscenarios";
 
 vi.mock("maplibre-gl", async () => (await import("@/test/maplibreMock")).maplibreMock);
@@ -32,6 +34,17 @@ const fetchMock = vi.fn(async (input: string) => {
   if (url === "/api/cuadrillas/en-turno") return json(200, { data: { items: [] }, meta: {} });
   if (url.startsWith("/api/sala/linea-tiempo")) return json(200, { data: { desde: "2026-12-09T08:00:00Z", hasta: "2026-12-09T14:00:00Z", cubetas: [], incidentes: [], restricciones: [], lluviaObservada: [] } });
   if (url === "/api/public/tipos-incidente") return json(200, { data: catalogo });
+  if (url === "/api/public/tipos-servicio") return json(200, { data: { items: [
+    { codigo: "Hospital", nombre: "Hospitales", colorHex: "#a01020", activo: true, enAccesibilidad: true },
+    { codigo: "Policia", nombre: "Policía", colorHex: "#345678", activo: true, enAccesibilidad: false },
+  ] } });
+  if (url.startsWith("/api/public/servicios?")) {
+    const tipos = new URL(url, "http://fixture").searchParams.get("tipos")?.split(",") ?? [];
+    return json(200, { data: { items: [
+      { id: "h1", tipo: "Hospital", nombre: "Hospital de prueba", lon: -63.18, lat: -17.78 },
+      { id: "p1", tipo: "Policia", nombre: "Puesto de prueba", lon: -63.19, lat: -17.79 },
+    ].filter((item) => tipos.includes(item.tipo)) } });
+  }
   if (url.startsWith("/api/incidentes?")) return json(200, { data: { items: [], total: 0, page: 1, pageSize: 50, restriccionesSinRemapear: 0 } });
   if (url.startsWith("/api/restricciones/vigentes")) return json(200, { data: { restricciones: [] } });
   if (url.startsWith("/api/restricciones/sin-remapear")) return json(200, { data: { restricciones: [] } });
@@ -145,6 +158,21 @@ async function abrirSala(cuenta = cuentaValidador): Promise<FakeMap> {
   );
   await waitFor(() => expect(engine.maps).toHaveLength(1));
   const map = engine.maps[0];
+  const images = new Set<string>();
+  Object.assign(map, {
+    hasImage: (id: string) => images.has(id),
+    addImage: (id: string) => images.add(id),
+    removeLayer: (id: string) => map.layers.delete(id),
+    getLayersOrder: () => [...map.layers.keys()],
+    moveLayer: (id: string, antes: string) => {
+      const layer = map.layers.get(id);
+      map.layers.delete(id);
+      const entries = [...map.layers];
+      entries.splice(entries.findIndex(([key]) => key === antes), 0, [id, layer]);
+      map.layers = new Map(entries);
+    },
+  });
+  map.setStyle.mockImplementation(() => { map.layers.clear(); map.sources.clear(); images.clear(); });
   await act(async () => { map.emit("style.load"); map.emit("load"); });
   return map;
 }
@@ -159,6 +187,7 @@ const fuente = (map: FakeMap, id: string) => map.getSource(id)?.data as GeoJSON.
 
 beforeEach(() => {
   fetchMock.mockClear();
+  localStorage.removeItem("alerta-crucena.tema");
   resetEngine();
   resetSignalr();
   vi.stubGlobal("fetch", fetchMock);
@@ -200,12 +229,116 @@ describe("Sala de situación — Análisis espacial (E9)", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Concentración (Gi*)" }));
     fireEvent.click(within(panel).getByRole("button", { name: "Calcular concentración" }));
     expect(await within(panel).findByText(/no indican causa ni explican por qué ocurren/)).toBeInTheDocument();
-    await waitFor(() => expect(fuente(map, "analisis-concentracion")?.features).toHaveLength(1));
+    await waitFor(() => expect(fuente(map, "analisis-concentracion")?.features[0]?.properties?.bandaSala).toBe("p99"));
 
     fireEvent.click(within(panel).getByRole("button", { name: "Susceptibilidad" }));
     fireEvent.click(within(panel).getByRole("button", { name: "Cargar en área visible" }));
     expect(await within(panel).findByText(/ahp-v1/)).toBeInTheDocument();
     expect(within(panel).getByText(/no anticipa si un tramo se va a anegar/)).toBeInTheDocument();
-    await waitFor(() => expect(fuente(map, "analisis-susceptibilidad")?.features).toHaveLength(1));
+    await waitFor(() => expect(fuente(map, "analisis-susceptibilidad")?.features[0]?.properties).toMatchObject({ bandaSala: "alto", indice: 0.82 }));
+  });
+
+  it("draws the active quick layers under operations and restores them without refetching on theme swaps", async () => {
+    const map = await abrirSala();
+    fireEvent.click(screen.getByRole("button", { name: /^Capas/ }));
+    const panel = screen.getByRole("dialog", { name: "Capas del mapa" });
+    const indice = within(panel).getByRole("checkbox", { name: /^Índice de susceptibilidad/ });
+    fireEvent.click(indice);
+    fireEvent.click(within(panel).getByRole("checkbox", { name: /^Concentración/ }));
+    fireEvent.click(within(panel).getByRole("checkbox", { name: /^Accesibilidad/ }));
+    fireEvent.click(await within(panel).findByRole("button", { name: "Hospitales" }));
+    const capasEsperadas = ["analisis-accesibilidad-fill", "analisis-concentracion-fill", "analisis-susceptibilidad-line", ...CAPAS_SERVICIOS_SALA, "sala-restricciones-line", "sala-incidentes-simbolos-icono"];
+    const verificar = () => {
+      expect([...map.layers.keys()].filter((id) => capasEsperadas.includes(id))).toEqual(capasEsperadas);
+      expect(fuente(map, "analisis-accesibilidad")?.features[0]?.properties?.bandaSala).toBe("menos10");
+      expect(fuente(map, "analisis-servicios")?.features[0]?.properties?.icono).toBe("sala-servicio-hospital");
+    };
+    await waitFor(verificar);
+    const leyenda = within(screen.getByRole("list", { name: "Leyenda del mapa" }));
+    expect(leyenda.getAllByRole("listitem")).toHaveLength(7);
+    for (const texto of ["95 %", "99 %", "Bajo", "Medio", "Alto", "<10 min", "Hospitales"]) expect(leyenda.getByText(texto)).toBeInTheDocument();
+    expect(leyenda.queryByText("Bomberos")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "OpenStreetMap" })).toHaveLength(1);
+    const consultas = () => fetchMock.mock.calls.filter(([u]) => /api\/(analisis|public\/servicios\?)/.test(u));
+    const antes = consultas().length;
+    for (const tema of ["light", "dark"] as const) {
+      act(() => guardarTema(tema));
+      await act(async () => { map.emit("style.load"); });
+      verificar();
+      expect(consultas()).toHaveLength(antes);
+    }
+
+    fireEvent.click(indice);
+    expect(fuente(map, "analisis-susceptibilidad")?.features ?? []).toEqual([]);
+    expect(leyenda.queryByText("Bajo")).not.toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Hospitales" }));
+    expect(fuente(map, "analisis-servicios")?.features ?? []).toEqual([]);
+    expect(leyenda.queryByText("Hospitales")).not.toBeInTheDocument();
+  });
+
+  it("opens service detail from points, icons and names using the new query IDs", async () => {
+    const map = await abrirSala();
+    const query = vi.spyOn(map, "queryRenderedFeatures");
+    fireEvent.click(screen.getByRole("button", { name: /^Capas/ }));
+    const capas = within(screen.getByRole("dialog", { name: "Capas del mapa" }));
+    fireEvent.click(await capas.findByRole("button", { name: "Todos" }));
+    await waitFor(() => expect(fuente(map, "analisis-servicios")?.features).toHaveLength(2));
+    for (const [index, id] of CAPAS_SERVICIOS_SALA.entries()) {
+      const esPunto = index === 0;
+      map.hits = [{ layer: { id }, properties: { id: esPunto ? "p1" : "h1" } }];
+      act(() => map.emit("click", { lngLat: { lat: -17.78, lng: -63.18 }, point: { x: 10, y: 20 } }));
+      expect(query).toHaveBeenCalledWith([10, 20], { layers: expect.arrayContaining([...CAPAS_SERVICIOS_SALA]) });
+      const detalle = within(screen.getByRole("region", { name: "Detalle del servicio" }));
+      expect(detalle.getByRole("heading", { name: esPunto ? "Puesto de prueba" : "Hospital de prueba" })).toBeInTheDocument();
+      fireEvent.click(detalle.getByRole("button", { name: "Cerrar detalle de servicio" }));
+    }
+  });
+
+  it("ignores a quick result after the operator switches its layer off while loading", async () => {
+    const responder = fetchMock.getMockImplementation()!;
+    let entregar!: (r: Response) => void;
+    fetchMock.mockImplementation((url) => url.startsWith("/api/analisis/susceptibilidad?")
+      ? new Promise((resolve) => { entregar = resolve; }) : responder(url));
+    try {
+      const map = await abrirSala();
+      fireEvent.click(screen.getByRole("button", { name: /^Capas/ }));
+      const panel = within(screen.getByRole("dialog", { name: "Capas del mapa" }));
+      const control = panel.getByRole("checkbox", { name: /^Índice de susceptibilidad/ });
+      fireEvent.click(control);
+      expect(panel.getByText("Cargando…")).toBeInTheDocument();
+      fireEvent.click(control);
+      const respuesta = await responder("/api/analisis/susceptibilidad?bbox=x");
+      await act(async () => entregar(respuesta));
+      expect(control).not.toBeChecked();
+      expect(panel.queryByText(/no anticipa si un tramo/)).not.toBeInTheDocument();
+      expect(fuente(map, "analisis-susceptibilidad")?.features ?? []).toEqual([]);
+    } finally {
+      fetchMock.mockImplementation(responder);
+    }
+  });
+
+  it("adapts only the dark base style on first load and after toggling back", async () => {
+    const map = await abrirSala();
+    const capas = [
+      { id: "highway_major_inner", type: "line", source: "openmaptiles", "source-layer": "transportation", paint: { "line-color": "#222", "line-width": { stops: [[10, 1], [16, 4]] } } },
+      { id: "place_suburb", type: "symbol", source: "openmaptiles", "source-layer": "place", paint: { "text-color": "#888" } },
+    ];
+    const dark = { id: "dark", version: 8, sources: { openmaptiles: { type: "vector" } }, layers: capas };
+    const bright = { ...dark, id: "bright" };
+    expect(map.options.style).toMatch(/\/dark\.json$/);
+    expect(map.options.attributionControl).toBe(false);
+    const ajustar = map.options.transformStyle;
+    expect(ajustar(undefined, dark).layers.map((c: { paint: unknown }) => c.paint)).toEqual([
+      { "line-color": "#596677", "line-width": { stops: [[10, 2.8], [16, 4]] } },
+      { "text-color": "#e5edf7" },
+    ]);
+    act(() => guardarTema("light"));
+    expect(map.setStyle).toHaveBeenLastCalledWith(expect.stringMatching(/\/bright\.json$/), { diff: false });
+    expect(ajustar(dark, bright)).toBe(bright);
+    await act(async () => { map.emit("style.load"); });
+    act(() => guardarTema("dark"));
+    expect(map.setStyle).toHaveBeenLastCalledWith(expect.stringMatching(/\/dark\.json$/), { diff: false });
+    expect(ajustar(bright, dark)).not.toBe(dark);
+    expect(dark.layers).toEqual(capas);
   });
 });

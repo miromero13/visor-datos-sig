@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type { Map as GLMap } from "maplibre-gl";
+import type { Map as GLMap, TransformStyleFunction } from "maplibre-gl";
 import { MAP_ATTRIBUTION, basemapStyle, loadMapLibre, mapStyleUrl, type MapTheme } from "@/Infrastructure/Maps/mapServer";
 import type { MapLibreModule } from "@/Infrastructure/Maps/overlays";
 
@@ -15,6 +15,10 @@ export interface BaseMapOptions {
   maxBounds?: [[number, number], [number, number]];
   /** Map server style; changing it swaps the style and bumps `styleVersion` (overlays must be added again). */
   theme?: MapTheme;
+  /** Opt in to adapting the loaded style. Theme swaps reload it so overlays can replay on `style.load`. */
+  transformStyle?: TransformStyleFunction;
+  /** Disable only when the map supplies its own attribution. */
+  attributionControl?: false;
   onClick?: (point: { lat: number; lon: number }, screen: { x: number; y: number }) => void;
 }
 export interface BaseMapState { map: GLMap | null; lib: MapLibreModule | null; error: string; styleVersion: number }
@@ -34,12 +38,13 @@ export function useBaseMap(containerRef: RefObject<HTMLDivElement | null>, optio
       .then((lib) => {
         const container = containerRef.current;
         if (disposed || !container) return;
-        const { center, zoom, maxZoom = 18, minZoom, maxBounds } = latest.current;
+        const { center, zoom, maxZoom = 18, minZoom, maxBounds, transformStyle, attributionControl } = latest.current;
         map = new lib.Map({
           container, style: mapStyleUrl(appliedTheme.current), center, zoom, maxZoom,
           ...(minZoom !== undefined ? { minZoom } : {}),
           ...(maxBounds ? { maxBounds } : {}),
-          attributionControl: { compact: false, customAttribution: MAP_ATTRIBUTION },
+          ...(transformStyle ? { transformStyle } : {}),
+          attributionControl: attributionControl ?? { compact: false, customAttribution: MAP_ATTRIBUTION },
         });
         const localMap = map;
         localMap.addControl(new lib.NavigationControl({ showCompass: false }), "top-left");
@@ -51,7 +56,9 @@ export function useBaseMap(containerRef: RefObject<HTMLDivElement | null>, optio
           console.warn("MapLibre resource error", event.error);
           // Without the style the overlays never draw; keep the operation usable on a blank background.
           if (!localMap.isStyleLoaded()) {
-            localMap.setStyle(basemapStyle("none"));
+            // A transformed swap would wait for the failed style's `style.load` and never reach the fallback.
+            if (transformStyle) localMap.setStyle(basemapStyle("none"), { diff: false, transformStyle: undefined });
+            else localMap.setStyle(basemapStyle("none"));
             setState((previous) => ({ ...previous, error: "No se pudo cargar el mapa base. Se muestran solo los datos operativos." }));
           }
         });
@@ -72,7 +79,8 @@ export function useBaseMap(containerRef: RefObject<HTMLDivElement | null>, optio
   useEffect(() => {
     if (!state.map || appliedTheme.current === theme) return;
     appliedTheme.current = theme;
-    state.map.setStyle(mapStyleUrl(theme));
+    if (latest.current.transformStyle) state.map.setStyle(mapStyleUrl(theme), { diff: false });
+    else state.map.setStyle(mapStyleUrl(theme));
   }, [state.map, theme]);
 
   return state;

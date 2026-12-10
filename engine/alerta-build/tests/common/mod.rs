@@ -2,7 +2,7 @@
 //!
 //! Codifica a mano los mensajes protobuf de `fileformat.proto` y `osmformat.proto`
 //! (sin compresión, `Blob.raw`): un `OSMHeader` y un `OSMData` con `DenseNodes`,
-//! `Way` y `Relation`, en el orden de Geofabrik (nodos, vías, relaciones).
+//! `Node`, `Way` y `Relation`, en el orden de Geofabrik (nodos, vías, relaciones).
 #![allow(dead_code)]
 
 use std::collections::HashMap;
@@ -27,6 +27,8 @@ pub struct Osm {
     pub nodes: Vec<Node>,
     pub ways: Vec<Way>,
     pub relations: Vec<Rel>,
+    /// Si es `true`, escribe `Node` en lugar de `DenseNodes`.
+    pub plain_nodes: bool,
     /// Si es `true`, escribe las vías antes que los nodos (archivo desordenado).
     pub ways_first: bool,
 }
@@ -82,8 +84,8 @@ impl Osm {
         ways.sort_by_key(|w| w.0);
         let mut rels = self.relations.clone();
         rels.sort_by_key(|r| r.0);
-        let node_block = primitive_block(&nodes, &[], &[]);
-        let way_block = primitive_block(&[], &ways, &rels);
+        let node_block = primitive_block(&nodes, &[], &[], self.plain_nodes);
+        let way_block = primitive_block(&[], &ways, &rels, false);
         if self.ways_first {
             write_blob(&mut out, "OSMData", &way_block);
             write_blob(&mut out, "OSMData", &node_block);
@@ -104,7 +106,9 @@ impl Osm {
     fn header(&self) -> Vec<u8> {
         let mut h = Vec::new();
         bytes_field(&mut h, 4, b"OsmSchema-V0.6");
-        bytes_field(&mut h, 4, b"DenseNodes");
+        if !self.plain_nodes {
+            bytes_field(&mut h, 4, b"DenseNodes");
+        }
         bytes_field(&mut h, 5, b"Sort.Type_then_ID");
         bytes_field(&mut h, 16, b"alerta-build-tests");
         if let Some(ts) = self.timestamp {
@@ -223,10 +227,23 @@ impl Strings {
     }
 }
 
-fn primitive_block(nodes: &[Node], ways: &[Way], rels: &[Rel]) -> Vec<u8> {
+fn primitive_block(nodes: &[Node], ways: &[Way], rels: &[Rel], plain_nodes: bool) -> Vec<u8> {
     let mut st = Strings::new();
     let mut group = Vec::new();
-    if !nodes.is_empty() {
+    if plain_nodes {
+        for (id, lat, lon, tags) in nodes {
+            let mut node = Vec::new();
+            for (field, value) in [(1, *id), (8, i64::from(*lat)), (9, i64::from(*lon))] {
+                key(&mut node, field, 0);
+                varint(&mut node, zigzag(value));
+            }
+            let keys: Vec<_> = tags.iter().map(|(k, _)| st.id(k)).collect();
+            let vals: Vec<_> = tags.iter().map(|(_, v)| st.id(v)).collect();
+            packed_uint(&mut node, 2, &keys);
+            packed_uint(&mut node, 3, &vals);
+            bytes_field(&mut group, 1, &node);
+        }
+    } else if !nodes.is_empty() {
         let mut dense = Vec::new();
         let ids: Vec<i64> = nodes.iter().map(|n| n.0).collect();
         let lats: Vec<i64> = nodes.iter().map(|n| i64::from(n.1)).collect();

@@ -11,7 +11,11 @@ public sealed record DerivarIncidenteRequest(int? IdEntidad);
 public sealed record RechazarIncidenteRequest(string? Motivo);
 public sealed record FusionarIncidenteRequest(Guid? IdIncidenteDestino);
 public sealed record EntidadRequest(string? Nombre, string? CanalOficialUrl, string? CanalOficialTexto, bool? Verificado, string? FuenteVerificacion, bool? Activa);
-public sealed record TipoIncidenteRequest(int? FactorPenalizacion, int? RadioPenalizacionM, int? VigenciaPorDefectoHoras);
+public sealed record TipoIncidenteRequest(int? FactorPenalizacion, int? RadioPenalizacionM, int? VigenciaPorDefectoHoras)
+{
+    // Undefined when omitted; null and an integer are distinct requests.
+    public JsonElement Prioridad { get; init; }
+}
 public sealed record RevalidarRestriccionRequest(string? Accion, long[]? Tramos);
 
 /// <summary>
@@ -113,6 +117,14 @@ public static class IncidenteEndpoints
         fechaReporte = incidente.FechaReporte,
         tieneFoto = incidente.TieneFoto
     };
+
+    /// <summary>The team DTO plus <c>barrio</c> (inbox items only; other payloads keep their shape).</summary>
+    private static System.Text.Json.Nodes.JsonObject ConBarrio(object dto, string? barrio)
+    {
+        var item = JsonSerializer.SerializeToNode(dto, JsonSerializerOptions.Web)!.AsObject();
+        item["barrio"] = barrio;
+        return item;
+    }
 
     private static bool Coordenada(string? texto, double min, double max, out double valor) =>
         double.TryParse(texto, NumberStyles.Float, CultureInfo.InvariantCulture, out valor) && double.IsFinite(valor) && valor >= min && valor <= max;
@@ -268,7 +280,7 @@ public static class IncidenteEndpoints
 
         // ---- Equipo ----
 
-        app.MapGet("/api/incidentes", (string? estado, string? categoria, int? idTipo, string? bbox, int? page, int? pageSize, IIncidenteRepository repositorio, IncidenteService servicio, RestriccionService restricciones, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
+        app.MapGet("/api/incidentes", (string? estado, string? categoria, int? idTipo, string? bbox, int? page, int? pageSize, string? orden, IIncidenteRepository repositorio, IncidenteService servicio, RestriccionService restricciones, GrafoVigenteService grafos, IBarrioOsmRepository barriosOsm, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
             Seguro(logger, "la bandeja", async () =>
             {
                 var estados = new List<string>();
@@ -278,6 +290,11 @@ public static class IncidenteEndpoints
                     if (normalizado is null) return Problem(400, $"Estado no válido: {valor}. Estados: {string.Join(", ", EstadosIncidente.Todos)}.");
                     if (!estados.Contains(normalizado)) estados.Add(normalizado);
                 }
+                var porPrioridad = string.Equals(orden, "prioridad", StringComparison.OrdinalIgnoreCase);
+                if (!string.IsNullOrWhiteSpace(orden) && !porPrioridad) return Problem(400, "El único orden admitido es prioridad.");
+                if (porPrioridad && (estados.Count != 1 || estados[0] != EstadosIncidente.Pendiente))
+                    return Problem(400, "orden=prioridad solo está disponible para incidentes pendientes.");
+
                 Bbox? caja = null;
                 if (!string.IsNullOrWhiteSpace(bbox) && (caja = Bbox.Parse(bbox)) is null) return Problem(400, BboxInvalido);
                 string? cat = null;
@@ -286,17 +303,19 @@ public static class IncidenteEndpoints
                 var idTipos = tipos.Values.Where(t => (cat is null || t.Categoria == cat) && (idTipo is null || t.IdTipo == idTipo)).Select(t => t.IdTipo).ToArray();
                 if ((cat is not null || idTipo is not null) && idTipos.Length == 0)
                     idTipos = [-1]; // a filter that matches no type matches no incident
-                var filtro = new FiltroIncidentes(estados, idTipos, caja, Math.Max(1, page ?? 1), Math.Clamp(pageSize ?? 50, 1, 200));
+                var filtro = new FiltroIncidentes(estados, idTipos, caja, Math.Max(1, page ?? 1), Math.Clamp(pageSize ?? 50, 1, 200), porPrioridad);
                 var pagina = await repositorio.ListarAsync(filtro, cancellationToken);
                 var entidades = await servicio.EntidadesAsync(cancellationToken);
                 int? sinRemapear;
                 try { sinRemapear = (await restricciones.ListarSinRemapearAsync(cancellationToken)).Count; }
                 catch (GrafoNoDisponibleException) { sinRemapear = null; }
+                // T64: one batch for the whole page; null without a graph, a load or a place in range.
+                var barrios = await BarriosOsm.LeerOpcionalesAsync(barriosOsm, grafos.Estado?.Grafo, pagina.Items.Select(i => (i.Lat, i.Lon)).ToList(), logger, cancellationToken);
                 return Results.Ok(new
                 {
                     data = new
                     {
-                        items = pagina.Items.Select(i => IncidenteDtos.Equipo(i, tipos.GetValueOrDefault(i.IdTipo), Entidad(i, entidades))),
+                        items = pagina.Items.Select((i, k) => ConBarrio(IncidenteDtos.Equipo(i, tipos.GetValueOrDefault(i.IdTipo), Entidad(i, entidades)), barrios?[k])),
                         total = pagina.Total,
                         page = pagina.Page,
                         pageSize = pagina.PageSize,
@@ -330,7 +349,7 @@ public static class IncidenteEndpoints
             }))
             .RequireAuthorization(ApiAuthentication.AlertaValidadorPolicy);
 
-        app.MapGet("/api/incidentes/{id:guid}", (Guid id, IIncidenteRepository repositorio, IncidenteService servicio, RestriccionService restricciones, GrafoVigenteService grafos, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
+        app.MapGet("/api/incidentes/{id:guid}", (Guid id, IIncidenteRepository repositorio, IncidenteService servicio, RestriccionService restricciones, GrafoVigenteService grafos, ITramoMetadatosRepository tramos, IBarrioOsmRepository barriosOsm, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
             Seguro(logger, "el detalle", async () =>
             {
                 var incidente = await repositorio.ObtenerAsync(id, cancellationToken);
@@ -339,20 +358,46 @@ public static class IncidenteEndpoints
                 var tipo = tipos.GetValueOrDefault(incidente.IdTipo);
                 var entidades = await servicio.EntidadesAsync(cancellationToken);
                 var pendiente = incidente.Estado == EstadosIncidente.Pendiente;
-                var grafo = grafos.Estado?.Grafo;
-                IReadOnlyList<long> sugeridos = pendiente && tipo is not null ? servicio.TramosSugeridos(incidente, tipo) : [];
+                GrafoCargado? grafo = null;
+                IReadOnlyList<long> sugeridos = [];
+                if (pendiente && tipo is not null)
+                {
+                    // The suggestion service reads the current graph internally. Retry a hot swap
+                    // rather than pairing its ids with a different graph (ids may be reused).
+                    for (var intento = 0; ; intento++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        grafo = grafos.Estado?.Grafo;
+                        sugeridos = servicio.TramosSugeridos(incidente, tipo);
+                        if (ReferenceEquals(grafo, grafos.Estado?.Grafo)) break;
+                        if (intento == 1) return Problem(503, "El grafo vial se está actualizando. Volvé a intentar en unos minutos.");
+                    }
+                }
+                long[] idsConGeometria = grafo is null ? [] : sugeridos.Where(grafo.Geometria.ContainsKey).ToArray();
+                var metadatos = await TramosMetadatos.LeerOpcionalesAsync(tramos, grafo, idsConGeometria, logger, cancellationToken);
+                // T64: street = name of the suggested segment nearest to the report (null if unnamed); neighbourhood =
+                // nearest OSM place of the same snapshot (the suggestions' graph, else the current one).
+                var masCercano = grafo is null ? null : IncidenteService.TramoMasCercano(grafo.Geometria, idsConGeometria, incidente.Lat, incidente.Lon);
+                var calle = masCercano is { } idCalle && metadatos?.GetValueOrDefault(idCalle)?.Nombre is { } nombre && !string.IsNullOrWhiteSpace(nombre) ? nombre : null;
+                var barrio = (await BarriosOsm.LeerOpcionalesAsync(barriosOsm, grafo ?? grafos.Estado?.Grafo, [(incidente.Lat, incidente.Lon)], logger, cancellationToken))?[0];
                 return Results.Ok(new
                 {
                     data = new
                     {
                         incidente = IncidenteDtos.Equipo(incidente, tipo, Entidad(incidente, entidades)),
                         tramosSugeridos = sugeridos,
-                        tramosSugeridosGeometria = TramosGeoJson.Coleccion(grafo, sugeridos),
+                        tramosSugeridosGeometria = new
+                        {
+                            type = "FeatureCollection",
+                            features = TramosGeoJson.FeaturesConMetadatos(grafo, idsConGeometria, metadatos)
+                        },
                         sugerenciaFusion = pendiente ? await servicio.SugerirFusionAsync(incidente, cancellationToken) : null,
                         restricciones = (await restricciones.ListarDeIncidenteAsync(id, cancellationToken)).Select(IncidenteDtos.Restriccion),
                         // S30 C1: what the type suggests and the factor (thousandths) a chosen Penalizacion would use.
                         tipoRestriccionSugerido = tipo is null ? null : ReglaRestriccion.Sugerido(tipo),
-                        factorPenalizacion = tipo is null ? (int?)null : (int)ReglaRestriccion.Factor(tipo)
+                        factorPenalizacion = tipo is null ? (int?)null : (int)ReglaRestriccion.Factor(tipo),
+                        calle,
+                        barrio
                     },
                     meta = new { }
                 });
@@ -537,11 +582,28 @@ public static class IncidenteEndpoints
                 if (body.FactorPenalizacion is < 1000) return Problem(400, "El factor de penalización va en milésimas y debe ser 1000 o más.");
                 if (body.RadioPenalizacionM is <= 0 or > 5000) return Problem(400, "El radio de penalización debe ser de 1 a 5000 metros.");
                 if (body.VigenciaPorDefectoHoras is <= 0 or > (int)IncidenteService.MaxVigenciaHoras) return Problem(400, "La vigencia por defecto debe ser de 1 a 8760 horas.");
-                var actualizado = await repositorio.ActualizarTipoAsync(id, new CambioTipoIncidente(body.FactorPenalizacion, body.RadioPenalizacionM, body.VigenciaPorDefectoHoras), time.GetUtcNow(), cancellationToken);
-                if (actualizado is null) return Problem(404, "El tipo de incidente no existe.");
-                // D41: every change of a default duration stays recorded.
-                audit.Record("AlertaTipoIncidenteActualizado", login: "cuenta:" + JwtTokenService.CuentaIdFromPrincipal(principal),
-                    reason: $"tipo:{id};factor:{actualizado.FactorPenalizacion};radio:{actualizado.RadioPenalizacionM};vigenciaHoras:{actualizado.VigenciaPorDefectoHoras}");
+                int? prioridad = null;
+                var cambiarPrioridad = body.Prioridad.ValueKind != JsonValueKind.Undefined;
+                if (cambiarPrioridad && body.Prioridad.ValueKind != JsonValueKind.Null)
+                {
+                    if (body.Prioridad.ValueKind != JsonValueKind.Number || !body.Prioridad.TryGetInt32(out var valor) || valor < 1)
+                        return Problem(400, "La prioridad debe ser un entero de 1 a 2147483647 o null.");
+                    prioridad = valor;
+                }
+
+                var cambio = new CambioTipoIncidente(body.FactorPenalizacion, body.RadioPenalizacionM, body.VigenciaPorDefectoHoras, cambiarPrioridad, prioridad);
+                var resultado = await repositorio.ActualizarTipoAsync(id, cambio, time.GetUtcNow(), cancellationToken);
+                if (resultado is null) return Problem(404, "El tipo de incidente no existe.");
+                var actualizado = resultado.Tipo;
+                if (resultado.Modificado)
+                {
+                    // D41: every change of a default duration stays recorded.
+                    var detallePrioridad = cambiarPrioridad
+                        ? $";prioridad:{actualizado.Prioridad?.ToString(CultureInfo.InvariantCulture) ?? "null"}"
+                        : "";
+                    audit.Record("AlertaTipoIncidenteActualizado", login: "cuenta:" + JwtTokenService.CuentaIdFromPrincipal(principal),
+                        reason: $"tipo:{id};factor:{actualizado.FactorPenalizacion};radio:{actualizado.RadioPenalizacionM};vigenciaHoras:{actualizado.VigenciaPorDefectoHoras}{detallePrioridad}");
+                }
                 return Results.Ok(new { data = TipoDto(actualizado), meta = new { } });
             }))
             .RequireAuthorization(ApiAuthentication.AlertaAdministradorPolicy);
@@ -606,6 +668,7 @@ public static class IncidenteEndpoints
         radioPenalizacionM = t.RadioPenalizacionM,
         vigenciaPorDefectoHoras = t.VigenciaPorDefectoHoras,
         vigenciaHastaResolver = t.VigenciaHastaResolver,
-        muestraAvisoSeguridad = t.MuestraAvisoSeguridad
+        muestraAvisoSeguridad = t.MuestraAvisoSeguridad,
+        prioridad = t.Prioridad
     };
 }

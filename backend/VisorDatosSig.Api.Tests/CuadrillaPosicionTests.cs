@@ -198,7 +198,7 @@ public sealed class CuadrillaPosicionTests
 
         host.Reloj.Now = enviada.AddSeconds(120);
         var item = Assert.Single(await Lista(host));
-        Assert.Equal(["idCuenta", "nombre", "lat", "lon", "ultimaPosicionEn", "ejecucionesEnCola", "estado", "ordenesAbiertas", "idOrdenEnCurso"],
+        Assert.Equal(["idCuenta", "nombre", "lat", "lon", "ultimaPosicionEn", "ejecucionesEnCola", "estado", "ordenesAbiertas", "idOrdenEnCurso", "codigo"],
             item.EnumerateObject().Select(p => p.Name).ToArray());
         Assert.Equal((cuenta.Id, "Cuadrilla Norte", -17.78, -63.18, 2, "EnTurno", 0),
             (item.GetProperty("idCuenta").GetGuid(), item.GetProperty("nombre").GetString(), item.GetProperty("lat").GetDouble(), item.GetProperty("lon").GetDouble(),
@@ -206,6 +206,7 @@ public sealed class CuadrillaPosicionTests
         Assert.Equal(enviada, item.GetProperty("ultimaPosicionEn").GetDateTimeOffset());
         Assert.Matches(@"[+-]\d\d:\d\d$|Z$", item.GetProperty("ultimaPosicionEn").GetString()!);
         Assert.Equal(JsonValueKind.Null, item.GetProperty("idOrdenEnCurso").ValueKind);
+        Assert.Equal(JsonValueKind.Null, item.GetProperty("codigo").ValueKind);
 
         host.Reloj.Now = enviada.AddSeconds(120).AddMilliseconds(1);
         Assert.Equal("SinConexion", Estado(Assert.Single(await Lista(host))));
