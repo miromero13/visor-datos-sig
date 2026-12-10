@@ -12,5 +12,11 @@ enum class Mode(val role: String, val label: String, val route: String) {
 fun modesFor(roles: Collection<String>): List<Mode> =
     Mode.entries.filter { mode -> roles.any { it.trim().equals(mode.role, ignoreCase = true) } }
 
-/** Modo inicial: Ciudadano si la cuenta lo tiene, si no el primero del equipo; null sin roles. */
-fun defaultMode(modes: List<Mode>): Mode? = modes.firstOrNull()
+/** S27: prioridad del modo de inicio; una cuenta del equipo entra a su sección aunque también sea Ciudadano. */
+val START_PRIORITY: List<Mode> = listOf(Mode.Cuadrilla, Mode.Validador, Mode.Administrador, Mode.Ciudadano)
+
+/**
+ * Modo inicial sin elección a mano: Cuadrilla, después Validador, Administrador y Ciudadano; null sin roles. La barra
+ * inferior conserva el orden fijo de [modesFor]. La elección recordada por cuenta está en [ModePreferences].
+ */
+fun defaultMode(modes: List<Mode>): Mode? = START_PRIORITY.firstOrNull { it in modes }

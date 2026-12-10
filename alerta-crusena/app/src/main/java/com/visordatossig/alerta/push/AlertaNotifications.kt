@@ -38,18 +38,20 @@ object AlertaNotifications {
 
     fun enabled(context: Context): Boolean = permissionGranted(context) && NotificationManagerCompat.from(context).areNotificationsEnabled()
 
-    /** Intent que abre el incidente del aviso (mismos extras que pone FCM al tocar un aviso en segundo plano). */
+    /**
+     * Intent que abre el destino del aviso (los mismos extras que pone FCM al tocar un aviso en segundo plano): `tipo`,
+     * `idIncidente`, `idOrden` e `idAlerta` ([NotificationTarget.ROUTING_EXTRAS]).
+     */
     fun openIntent(context: Context, data: Map<String, String>): Intent =
         Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            data[NotificationTarget.EXTRA_TIPO]?.let { putExtra(NotificationTarget.EXTRA_TIPO, it) }
-            data[NotificationTarget.EXTRA_ID_INCIDENTE]?.let { putExtra(NotificationTarget.EXTRA_ID_INCIDENTE, it) }
+            NotificationTarget.routingExtras(data).forEach { (key, value) -> putExtra(key, value) }
         }
 
     @SuppressLint("MissingPermission") // enabled() verifica el permiso
     fun show(context: Context, title: String?, body: String?, data: Map<String, String>) {
         if (!enabled(context)) return
-        val key = data[NotificationTarget.EXTRA_ID_INCIDENTE] ?: "${title.orEmpty()}${body.orEmpty()}"
+        val key = data[NotificationTarget.EXTRA_ID_ORDEN] ?: data[NotificationTarget.EXTRA_ID_INCIDENTE] ?: "${title.orEmpty()}${body.orEmpty()}"
         val pending = PendingIntent.getActivity(
             context,
             key.hashCode(),

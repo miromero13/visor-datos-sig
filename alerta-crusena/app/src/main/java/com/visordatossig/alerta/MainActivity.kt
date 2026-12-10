@@ -57,15 +57,14 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Aviso tocado (PT-28, PT-47): FCM (app en segundo plano) y AlertaNotifications (app abierta) ponen `tipo` e
-     * `idIncidente` en los extras. Se quitan después de leerlos.
+     * Aviso tocado (PT-28, PT-47, S28): FCM (app en segundo plano) y AlertaNotifications (app abierta) ponen `tipo` y
+     * `idIncidente`, `idOrden` o `idAlerta` en los extras. Se quitan después de leerlos.
      */
     private fun openNotification(intent: Intent?) {
         val extras = intent?.extras ?: return
-        val target = NotificationTarget.from(extras.getString(NotificationTarget.EXTRA_TIPO), extras.getString(NotificationTarget.EXTRA_ID_INCIDENTE))
-            ?: return
-        intent.removeExtra(NotificationTarget.EXTRA_TIPO)
-        intent.removeExtra(NotificationTarget.EXTRA_ID_INCIDENTE)
+        val data = NotificationTarget.ROUTING_EXTRAS.associateWith { extras.getString(it) }
+        val target = NotificationTarget.from(data) ?: return
+        NotificationTarget.ROUTING_EXTRAS.forEach(intent::removeExtra)
         notifications.open(target)
     }
 

@@ -30,10 +30,21 @@ class ModesTest {
     }
 
     @Test
-    fun startModeIsCiudadanoWhenPresentOtherwiseTheFirstTeamMode() {
-        assertEquals(Mode.Ciudadano, defaultMode(modesFor(listOf("Cuadrilla", "Ciudadano"))))
-        assertEquals(Mode.Validador, defaultMode(modesFor(listOf("Administrador", "Validador"))))
+    fun startModePrefersTheTeamRoleCuadrillaThenValidadorThenAdministradorThenCiudadano() {
+        // S27: una cuenta de cuadrilla entra directo a su sección, aunque también tenga Ciudadano.
+        assertEquals(Mode.Cuadrilla, defaultMode(modesFor(listOf("Cuadrilla", "Ciudadano"))))
+        assertEquals(Mode.Cuadrilla, defaultMode(modesFor(listOf("Ciudadano", "Validador", "Cuadrilla", "Administrador"))))
+        assertEquals(Mode.Validador, defaultMode(modesFor(listOf("Administrador", "Validador", "Ciudadano"))))
+        assertEquals(Mode.Administrador, defaultMode(modesFor(listOf("Ciudadano", "Administrador"))))
+        assertEquals(Mode.Ciudadano, defaultMode(modesFor(listOf("Ciudadano"))))
         assertNull(defaultMode(emptyList()))
+    }
+
+    @Test
+    fun theBottomBarKeepsItsFixedOrderWhileTheStartModeChanges() {
+        val modes = modesFor(listOf("Cuadrilla", "Ciudadano"))
+        assertEquals(listOf(Mode.Ciudadano, Mode.Cuadrilla), modes)
+        assertEquals(Mode.Cuadrilla, defaultMode(modes))
     }
 
     @Test

@@ -29,6 +29,9 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,7 +39,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -60,11 +62,13 @@ import com.visordatossig.alerta.config.AppConfig
 import com.visordatossig.alerta.network.Cuenta
 import com.visordatossig.alerta.offline.OfflineCopyTexts
 import com.visordatossig.alerta.push.AlertaNotifications
+import com.visordatossig.alerta.push.NotificationPermissionPrompt
+import com.visordatossig.alerta.push.NotificationPermissionTexts
 import com.visordatossig.alerta.push.NotificationRouter
-import com.visordatossig.alerta.push.NotificationTarget
 import com.visordatossig.alerta.push.PushRegistrar
 import com.visordatossig.alerta.roles.Mode
-import com.visordatossig.alerta.roles.defaultMode
+import com.visordatossig.alerta.roles.ModePreferences
+import com.visordatossig.alerta.session.SharedPreferencesStorage
 import com.visordatossig.alerta.ui.cuadrilla.CuadrillaScreen
 import com.visordatossig.alerta.ui.AccountDeletionUi
 import com.visordatossig.alerta.ui.modes.AdministradorScreen
@@ -73,17 +77,12 @@ import com.visordatossig.alerta.ui.validador.ValidadorScreen
 import com.visordatossig.alerta.ui.theme.BotonTema
 import com.visordatossig.alerta.ui.theme.RutaSegura
 
-/** Modo que abre un aviso tocado (PT-28, PT-47; T29: el cambio de estado de un reporte propio abre «Mis reportes»). */
-fun NotificationTarget.mode(): Mode = when (this) {
-    is NotificationTarget.IncidenteCerca -> Mode.Ciudadano
-    is NotificationTarget.ReportePendiente -> Mode.Validador
-    is NotificationTarget.CambioEstadoReporte -> Mode.Ciudadano
-}
-
 /**
  * Carcasa por rol: solo registra los destinos de los modos que la cuenta tiene según `GET /api/cuentas/yo`
  * (el servidor es la autoridad; la app solo decide qué mostrar). Con más de un modo aparece la barra para cambiar.
  * Una pantalla completa con barra propia (reporte, mis reportes, mis lugares) oculta la de la carcasa (L31).
+ * S27: abre en el último modo elegido a mano por la cuenta si todavía tiene ese rol; si no, por prioridad de rol
+ * (Cuadrilla, Validador, Administrador, Ciudadano). La primera vez que entra a Cuadrilla, un aviso corto lo explica.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,7 +98,9 @@ fun RoleShell(
     onDeleteAccount: () -> Unit = {},
     onDismissDeletionError: () -> Unit = {},
 ) {
-    val start = defaultMode(modes)
+    val context = LocalContext.current
+    val preferences = remember { ModePreferences(SharedPreferencesStorage(context, ModePreferences.PREFS)) }
+    val start = remember(cuenta.id, modes) { preferences.startMode(cuenta.id, modes) }
     if (start == null) {
         NoRoleScreen(onSignOut)
         return
@@ -113,18 +114,34 @@ fun RoleShell(
         var pushSettings by remember { mutableStateOf(false) }
         var offlineCopy by remember { mutableStateOf(false) }
         var deleteAccount by remember { mutableStateOf(false) }
+        val snackbar = remember { SnackbarHostState() }
+        val showCuadrillaHint = remember(cuenta.id) { preferences.takeCuadrillaHint(cuenta.id, start, modes) }
 
-        // Aviso tocado: se va al modo que lo muestra; ese modo lo consume. Si la cuenta no tiene el modo, se descarta.
-        val target by notifications.target.collectAsStateWithLifecycle()
-        LaunchedEffect(target) {
-            val pending = target ?: return@LaunchedEffect
-            val mode = pending.mode()
-            if (mode !in modes) notifications.consume(pending)
-            else if (mode != current) navController.navigate(mode.route) {
+        fun go(mode: Mode) {
+            navController.navigate(mode.route) {
                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                 launchSingleTop = true
                 restoreState = true
             }
+        }
+
+        /** Cambio hecho a mano: se recuerda para la próxima vez que abra la app con esta cuenta. */
+        fun switchTo(mode: Mode) {
+            preferences.rememberManualChoice(cuenta.id, mode)
+            go(mode)
+        }
+
+        LaunchedEffect(showCuadrillaHint) {
+            if (showCuadrillaHint) snackbar.showSnackbar(ModePreferences.CUADRILLA_HINT, withDismissAction = true, duration = SnackbarDuration.Long)
+        }
+
+        // Aviso tocado: se va al modo que lo muestra; ese modo lo consume (o la carcasa, si solo abre una sección).
+        val target by notifications.target.collectAsStateWithLifecycle()
+        LaunchedEffect(target) {
+            val pending = target ?: return@LaunchedEffect
+            val navigation = notificationNavigation(pending, modes, current)
+            navigation.navigateTo?.let(::go)
+            if (navigation.consume) notifications.consume(pending)
         }
 
         Scaffold(
@@ -143,6 +160,8 @@ fun RoleShell(
                                 cuenta,
                                 onPushSettings = { pushSettings = true },
                                 onOfflineCopy = if (modes.any { it != Mode.Ciudadano }) ({ offlineCopy = true }) else null,
+                                otherModes = modes.filter { it != current },
+                                onSwitchMode = ::switchTo,
                                 onSignOut = onSignOut,
                                 onDeleteAccount = { deleteAccount = true },
                             )
@@ -156,13 +175,7 @@ fun RoleShell(
                         modes.forEach { mode ->
                             NavigationBarItem(
                                 selected = mode == current,
-                                onClick = {
-                                    navController.navigate(mode.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
+                                onClick = { if (mode != current) switchTo(mode) },
                                 icon = { Icon(mode.icon(), contentDescription = null) },
                                 label = { Text(mode.label) },
                             )
@@ -170,6 +183,7 @@ fun RoleShell(
                     }
                 }
             },
+            snackbarHost = { SnackbarHost(snackbar) },
         ) { padding ->
             // consumeWindowInsets: la barra propia de una pantalla completa no vuelve a sumar la barra de estado.
             Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
@@ -230,21 +244,31 @@ private fun DeleteAccountDialog(deletion: AccountDeletionUi, onConfirm: () -> Un
 }
 
 /**
- * Android 13+: el permiso de notificaciones se pide una vez al entrar con sesión, solo si la compilación tiene FCM.
- * Después se puede activar desde «Avisos en este teléfono».
+ * Android 13+ (S28): al entrar con sesión, una sola vez por instalación y solo si la compilación tiene FCM, se explica
+ * para qué sirven los avisos; recién con «Activar avisos» se pide `POST_NOTIFICATIONS`. «Ahora no» no vuelve a
+ * preguntar: se activa desde «Avisos en este teléfono».
  */
 @Composable
 private fun NotificationPermissionRequest(push: PushRegistrar) {
-    if (!push.configured || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     val context = LocalContext.current
-    var asked by rememberSaveable { mutableStateOf(false) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { push.scheduleSync() }
-    LaunchedEffect(Unit) {
-        if (!asked && !AlertaNotifications.permissionGranted(context)) {
-            asked = true
-            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+    val prompt = remember { NotificationPermissionPrompt(SharedPreferencesStorage(context, ModePreferences.PREFS)) }
+    var show by remember {
+        mutableStateOf(prompt.shouldAsk(push.configured, Build.VERSION.SDK_INT, AlertaNotifications.permissionGranted(context)))
     }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { push.scheduleSync() }
+    if (!show) return
+    fun answer(allow: Boolean) {
+        prompt.markAsked()
+        show = false
+        if (allow) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    AlertDialog(
+        onDismissRequest = { answer(allow = false) },
+        title = { Text(NotificationPermissionTexts.TITLE) },
+        text = { Text(NotificationPermissionTexts.BODY) },
+        confirmButton = { TextButton(onClick = { answer(allow = true) }) { Text(NotificationPermissionTexts.ALLOW) } },
+        dismissButton = { TextButton(onClick = { answer(allow = false) }) { Text(NotificationPermissionTexts.LATER) } },
+    )
 }
 
 private fun Mode.icon(): ImageVector = when (this) {
@@ -261,6 +285,8 @@ private fun AccountMenu(
     onOfflineCopy: (() -> Unit)?,
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
+    otherModes: List<Mode> = emptyList(),
+    onSwitchMode: (Mode) -> Unit = {},
 ) {
     var open by remember { mutableStateOf(false) }
     val uri = LocalUriHandler.current
@@ -269,6 +295,15 @@ private fun AccountMenu(
         val who = listOfNotNull(cuenta.nombre, cuenta.email).distinct()
         who.forEach { line -> DropdownMenuItem(text = { Text(line) }, onClick = {}, enabled = false) }
         if (who.isNotEmpty()) HorizontalDivider()
+        // S27: el cambio de modo también está en el menú (además de la barra inferior); se recuerda por cuenta.
+        otherModes.forEach { mode ->
+            DropdownMenuItem(
+                text = { Text("Cambiar a ${mode.label}") },
+                leadingIcon = { Icon(mode.icon(), contentDescription = null) },
+                onClick = { open = false; onSwitchMode(mode) },
+            )
+        }
+        if (otherModes.isNotEmpty()) HorizontalDivider()
         DropdownMenuItem(text = { Text("Avisos en este teléfono") }, onClick = { open = false; onPushSettings() })
         // Solo cuentas del equipo (Validador, Cuadrilla, Administrador): la ciudadanía no descarga la copia.
         if (onOfflineCopy != null) DropdownMenuItem(text = { Text(OfflineCopyTexts.MENU) }, onClick = { open = false; onOfflineCopy() })
