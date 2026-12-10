@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sistema de diseño · Alerta Cruceña</title>
+<style>
+:root{--page:#0a0d11;--panel:#11161d;--control:#18202a;--text:#e7edf3;--muted:#a2afbc;--dim:#8794a1;--label:#8e9cab;--primary:#5fd4e6;--primary-hi:#8be3f0;--ink:#06222a;--danger:#ff6b6b;--danger-ink:#ffb3b3;
+--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--text);font:14px/1.5 var(--sans)}
+main{width:1440px;margin:0 auto;padding:48px 56px 64px;display:grid;gap:40px}
+h1{margin:0;font-size:28px;letter-spacing:-.01em}h2{margin:0 0 14px;font-size:16px}
+p{margin:0;color:var(--muted)}
+.lbl{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--label)}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
+.sw{border:1px solid rgba(255,255,255,.1);border-radius:12px;overflow:hidden;background:var(--panel)}
+.sw i{display:block;height:64px}.sw div{padding:10px 12px;display:grid;gap:2px}
+.sw b{font-size:13px}.sw code{font:12px var(--mono);color:var(--muted)}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{height:36px;padding:0 16px;border-radius:8px;font:600 14px var(--sans);cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+.pri{background:var(--primary);color:var(--ink);border:0}.pri:hover{background:var(--primary-hi)}
+.sec{background:transparent;color:var(--text);border:1px solid rgba(255,255,255,.15);font-weight:500}
+.dan{background:transparent;color:var(--danger-ink);border:1px solid rgba(255,107,107,.6);font-weight:500}
+.btn:focus-visible,input:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+input{height:36px;width:280px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:var(--control);color:var(--text);padding:0 10px;font:14px var(--sans)}
+.panel{background:var(--panel);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:16px;display:grid;gap:10px;width:420px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;border:1px solid color-mix(in srgb,var(--c) 55%,transparent);color:var(--c)}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c)}
+.line{height:6px;width:120px;border-radius:3px}
+.type p{color:var(--text)}
+</style>
+</head>
+<body>
+<main>
+<header><p class="lbl">Sincronizado el 09/12/2026 · fuentes en design/system.md</p><h1>Sistema de diseño · Alerta Cruceña</h1><p>Tokens reales de la Sala de situación. El tablero de NextLogs se registra en system.md pero no se usa acá.</p></header>
+
+<section><h2>Superficies y texto</h2><div class="grid">
+<div class="sw"><i style="background:#0a0d11"></i><div><b>sala.page</b><code>#0a0d11</code></div></div>
+<div class="sw"><i style="background:#11161d"></i><div><b>sala.panel</b><code>#11161d</code></div></div>
+<div class="sw"><i style="background:#18202a"></i><div><b>sala.control</b><code>#18202a</code></div></div>
+<div class="sw"><i style="background:#e7edf3"></i><div><b>sala.text</b><code>#e7edf3</code></div></div>
+<div class="sw"><i style="background:#a2afbc"></i><div><b>sala.muted</b><code>#a2afbc</code></div></div>
+<div class="sw"><i style="background:#8794a1"></i><div><b>sala.dim</b><code>#8794a1</code></div></div>
+<div class="sw"><i style="background:#5fd4e6"></i><div><b>sala.primary</b><code>#5fd4e6</code></div></div>
+<div class="sw"><i style="background:#8be3f0"></i><div><b>primary hover</b><code>#8be3f0</code></div></div>
+<div class="sw"><i style="background:#06222a"></i><div><b>sala.primary-ink</b><code>#06222a</code></div></div>
+<div class="sw"><i style="background:#ff6b6b"></i><div><b>sala.danger</b><code>#ff6b6b</code></div></div>
+<div class="sw"><i style="background:#ffb3b3"></i><div><b>sala.danger-ink</b><code>#ffb3b3</code></div></div>
+<div class="sw"><i style="background:#8e9cab"></i><div><b>sala.label</b><code>#8e9cab</code></div></div>
+</div></section>
+
+<section><h2>Estados del incidente</h2><div class="row">
+<span class="pill" style="--c:#f5b04a">Pendiente</span><span class="pill" style="--c:#5fd4e6">Validado</span><span class="pill" style="--c:#b28dff">Derivado</span><span class="pill" style="--c:#62d69e">Resuelto</span><span class="pill" style="--c:#8794a1">Expirado · Rechazado · Fusionado</span>
+</div></section>
+
+<section><h2>Capas del mapa</h2><div class="row">
+<span><i class="line" style="display:inline-block;background:#ff6b6b"></i> Bloqueo <code>#ff6b6b</code></span>
+<span><i class="line" style="display:inline-block;background:#f59e0b"></i> Penalización <code>#f59e0b</code></span>
+<span><i class="line" style="display:inline-block;background:#5fd4e6"></i> Tramo propuesto <code>#5fd4e6</code></span>
+<span><i class="line" style="display:inline-block;background:#62d69e"></i> Orden abierta <code>#62d69e</code></span>
+<span><i class="line" style="display:inline-block;background:#ff8a3d"></i> Orden observada <code>#ff8a3d</code></span>
+</div></section>
+
+<section class="type"><h2>Tipografía, forma y espaciado</h2><div class="row" style="align-items:flex-start;gap:32px">
+<div><p class="lbl">Etiqueta · 12 px</p><p style="font-size:20px;font-weight:600">Sala de situación · 20 px</p><p>Texto de panel · 14 px</p><p style="font-family:var(--mono)">17.7834° S · 63.1821° O</p></div>
+<div><p>Radio de panel 12 px · control 8 px · alto de control 36 px</p><p>Inter en producción; pila del sistema en artboards.</p></div>
+</div></section>
+
+<section><h2>Componentes</h2><div class="row" style="align-items:flex-start;gap:24px">
+<div class="panel"><span class="lbl">Acciones</span><div class="row"><button class="btn pri">Validar</button><button class="btn sec">Derivar</button><button class="btn dan">Rechazar</button></div>
+<label class="lbl" for="sys-q">Buscar</label><input id="sys-q" type="search" placeholder="Incidente o barrio"></div>
+<div class="panel"><span class="lbl">Reporte</span><b>Calle anegada</b><p>Equipetrol · Agua y drenaje · hace 12 min</p><span class="pill" style="--c:#f5b04a">Pendiente</span><p style="color:var(--danger-ink)">No se pudo validar. Volvé a intentar.</p></div>
+</div></section>
+</main>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "01-sala-de-situacion.html",
+  "handoffs": {
+    "01-sala-de-situacion.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-10T00:42:47.470Z",
+      "startedAt": "2026-12-10T00:43:33.514Z",
+      "implementedAt": null,
+      "note": "Mapeando el artboard contra la Sala real (datos y APIs existentes) antes de reconstruir el layout."
+    }
+  }
+}
