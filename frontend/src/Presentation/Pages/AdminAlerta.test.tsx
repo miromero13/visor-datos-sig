@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
+import { CLAVE_TEMA } from "@/Presentation/Hooks/useTemaAlerta";
 
 /** Alerta administration at `/panel/admin` (T34): entities, incident types, accounts and roles, rain thresholds. Fixtures are test data only. */
 
@@ -71,7 +72,28 @@ beforeEach(() => {
   respuestas = {};
   vi.stubGlobal("fetch", fetchMock);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+});
+
+describe("/panel/admin theme (T43d, S18)", () => {
+  it("offers the light/dark toggle in its header and switches the colour variables of the page", async () => {
+    window.localStorage.setItem(CLAVE_TEMA, "dark");
+    await abrirAdmin();
+    const raiz = screen.getByRole("heading", { name: "Administración de Alerta Cruceña" }).closest("[data-tema]") as HTMLElement;
+    expect(raiz).toHaveAttribute("data-tema", "dark");
+    expect(raiz.style.getPropertyValue("--a-texto")).toBe("#e7edf3");
+    const encabezado = screen.getByRole("banner");
+    fireEvent.click(within(encabezado).getByRole("button", { name: "Cambiar a modo claro" }));
+
+    expect(raiz).toHaveAttribute("data-tema", "light");
+    expect(raiz.style.getPropertyValue("--a-texto")).toBe("#0f172a");
+    expect(raiz.style.colorScheme).toBe("light");
+    expect(within(encabezado).getByRole("button", { name: "Cambiar a modo oscuro" })).toBeInTheDocument();
+    expect(window.localStorage.getItem(CLAVE_TEMA)).toBe("light");
+  });
+});
 
 describe("/panel/admin role gate", () => {
   it("tells a team member without the Administrador role that the section is not for them, and asks nothing of the admin API", async () => {

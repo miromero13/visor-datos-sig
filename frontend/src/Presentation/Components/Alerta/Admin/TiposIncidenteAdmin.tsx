@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { CATEGORIAS_INCIDENTE, listarTipos, type TipoAdmin } from "@/Application/Services/alertaAdmin";
-import { sala } from "@/Presentation/Components/Alerta/Sala/salaStyles";
+import { ui } from "@/Presentation/Components/Alerta/temaAlerta";
 import { TipoIncidenteForm } from "./TipoIncidenteForm";
 
 /**
@@ -22,21 +22,21 @@ export function TiposIncidenteAdmin() {
   return (
     <div className="grid gap-3">
       <h2 className="m-0 text-lg font-semibold">Tipos de incidente</h2>
-      <p className={`m-0 text-sm ${sala.muted}`}>
+      <p className={`m-0 text-sm ${ui.tenue}`}>
         Canal desbordado y sumidero tapado no se pueden validar hasta que cargues su factor de penalización y su radio. El factor va
         en milésimas: 1000 = sin recargo, 2000 = el doble de tiempo de viaje. Cada campo muestra el valor guardado; un campo vacío no
         cambia el valor guardado. Cada cambio de vigencia queda registrado. Para recalibrar la vigencia, mirá el tiempo observado en
         «Métricas».
       </p>
-      {error && <p role="alert" className={sala.error}>{error}</p>}
-      {!tipos && !error && <p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando tipos de incidente…</p>}
-      {tipos && tipos.length === 0 && <p className={`m-0 text-sm ${sala.muted}`}>No hay tipos de incidente cargados.</p>}
+      {error && <p role="alert" className={ui.error}>{error}</p>}
+      {!tipos && !error && <p role="status" className={`m-0 text-sm ${ui.tenue}`}>Cargando tipos de incidente…</p>}
+      {tipos && tipos.length === 0 && <p className={`m-0 text-sm ${ui.tenue}`}>No hay tipos de incidente cargados.</p>}
       {tipos && CATEGORIAS_INCIDENTE.map(({ categoria, nombre }) => {
         const delGrupo = tipos.filter((t) => t.categoria === categoria);
         if (delGrupo.length === 0) return null;
         return (
           <section key={categoria} aria-labelledby={`categoria-${categoria}`} className="grid gap-2">
-            <h3 id={`categoria-${categoria}`} className={`${sala.label} m-0`}>{nombre}</h3>
+            <h3 id={`categoria-${categoria}`} className={`${ui.etiqueta} m-0`}>{nombre}</h3>
             {delGrupo.map((tipo) => <TipoIncidenteForm key={tipo.idTipo} tipo={tipo} />)}
           </section>
         );

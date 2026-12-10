@@ -98,12 +98,28 @@ En `/`, debajo de los incidentes:
   a la calle más cercana si la API la da) y la fecha de la instantánea OSM (hora de Santa Cruz).
 - `401`: se renueva la sesión una vez (`alertaFetch`); si sigue, se pide volver a ingresar.
 
+## Mapa público (`/`, T43)
+
+- Mismo diseño flotante que la Sala: mapa a pantalla completa, barra superior con la marca, el
+  nivel de lluvia compacto, modo claro/oscuro y «Panel del equipo», y un panel flotante (hoja
+  inferior debajo de `lg`) con categorías, incidentes, alerta de lluvia, accesibilidad, rutas y
+  enlaces legales. La alerta de lluvia se pide una sola vez por página (`useAlertaLluvia`).
+
 ## Sala de situación (`/panel`, PT-21, diseño 01)
 
 - Con un rol del equipo, `/panel` muestra la Sala; la caja de cuenta (sesión, vincular la
   cuenta local, eliminar la cuenta) queda en «Tu cuenta».
-- Distribución (diseño 01, T41): el mapa ocupa toda la pantalla con el estilo `dark.json` del
-  servidor de mapas propio y todo lo demás flota encima como paneles de vidrio: barra superior
+- Modo claro y oscuro (T42–T43): botón de sol y luna en el mapa público, la Sala, la Mesa, el
+  ingreso al panel y Administración. Sin elección guardada sigue la preferencia del sistema
+  (`prefers-color-scheme`); la elección se guarda en `localStorage` (`alerta-crucena.tema`) y vale
+  para todas las páginas de Alerta. Los colores salen de variables CSS (`temaAlerta.ts`) y el
+  mapa cambia entre `bright.json` y `dark.json` del servidor de mapas propio.
+- Límites del mapa (T42): los mapas de Alerta (público, Sala, Mesa) no salen de la extensión de
+  `bolivia.pmtiles` del servidor de mapas (`LIMITES_BOLIVIA`, leída de su cabecera PMTiles) ni se
+  alejan más que el país entero (`ZOOM_MINIMO_BOLIVIA` = 5). Los mapas del módulo de agua no
+  cambian.
+- Distribución (diseño 01, T41): el mapa ocupa toda la pantalla con el estilo del tema activo
+  del servidor de mapas propio y todo lo demás flota encima como paneles de vidrio: barra superior
   (marca, estado en vivo y hora de Santa Cruz; isla de lluvia con el estado real de
   `/api/public/clima/alerta`; «Buscar o ejecutar… ⌘K», «Capas», «?», enlaces y «Tu cuenta»),
   panel izquierdo de 360 px (pestañas, detalle del incidente u orden arriba y la cola debajo),
@@ -285,6 +301,13 @@ izquierda/derecha para moverse entre ellas); todos los mensajes de error de la A
 - Sin variables de entorno nuevas.
 
 ## Mesa de escenarios (`/panel/escenarios`, PT-64, V40, diseño 02)
+
+- Distribución (T43): mismo diseño flotante que la Sala. El mapa ocupa toda la pantalla y flotan
+  la barra superior (marca, enlaces, «Tu cuenta», modo claro/oscuro), «Herramientas» a la
+  izquierda, «Resultados del escenario» a la derecha, zoom, leyenda y avisos; debajo de `lg`, una
+  hoja inferior con el selector «Herramientas / Resultados». Partes del diseño 02 sin datos ni API
+  reales no se construyeron (comparador deslizante, umbral, KPI de población por bandas,
+  hexágonos más afectados, casos predefinidos, franja de lluvia, órdenes preventivas).
 
 Simulación de cortes en el navegador con `alerta-core` en WebAssembly (D43). La Sala
 enlaza a la Mesa y la Mesa vuelve a la Sala. El guardia es el de `/panel` (`PanelPage`,

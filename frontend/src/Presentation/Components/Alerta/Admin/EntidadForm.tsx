@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { actualizarEntidad, crearEntidad, type DatosEntidad, type EntidadAdmin } from "@/Application/Services/alertaAdmin";
-import { sala } from "@/Presentation/Components/Alerta/Sala/salaStyles";
+import { ui } from "@/Presentation/Components/Alerta/temaAlerta";
 
 interface EntidadFormProps {
   /** The entity to edit; without it the form creates a new one. */
@@ -44,19 +44,19 @@ export function EntidadForm({ entidad, onGuardada, onCancelar }: EntidadFormProp
   }
 
   return (
-    <form aria-label={entidad ? `Editar entidad ${entidad.nombre}` : "Nueva entidad"} className={`${sala.panel} grid gap-2 p-3 text-sm`} onSubmit={(event) => void enviar(event)}>
-      <h3 className={`${sala.label} m-0`}>{entidad ? `Editar «${entidad.nombre}»` : "Nueva entidad"}</h3>
+    <form aria-label={entidad ? `Editar entidad ${entidad.nombre}` : "Nueva entidad"} className={`${ui.panel} grid gap-2 p-3 text-sm`} onSubmit={(event) => void enviar(event)}>
+      <h3 className={`${ui.etiqueta} m-0`}>{entidad ? `Editar «${entidad.nombre}»` : "Nueva entidad"}</h3>
       <label className="grid gap-1" htmlFor={`${id}-nombre`}>
         <span className="text-xs">Nombre</span>
-        <input id={`${id}-nombre`} className={sala.control} value={nombre} maxLength={150} required onChange={(event) => setNombre(event.target.value)} />
+        <input id={`${id}-nombre`} className={ui.control} value={nombre} maxLength={150} required onChange={(event) => setNombre(event.target.value)} />
       </label>
       <label className="grid gap-1" htmlFor={`${id}-url`}>
         <span className="text-xs">Enlace del canal oficial (opcional)</span>
-        <input id={`${id}-url`} type="url" className={sala.control} value={url} maxLength={500} onChange={(event) => setUrl(event.target.value)} />
+        <input id={`${id}-url`} type="url" className={ui.control} value={url} maxLength={500} onChange={(event) => setUrl(event.target.value)} />
       </label>
       <label className="grid gap-1" htmlFor={`${id}-texto`}>
         <span className="text-xs">Texto del canal oficial (opcional)</span>
-        <input id={`${id}-texto`} className={sala.control} value={texto} maxLength={300} onChange={(event) => setTexto(event.target.value)} />
+        <input id={`${id}-texto`} className={ui.control} value={texto} maxLength={300} onChange={(event) => setTexto(event.target.value)} />
       </label>
       <label className="flex items-center gap-2" htmlFor={`${id}-verificado`}>
         <input id={`${id}-verificado`} type="checkbox" checked={verificado} onChange={(event) => setVerificado(event.target.checked)} />
@@ -64,17 +64,17 @@ export function EntidadForm({ entidad, onGuardada, onCancelar }: EntidadFormProp
       </label>
       <label className="grid gap-1" htmlFor={`${id}-fuente`}>
         <span className="text-xs">Fuente de verificación</span>
-        <input id={`${id}-fuente`} className={sala.control} value={fuente} maxLength={500} aria-describedby={`${id}-fuente-ayuda`} onChange={(event) => setFuente(event.target.value)} />
+        <input id={`${id}-fuente`} className={ui.control} value={fuente} maxLength={500} aria-describedby={`${id}-fuente-ayuda`} onChange={(event) => setFuente(event.target.value)} />
       </label>
-      <span id={`${id}-fuente-ayuda`} className={`-mt-1 text-xs ${sala.dim}`}>Obligatoria para marcarla como verificada: dónde confirmaste el canal oficial.</span>
+      <span id={`${id}-fuente-ayuda`} className={`-mt-1 text-xs ${ui.debil}`}>Obligatoria para marcarla como verificada: dónde confirmaste el canal oficial.</span>
       <label className="flex items-center gap-2" htmlFor={`${id}-activa`}>
         <input id={`${id}-activa`} type="checkbox" checked={activa} onChange={(event) => setActiva(event.target.checked)} />
         <span>Activa (el equipo puede derivarle incidentes)</span>
       </label>
-      {error && <p role="alert" className={sala.error}>{error}</p>}
+      {error && <p role="alert" className={ui.error}>{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className={sala.primary} disabled={pending}>{pending ? "Guardando…" : entidad ? "Guardar cambios" : "Crear entidad"}</button>
-        {onCancelar && <button type="button" className={sala.secondary} onClick={onCancelar}>Cancelar</button>}
+        <button type="submit" className={ui.primario} disabled={pending}>{pending ? "Guardando…" : entidad ? "Guardar cambios" : "Crear entidad"}</button>
+        {onCancelar && <button type="button" className={ui.secundario} onClick={onCancelar}>Cancelar</button>}
       </div>
     </form>
   );

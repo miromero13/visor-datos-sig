@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { CuentaAlerta } from "@/Application/Services/alertaAuth";
 import { CUENTAS_PAGE_SIZE, listarCuentas, nombreCuenta, type CuentaAdmin, type PaginaCuentas } from "@/Application/Services/alertaAdmin";
-import { sala } from "@/Presentation/Components/Alerta/Sala/salaStyles";
+import { ui } from "@/Presentation/Components/Alerta/temaAlerta";
 import { CuentaDetalle } from "./CuentaDetalle";
 import { CuentaLocalForm } from "./CuentaLocalForm";
 
@@ -45,14 +45,14 @@ export function CuentasAdmin({ yo }: { yo: CuentaAlerta }) {
       <form role="search" aria-label="Buscar cuentas" className="flex flex-wrap items-end gap-2" onSubmit={buscar}>
         <label className="grid min-w-[220px] flex-1 gap-1" htmlFor="buscar-cuentas">
           <span className="text-xs">Buscar por nombre o correo</span>
-          <input id="buscar-cuentas" type="search" className={sala.control} value={texto} onChange={(event) => setTexto(event.target.value)} />
+          <input id="buscar-cuentas" type="search" className={ui.control} value={texto} onChange={(event) => setTexto(event.target.value)} />
         </label>
-        <button type="submit" className={sala.secondary}>Buscar</button>
+        <button type="submit" className={ui.secundario}>Buscar</button>
       </form>
-      <p role="status" aria-live="polite" className="m-0 text-sm text-[#5fd4e6] empty:hidden">{aviso}</p>
-      {error && <p role="alert" className={sala.error}>{error}</p>}
-      {!pagina && !error && <p role="status" className={`m-0 text-sm ${sala.muted}`}>Cargando cuentas…</p>}
-      {pagina && items.length === 0 && <p className={`m-0 text-sm ${sala.muted}`}>{consulta.q ? "No hay cuentas que coincidan con la búsqueda." : "Todavía no hay cuentas."}</p>}
+      <p role="status" aria-live="polite" className="m-0 text-sm text-[var(--a-acento)] empty:hidden">{aviso}</p>
+      {error && <p role="alert" className={ui.error}>{error}</p>}
+      {!pagina && !error && <p role="status" className={`m-0 text-sm ${ui.tenue}`}>Cargando cuentas…</p>}
+      {pagina && items.length === 0 && <p className={`m-0 text-sm ${ui.tenue}`}>{consulta.q ? "No hay cuentas que coincidan con la búsqueda." : "Todavía no hay cuentas."}</p>}
       {items.length > 0 && (
         <ul aria-label="Cuentas" className="m-0 grid list-none gap-1.5 p-0">
           {items.map((c) => (
@@ -60,11 +60,11 @@ export function CuentasAdmin({ yo }: { yo: CuentaAlerta }) {
               <button
                 type="button"
                 aria-pressed={seleccionada?.id === c.id}
-                className={`grid w-full gap-0.5 rounded-lg border p-2.5 text-left text-sm ${seleccionada?.id === c.id ? "border-[#5fd4e6] bg-[#18202a]" : "border-white/10 bg-[#11161d] hover:bg-white/5"}`}
+                className={`grid w-full gap-0.5 rounded-lg border p-2.5 text-left text-sm ${seleccionada?.id === c.id ? "border-[var(--a-acento)] bg-[var(--a-control)]" : "border-[var(--a-borde)] bg-[var(--a-panel)] hover:bg-[var(--a-hover)]"}`}
                 onClick={() => { setAviso(""); setSeleccionada(c); }}
               >
                 <strong>{nombreCuenta(c)}</strong>
-                <span className={`text-xs ${sala.muted}`}>{`${c.roles.join(", ") || "Sin roles"} · ${c.estado}${c.vinculadaLocal ? " · cuenta local vinculada" : ""}`}</span>
+                <span className={`text-xs ${ui.tenue}`}>{`${c.roles.join(", ") || "Sin roles"} · ${c.estado}${c.vinculadaLocal ? " · cuenta local vinculada" : ""}`}</span>
               </button>
             </li>
           ))}
@@ -72,9 +72,9 @@ export function CuentasAdmin({ yo }: { yo: CuentaAlerta }) {
       )}
       {pagina && pagina.total > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <button type="button" className={sala.secondary} disabled={consulta.page <= 1} onClick={() => setConsulta((c) => ({ ...c, page: c.page - 1, n: c.n + 1 }))}>Anterior</button>
-          <span className={sala.muted}>{`Página ${consulta.page} de ${paginas} · ${pagina.total === 1 ? "1 cuenta" : `${pagina.total} cuentas`}`}</span>
-          <button type="button" className={sala.secondary} disabled={consulta.page >= paginas} onClick={() => setConsulta((c) => ({ ...c, page: c.page + 1, n: c.n + 1 }))}>Siguiente</button>
+          <button type="button" className={ui.secundario} disabled={consulta.page <= 1} onClick={() => setConsulta((c) => ({ ...c, page: c.page - 1, n: c.n + 1 }))}>Anterior</button>
+          <span className={ui.tenue}>{`Página ${consulta.page} de ${paginas} · ${pagina.total === 1 ? "1 cuenta" : `${pagina.total} cuentas`}`}</span>
+          <button type="button" className={ui.secundario} disabled={consulta.page >= paginas} onClick={() => setConsulta((c) => ({ ...c, page: c.page + 1, n: c.n + 1 }))}>Siguiente</button>
         </div>
       )}
       {seleccionada && <CuentaDetalle key={seleccionada.id} cuenta={seleccionada} yo={yo} conocidas={items} onActualizada={actualizada} />}

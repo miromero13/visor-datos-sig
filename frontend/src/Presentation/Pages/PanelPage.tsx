@@ -8,8 +8,13 @@ import { useCuentaAlerta } from "@/Presentation/Hooks/useCuentaAlerta";
 import { SalaDeSituacion } from "@/Presentation/Components/Alerta/Sala/SalaDeSituacion";
 import { googleClientId } from "@/Infrastructure/Google/googleIdentity";
 import { precargarMapa } from "@/Infrastructure/Maps/mapServer";
+import { BotonTema } from "@/Presentation/Components/Alerta/BotonTema";
+import { estiloMapaDe, estiloTema, ui } from "@/Presentation/Components/Alerta/temaAlerta";
+import { useTemaAlerta } from "@/Presentation/Hooks/useTemaAlerta";
 
 const rolesDelEquipo = ["Validador", "Cuadrilla", "Administrador"];
+// The shadcn outline/ghost variants switch the text to the library accent on hover; keep the theme text instead.
+const textoAlPasar = "hover:text-[var(--a-texto)]";
 // Mesa de escenarios (PT-64): its own chunk, with alerta-core in WebAssembly loaded only there.
 const MesaDeEscenarios = lazy(() => import("./MesaDeEscenarios"));
 // Alerta administration (T34): its own chunk, only for the Administrador role.
@@ -29,8 +34,13 @@ export function PanelPage({ googleClientId: clientId = googleClientId(), vista =
   const [pending, setPending] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleted, setDeleted] = useState(false);
-  // The Sala uses the dark map-server style: warm it up while the session check runs (T41d).
-  useEffect(() => { void precargarMapa("dark"); }, []);
+  const { tema } = useTemaAlerta();
+  // The Sala uses the map-server style of the theme (dark.json or bright.json): warm it up while the session check runs
+  // (T41d, T43d).
+  useEffect(() => { void precargarMapa(estiloMapaDe(tema)); }, [tema]);
+  // Screens owned by this page (session check, login, «sin rol del equipo») carry the theme root; the Sala, the Mesa and
+  // the administration set their own.
+  const raiz = estiloTema(tema);
 
   async function submit(event: FormEvent<HTMLFormElement>, action: (login: string, password: string) => Promise<boolean>) {
     event.preventDefault();
@@ -46,40 +56,46 @@ export function PanelPage({ googleClientId: clientId = googleClientId(), vista =
     setConfirmDelete(false);
   }
 
-  if (loading) return <p role="status" className="p-8 text-center text-sm text-[#58698a]">Verificando sesión…</p>;
+  if (loading) {
+    return (
+      <div style={raiz} className={`min-h-[100dvh] ${ui.pagina}`}>
+        <p role="status" className={`m-0 p-8 text-center text-sm ${ui.tenue}`}>Verificando sesión…</p>
+      </div>
+    );
+  }
   const equipo = cuenta?.roles.some((rol) => rolesDelEquipo.includes(rol)) ?? false;
   const tarjeta = (
-    <Card className="block w-full max-w-[470px] rounded-[18px] border border-[#E2E8F0] bg-white p-7 shadow-none sm:p-10">
-        <p className="mb-2 text-xs font-semibold tracking-wide text-[#2563EB]">Alerta Cruceña</p>
-        <h1 className="text-2xl font-semibold tracking-tight text-[#0F172A]">Panel del equipo</h1>
-        {deleted && <p role="status" className="mt-4 text-sm text-slate-600">Tu cuenta fue eliminada.</p>}
+    <Card className="block w-full max-w-[470px] rounded-[18px] border border-[var(--a-borde)] bg-[var(--a-panel)] p-7 text-[var(--a-texto)] shadow-none sm:p-10">
+        <p className={`mb-2 text-xs font-semibold tracking-wide ${ui.acento}`}>Alerta Cruceña</p>
+        <h1 className={`text-2xl font-semibold tracking-tight ${ui.texto}`}>Panel del equipo</h1>
+        {deleted && <p role="status" className={`mt-4 text-sm ${ui.tenue}`}>Tu cuenta fue eliminada.</p>}
         {cuenta ? (
-          <div className="mt-6 grid gap-4 text-sm text-slate-700">
+          <div className={`mt-6 grid gap-4 text-sm ${ui.texto}`}>
             <p>Sesión iniciada como {cuenta.nombre ?? cuenta.email}</p>
             <p>Roles: {cuenta.roles.join(", ")}</p>
-            {!equipo && <p className="text-slate-500">Tu cuenta todavía no tiene un rol del equipo. Pedíselo a una persona administradora.</p>}
-            {equipo && cuenta.vinculadaLocal && <p className="text-slate-500">Tu cuenta local está vinculada: entrás con Google o con tu usuario local y tenés los mismos roles.</p>}
+            {!equipo && <p className={ui.tenue}>Tu cuenta todavía no tiene un rol del equipo. Pedíselo a una persona administradora.</p>}
+            {equipo && cuenta.vinculadaLocal && <p className={ui.tenue}>Tu cuenta local está vinculada: entrás con Google o con tu usuario local y tenés los mismos roles.</p>}
             {equipo && !cuenta.vinculadaLocal && (
-              <form className="grid gap-2 border-t border-slate-100 pt-4" onSubmit={(event) => void submit(event, vincularLocal)}>
+              <form className={`grid gap-2 border-t ${ui.borde} pt-4`} onSubmit={(event) => void submit(event, vincularLocal)}>
                 <p className="font-medium">Vinculá tu cuenta local</p>
                 <label htmlFor="link-login">Usuario local</label>
-                <Input id="link-login" autoComplete="username" value={login} onChange={(event) => setLogin(event.target.value)} required />
+                <Input id="link-login" className={ui.control} autoComplete="username" value={login} onChange={(event) => setLogin(event.target.value)} required />
                 <label htmlFor="link-password">Contraseña local</label>
-                <Input id="link-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
-                <Button type="submit" variant="outline" disabled={pending}>Vincular cuenta local</Button>
+                <Input id="link-password" className={ui.control} type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+                <Button type="submit" variant="outline" className={`${ui.secundario} ${textoAlPasar}`} disabled={pending}>Vincular cuenta local</Button>
               </form>
             )}
-            {error && <p role="alert" className="text-red-700">{error}</p>}
-            <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-              <Button type="button" variant="outline" onClick={() => void logout()}>Cerrar sesión</Button>
-              {!confirmDelete && <Button type="button" variant="ghost" className="text-red-700" onClick={() => setConfirmDelete(true)}>Eliminar mi cuenta</Button>}
+            {error && <p role="alert" className={ui.error}>{error}</p>}
+            <div className={`flex flex-wrap gap-2 border-t ${ui.borde} pt-4`}>
+              <Button type="button" variant="outline" className={`${ui.secundario} ${textoAlPasar}`} onClick={() => void logout()}>Cerrar sesión</Button>
+              {!confirmDelete && <Button type="button" variant="ghost" className={`text-[var(--a-tinta-peligro)] ${ui.hover} hover:text-[var(--a-tinta-peligro)]`} onClick={() => setConfirmDelete(true)}>Eliminar mi cuenta</Button>}
             </div>
             {confirmDelete && (
-              <div className="grid gap-2 rounded-md border border-red-200 bg-red-50 p-3">
+              <div className="grid gap-2 rounded-md border border-[var(--a-peligro)] bg-[var(--a-hover)] p-3">
                 <p>Se borran tus lugares guardados y tus dispositivos, y se quitan tus roles. Tus reportes se conservan sin tu nombre ni tu cuenta. No se puede deshacer.</p>
                 <div className="flex gap-2">
                   <Button type="button" variant="destructive" disabled={pending} onClick={() => void deleteAccount()}>Sí, eliminar mi cuenta</Button>
-                  <Button type="button" variant="ghost" onClick={() => setConfirmDelete(false)}>Cancelar</Button>
+                  <Button type="button" variant="ghost" className={`${ui.texto} ${ui.hover} ${textoAlPasar}`} onClick={() => setConfirmDelete(false)}>Cancelar</Button>
                 </div>
               </div>
             )}
@@ -87,23 +103,23 @@ export function PanelPage({ googleClientId: clientId = googleClientId(), vista =
         ) : (
           <div className="mt-6 grid gap-5">
             {clientId && <GoogleSignInButton clientId={clientId} onCredential={(credential) => void signInGoogle(credential)} onError={setError} />}
-            <form className="grid gap-2 border-t border-slate-100 pt-5" onSubmit={(event) => void submit(event, signInLocal)}>
-              <p className="text-sm font-medium text-slate-700">Ingresá con tu cuenta local del equipo</p>
-              <p className="text-xs text-slate-500">¿No tenés cuenta de Google? Pedile a una persona administradora que vincule tu usuario local; después entrás acá con tu usuario y contraseña.</p>
-              <label className="text-sm text-slate-700" htmlFor="panel-login">Usuario</label>
-              <Input id="panel-login" autoComplete="username" value={login} onChange={(event) => setLogin(event.target.value)} required />
-              <label className="text-sm text-slate-700" htmlFor="panel-password">Contraseña</label>
-              <Input id="panel-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
-              <Button className="mt-2 bg-[#2563EB] text-white hover:bg-blue-700" type="submit" disabled={pending}>Ingresar con cuenta local</Button>
+            <form className={`grid gap-2 border-t ${ui.borde} pt-5`} onSubmit={(event) => void submit(event, signInLocal)}>
+              <p className={`text-sm font-medium ${ui.texto}`}>Ingresá con tu cuenta local del equipo</p>
+              <p className={`text-xs ${ui.tenue}`}>¿No tenés cuenta de Google? Pedile a una persona administradora que vincule tu usuario local; después entrás acá con tu usuario y contraseña.</p>
+              <label className={`text-sm ${ui.texto}`} htmlFor="panel-login">Usuario</label>
+              <Input id="panel-login" className={ui.control} autoComplete="username" value={login} onChange={(event) => setLogin(event.target.value)} required />
+              <label className={`text-sm ${ui.texto}`} htmlFor="panel-password">Contraseña</label>
+              <Input id="panel-password" className={ui.control} type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+              <Button className={`mt-2 ${ui.primario}`} type="submit" disabled={pending}>Ingresar con cuenta local</Button>
             </form>
-            {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+            {error && <p role="alert" className={ui.error}>{error}</p>}
           </div>
         )}
       </Card>
   );
   if (cuenta && equipo && vista === "escenarios") {
     return (
-      <Suspense fallback={<p role="status" className="p-8 text-center text-sm text-[#58698a]">Abriendo la Mesa de escenarios…</p>}>
+      <Suspense fallback={<p role="status" style={raiz} className={`m-0 min-h-[100dvh] p-8 text-center text-sm ${ui.pagina} ${ui.tenue}`}>Abriendo la Mesa de escenarios…</p>}>
         <MesaDeEscenarios cuenta={cuenta}>{tarjeta}</MesaDeEscenarios>
       </Suspense>
     );
@@ -111,22 +127,28 @@ export function PanelPage({ googleClientId: clientId = googleClientId(), vista =
   if (cuenta && equipo && vista === "admin") {
     if (!cuenta.roles.includes("Administrador")) {
       return (
-        <main className="flex min-h-[100dvh] items-center justify-center bg-[#F8FAFC] px-5 py-10">
-          <Card className="block w-full max-w-[470px] rounded-[18px] border border-[#E2E8F0] bg-white p-7 shadow-none sm:p-10">
-            <p className="mb-2 text-xs font-semibold tracking-wide text-[#2563EB]">Alerta Cruceña</p>
-            <h1 className="text-2xl font-semibold tracking-tight text-[#0F172A]">Administración</h1>
-            <p role="alert" className="mt-4 text-sm text-slate-700">La administración de Alerta Cruceña es solo para personas con rol Administrador. Si la necesitás, pedile el rol a una persona administradora.</p>
-            <Link to="/panel" className="mt-4 inline-block text-sm font-medium text-[#2563EB] underline">Volver a la Sala</Link>
+        <main style={raiz} className={`relative flex min-h-[100dvh] items-center justify-center px-5 py-10 ${ui.pagina}`}>
+          <BotonTema className="absolute right-4 top-4" />
+          <Card className="block w-full max-w-[470px] rounded-[18px] border border-[var(--a-borde)] bg-[var(--a-panel)] p-7 text-[var(--a-texto)] shadow-none sm:p-10">
+            <p className={`mb-2 text-xs font-semibold tracking-wide ${ui.acento}`}>Alerta Cruceña</p>
+            <h1 className={`text-2xl font-semibold tracking-tight ${ui.texto}`}>Administración</h1>
+            <p role="alert" className={`mt-4 text-sm ${ui.texto}`}>La administración de Alerta Cruceña es solo para personas con rol Administrador. Si la necesitás, pedile el rol a una persona administradora.</p>
+            <Link to="/panel" className={`mt-4 inline-block text-sm font-medium underline ${ui.acento}`}>Volver a la Sala</Link>
           </Card>
         </main>
       );
     }
     return (
-      <Suspense fallback={<p role="status" className="p-8 text-center text-sm text-[#58698a]">Abriendo la administración…</p>}>
+      <Suspense fallback={<p role="status" style={raiz} className={`m-0 min-h-[100dvh] p-8 text-center text-sm ${ui.pagina} ${ui.tenue}`}>Abriendo la administración…</p>}>
         <AdminAlerta cuenta={cuenta}>{tarjeta}</AdminAlerta>
       </Suspense>
     );
   }
   if (cuenta && equipo) return <SalaDeSituacion cuenta={cuenta}>{tarjeta}</SalaDeSituacion>;
-  return <main className="flex min-h-[100dvh] items-center justify-center bg-[#F8FAFC] px-5 py-10">{tarjeta}</main>;
+  return (
+    <main style={raiz} className={`relative flex min-h-[100dvh] items-center justify-center px-5 py-10 ${ui.pagina}`}>
+      <BotonTema className="absolute right-4 top-4" />
+      {tarjeta}
+    </main>
+  );
 }

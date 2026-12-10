@@ -6,6 +6,9 @@ import { EntidadesAdmin } from "@/Presentation/Components/Alerta/Admin/Entidades
 import { MetricasAdmin } from "@/Presentation/Components/Alerta/Admin/MetricasAdmin";
 import { TiposIncidenteAdmin } from "@/Presentation/Components/Alerta/Admin/TiposIncidenteAdmin";
 import { UmbralesAdmin } from "@/Presentation/Components/Alerta/Admin/UmbralesAdmin";
+import { BotonTema } from "@/Presentation/Components/Alerta/BotonTema";
+import { estiloTema, ui } from "@/Presentation/Components/Alerta/temaAlerta";
+import { useTemaAlerta } from "@/Presentation/Hooks/useTemaAlerta";
 
 const PESTANAS = [
   { id: "entidades", nombre: "Entidades responsables" },
@@ -23,6 +26,7 @@ type Pestana = (typeof PESTANAS)[number]["id"];
  */
 export default function AdminAlerta({ cuenta, children }: { cuenta: CuentaAlerta; children?: ReactNode }) {
   const [pestana, setPestana] = useState<Pestana>("entidades");
+  const { tema } = useTemaAlerta();
 
   // Arrow keys move between tabs (WAI-ARIA tabs pattern).
   const teclas = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -34,18 +38,19 @@ export default function AdminAlerta({ cuenta, children }: { cuenta: CuentaAlerta
   };
 
   return (
-    <div className="min-h-[100dvh] bg-[#0a0d11] text-[#e7edf3]">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
+    <div data-tema={tema} style={estiloTema(tema)} className={`min-h-[100dvh] ${ui.pagina}`}>
+      <header className={`flex flex-wrap items-center justify-between gap-3 border-b ${ui.borde} px-4 py-3`}>
         <div>
-          <p className="m-0 text-xs font-semibold tracking-wide text-[#5fd4e6]">Alerta Cruceña</p>
+          <p className={`m-0 text-xs font-semibold tracking-wide ${ui.acento}`}>Alerta Cruceña</p>
           <h1 className="m-0 text-xl font-semibold tracking-tight">Administración de Alerta Cruceña</h1>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <Link to="/panel" className="text-[#a2afbc] underline">Volver a la Sala</Link>
+          <Link to="/panel" className={`${ui.tenue} underline`}>Volver a la Sala</Link>
           <details className="relative">
-            <summary className="cursor-pointer rounded-lg border border-white/15 px-3 py-1.5">Tu cuenta</summary>
-            <div className="absolute right-0 z-20 mt-2 w-[min(440px,90vw)] rounded-xl bg-white p-1 text-slate-800 shadow-xl">{children}</div>
+            <summary className={`cursor-pointer rounded-lg border border-[var(--a-borde-fuerte)] px-3 py-1.5 ${ui.hover}`}>Tu cuenta</summary>
+            <div className={`absolute right-0 z-20 mt-2 w-[min(440px,90vw)] p-1 ${ui.vidrio} ${ui.texto}`}>{children}</div>
           </details>
+          <BotonTema />
         </div>
       </header>
       <main className="mx-auto grid w-full max-w-4xl gap-4 p-4">
@@ -59,7 +64,7 @@ export default function AdminAlerta({ cuenta, children }: { cuenta: CuentaAlerta
               aria-selected={pestana === p.id}
               aria-controls={`admin-panel-${p.id}`}
               tabIndex={pestana === p.id ? 0 : -1}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${pestana === p.id ? "bg-[#5fd4e6] text-[#06222a]" : "border border-white/15 text-[#e7edf3] hover:bg-white/5"}`}
+              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${pestana === p.id ? "bg-[var(--a-acento)] text-[var(--a-tinta-acento)]" : "border border-[var(--a-borde-fuerte)] text-[var(--a-texto)] hover:bg-[var(--a-hover)]"}`}
               onClick={() => setPestana(p.id)}
             >
               {p.nombre}
