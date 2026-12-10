@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import com.visordatossig.alerta.cuadrilla.CuadrillaRepository
 import com.visordatossig.alerta.offline.OfflineCopyCoordinator
 import com.visordatossig.alerta.push.AlertaNotifications
+import com.visordatossig.alerta.turno.TurnoController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +27,9 @@ class AlertaApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var cuadrillaRepository: CuadrillaRepository
 
+    @Inject
+    lateinit var turno: TurnoController
+
     /** Vive lo que vive el proceso (sigue la sesión para la copia sin conexión del equipo). */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -39,6 +43,8 @@ class AlertaApplication : Application(), Configuration.Provider {
         offlineCopy.start(appScope)
         // Si quedaron ejecuciones de cuadrilla en cola sin enviar, las reprograma al abrir la app.
         appScope.launch(Dispatchers.IO) { cuadrillaRepository.scheduleIfPending() }
+        // Turno de cuadrilla (S29, D1): termina al borrarse la sesión (cuenta eliminada, sesión rechazada) o sin el rol.
+        appScope.launch { turno.observarSesion() }
     }
 
     override val workManagerConfiguration: Configuration

@@ -57,6 +57,11 @@ import com.visordatossig.alerta.session.SessionStore
 import com.visordatossig.alerta.session.SharedPreferencesStorage
 import com.visordatossig.alerta.session.TinkSessionCipher
 import com.visordatossig.alerta.settings.TemaRepository
+import com.visordatossig.alerta.turno.AndroidTurnoServicio
+import com.visordatossig.alerta.turno.ApiPosicionSender
+import com.visordatossig.alerta.turno.TurnoController
+import com.visordatossig.alerta.turno.TurnoStore
+import com.visordatossig.alerta.turno.WorkManagerFinScheduler
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -133,8 +138,14 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideAuthRepository(authApi: AlertaAuthApi, cuentasApi: CuentasApi, store: SessionStore, json: Json, push: PushRegistrar): AuthRepository =
-        AuthRepository(authApi, cuentasApi, store, json, push)
+    fun provideAuthRepository(
+        authApi: AlertaAuthApi,
+        cuentasApi: CuentasApi,
+        store: SessionStore,
+        json: Json,
+        push: PushRegistrar,
+        turno: TurnoController,
+    ): AuthRepository = AuthRepository(authApi, cuentasApi, store, json, push, turno)
 
     @Provides
     @Singleton
@@ -218,6 +229,27 @@ object AppModule {
         sender: ExecutionSender,
         api: CuadrillasApi,
     ): CuadrillaRepository = CuadrillaRepository(dao, sender, api, WorkManagerExecutionScheduler(context))
+
+    /**
+     * Turno de cuadrilla con GPS (S29, D1, C7): estado en `alerta_turno`, posiciones con `POST /api/cuadrillas/posicion`,
+     * ejecuciones en cola de Room y hora con la zona del teléfono (`fechaDispositivo` con su desfase).
+     */
+    @Provides
+    @Singleton
+    fun provideTurnoController(
+        @ApplicationContext context: Context,
+        store: SessionStore,
+        api: CuadrillasApi,
+        dao: PendingExecutionDao,
+    ): TurnoController = TurnoController(
+        store = TurnoStore(SharedPreferencesStorage(context, TurnoStore.PREFS)),
+        session = store,
+        sender = ApiPosicionSender(api),
+        enCola = { dao.pending().size },
+        servicio = AndroidTurnoServicio(context),
+        fin = WorkManagerFinScheduler(context),
+        clock = Clock.systemDefaultZone(),
+    )
 
     @Provides
     @Singleton

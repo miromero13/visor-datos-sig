@@ -10,6 +10,7 @@ import com.visordatossig.alerta.network.RefreshRequest
 import com.visordatossig.alerta.push.PushUnregistration
 import com.visordatossig.alerta.session.ApiSession
 import com.visordatossig.alerta.session.SessionStore
+import com.visordatossig.alerta.turno.CierreDeTurno
 import kotlinx.serialization.json.Json
 import retrofit2.Response
 import java.io.IOException
@@ -59,6 +60,8 @@ class AuthRepository(
     private val store: SessionStore,
     private val json: Json,
     private val push: PushUnregistration = PushUnregistration { null },
+    /** Turno de cuadrilla con GPS (S29, D1): se termina con `turno: "fin"` antes de borrar la sesión. */
+    private val turno: CierreDeTurno = CierreDeTurno { },
 ) {
     val hasSession: Boolean get() = store.current() != null
 
@@ -104,6 +107,7 @@ class AuthRepository(
      * (`idDispositivo`) por si el DELETE no llegó; una API que no lo lee lo ignora.
      */
     suspend fun signOut() {
+        turno.alCerrarSesion()
         val deviceId = push.unregisterForLogout()
         val session = store.current()
         store.clear()

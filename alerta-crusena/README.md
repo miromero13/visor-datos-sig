@@ -393,7 +393,7 @@ Firebase Cloud Messaging **solo si existe `app/google-services.json`** (el proye
 | Plugin `com.google.gms.google-services` | No se aplica | Se aplica |
 | Dependencias | Sin Firebase | `firebase-messaging` (BOM) |
 | Código | `src/pushNone` (`NoPushTokenSource`) | `src/pushFcm` (`FcmPushTokenSource`, `AlertaMessagingService`) |
-| Manifiesto | Sin `POST_NOTIFICATIONS` ni servicio | `src/pushFcm/AndroidManifest.xml`: permiso, servicio y canal por defecto |
+| Manifiesto | Sin servicio de FCM (`POST_NOTIFICATIONS` está igual, para la notificación del turno) | `src/pushFcm/AndroidManifest.xml`: permiso, servicio y canal por defecto |
 | `BuildConfig.PUSH_FCM` | `false` | `true` |
 | «Avisos en este teléfono» | «Avisos push no configurados» | Estado del registro y ajustes |
 
@@ -443,7 +443,47 @@ Solo visible para cuentas con rol `Cuadrilla`. Un mismo diseño en modo claro (p
 
 - **Órdenes propias:** `GET /api/cuadrillas/mis-ordenes` (abiertas: `Asignada` y `Observada`) y detalle `GET /api/cuadrillas/ordenes/{id}`. Un 403 o 404 (orden ajena, reasignada o eliminada) la quita de la lista y muestra el mensaje del servidor.
 - **Mapa y ruta segura:** reutiliza `AlertaMap`, `RouteRepository` y el respaldo sin conexión `TeamOfflineRouteFallback` (PT-62) mostrando la hora de la copia de restricciones («Restricciones al …»).
+- **Turno con GPS (S29, D1):** «Iniciar turno» / «Terminar turno» en los dos modos; mientras dura, la Sala ve la posición de la cuadrilla. Ver «Turno y ubicación (S29, D1)».
 - **Ejecución y cola sin conexión:** `POST /api/cuadrillas/ordenes/{id}/ejecutar` (`multipart/form-data` con `resultado` en `Resuelto`, `NoResuelto`, `Observado`, `observacion?`, `lat`/`lon`, `fechaDispositivo` ISO 8601 con zona horaria y `foto?` achicada sin EXIF). Cada ejecución se guarda primero en Room (`alerta-crucena.db`, tabla `ejecuciones_pendientes`, migración 1→2) con una sola clave UUID en `Idempotency-Key` que se repite en cada reintento de WorkManager (`alerta-envio-ejecuciones`, con red y espera exponencial). Tanto `201` como `200` (`Idempotent-Replayed: true`) la marcan enviada una sola vez y borran la foto local; `400`, `403`, `404`, `409` y `422` no se reintentan.
+
+## Turno y ubicación (S29, D1)
+
+Fase 5 de `docs/fair/PLAN_SALA_SITUACION.md` y contrato C7: la Sala de situación ve dónde está cada cuadrilla **solo
+mientras su turno está iniciado**, también con la pantalla apagada (D1). Código en el paquete `turno/` (lógica pura en
+`TurnoController`, con pruebas en la JVM) y la tarjeta del turno en `ui/cuadrilla/TurnoGps.kt` (`TurnoViewModel`).
+
+- **Dónde:** tarjeta del turno en «Turno en una pantalla» (hoja «Órdenes de hoy») y en «Manos libres» (botones grandes),
+  con el estado: «Turno sin iniciar», «Buscando tu ubicación…», «Última posición enviada a las HH:MM.» o «Sin conexión:
+  enviamos tu última posición al volver la señal.».
+- **Antes de iniciar:** «Iniciar turno» abre «Antes de iniciar el turno», que explica qué se comparte (posición,
+  precisión, rumbo y velocidad cada 15 s, y cuántas ejecuciones hay sin enviar), con quién (solo el equipo de la Sala:
+  validadores y administración) y cuándo (solo durante el turno, también con la pantalla apagada). Recién con
+  «Entendido, iniciar turno» se piden la ubicación precisa (`ACCESS_FINE_LOCATION`) y, en Android 13+,
+  `POST_NOTIFICATIONS`. Sin ubicación precisa el turno no empieza. **No se pide `ACCESS_BACKGROUND_LOCATION`:** el servicio
+  se inicia con la app a la vista y usa el permiso «mientras se usa la app».
+- **Durante el turno:** servicio en primer plano `TurnoService` de tipo `location` con la notificación fija «Compartiendo
+  ubicación del turno» (canal «Turno de cuadrilla», `alerta-turno`) y la acción «Terminar turno». Cada 15 s manda la
+  posición más nueva del GPS (FusedLocationProvider, alta precisión) a `POST /api/cuadrillas/posicion`: `lat`, `lon`,
+  `precisionM`, `rumboGrados` y `velocidadMs` (solo si el teléfono los informa), `fechaDispositivo` (hora de la medición,
+  ISO 8601 con el desfase del teléfono), `ejecucionesEnCola` (filas pendientes de `ejecuciones_pendientes` en Room) y
+  `turno: "activo"`. Un punto que ya se mandó no se repite.
+- **Sin conexión:** no se acumulan puntos; queda solo el último y se manda al volver la red. Un punto de más de 2 minutos
+  se descarta (no se manda una posición vieja como si fuera actual). 429 y 5xx se tratan igual que la falta de red; un 400
+  descarta ese punto y el turno sigue.
+- **Terminar:** «Terminar turno» (en la tarjeta o en la notificación) detiene el servicio y manda `turno: "fin"` con la
+  última posición y la hora del momento. Si no hay red, el `fin` queda guardado y WorkManager (`alerta-turno-fin`, con red,
+  espera exponencial) lo reintenta; uno de más de 12 h se descarta (la API ya no muestra la cuadrilla).
+- **401:** se detiene el turno y se muestra «Tu sesión venció y dejamos de compartir tu ubicación. Ingresá de nuevo para
+  iniciar otro turno.». **403** (la cuenta ya no tiene el rol Cuadrilla): se detiene con «Tu cuenta ya no tiene el rol
+  Cuadrilla: terminamos el turno y dejamos de compartir tu ubicación.».
+- **Fin automático:** «Cerrar sesión» manda el `fin` antes de borrar la sesión; si la sesión se borra por otra causa
+  (cuenta eliminada, renovación rechazada) o la cuenta pierde el rol Cuadrilla en `GET /api/cuentas/yo`, el turno termina
+  sin `fin` (ya no hay permiso para mandarlo).
+- **Muerte del proceso:** el turno se guarda en `alerta_turno` (preferencias privadas, fuera de las copias de seguridad):
+  la cuenta, la hora de inicio, la última posición enviada (para el `fin`) y un `fin` pendiente. Si el sistema mata la app,
+  reinicia el servicio cuando puede; si no (Android 14+ no deja volver al primer plano desde segundo plano sin ubicación en
+  segundo plano), al volver a abrir la app se levanta de nuevo con su notificación. Un turno guardado de otra cuenta, o de
+  una cuenta sin el rol, se descarta.
 
 ## Validador (PT-25)
 
@@ -461,5 +501,14 @@ Solo visible para cuentas con rol `Cuadrilla`. Un mismo diseño en modo claro (p
 ## Permisos
 
 Ubicación (fina o aproximada) y cámara, pedidos al usarlos. Sin permiso de ubicación, la ruta no se calcula («Activá
-la ubicación…») y el punto del reporte o del lugar se elige en el mapa. Notificaciones (Android 13+), solo en compilaciones
-con FCM.
+la ubicación…») y el punto del reporte o del lugar se elige en el mapa.
+
+| Permiso | Para qué | Cuándo se pide |
+|---|---|---|
+| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | Reporte, ruta, navegación, lugares y turno de cuadrilla (el turno exige la precisa) | Al usarlos; el turno, después de «Antes de iniciar el turno» |
+| `CAMERA` | Foto del reporte y de la ejecución | Al sacar la foto |
+| `POST_NOTIFICATIONS` (Android 13+) | Avisos push (solo con FCM) y notificación del turno | Al ofrecer los avisos, o al iniciar el turno |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION` | Servicio en primer plano `TurnoService` (tipo `location`) del turno de cuadrilla | No se piden (se otorgan al instalar) |
+
+La app **no** declara ni pide `ACCESS_BACKGROUND_LOCATION`: el turno usa un servicio en primer plano iniciado con la app a
+la vista (ver «Turno y ubicación (S29, D1)»).

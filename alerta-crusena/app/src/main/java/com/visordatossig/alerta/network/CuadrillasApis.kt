@@ -3,7 +3,9 @@ package com.visordatossig.alerta.network
 import kotlinx.serialization.Serializable
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import retrofit2.Response
+import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Multipart
@@ -35,7 +37,28 @@ interface CuadrillasApi {
         @Part("fechaDispositivo") fechaDispositivo: RequestBody,
         @Part foto: MultipartBody.Part?,
     ): Response<Envelope<EjecucionRespuesta>>
+
+    /** Posición del turno (S29, D1, contrato C7): 204; 400 coordenadas inválidas; 403 sin rol `Cuadrilla`. */
+    @POST("api/cuadrillas/posicion")
+    suspend fun posicion(@Body body: PosicionCuadrillaRequest): Response<ResponseBody>
 }
+
+/**
+ * Cuerpo de `POST /api/cuadrillas/posicion` (C7). [fechaDispositivo]: ISO 8601 con la zona del teléfono;
+ * [ejecucionesEnCola]: ejecuciones guardadas en Room que todavía no se enviaron; [turno]: `activo` o `fin`.
+ * Los opcionales que el GPS no informa no viajan (`explicitNulls = false`).
+ */
+@Serializable
+data class PosicionCuadrillaRequest(
+    val lat: Double,
+    val lon: Double,
+    val precisionM: Double? = null,
+    val rumboGrados: Double? = null,
+    val velocidadMs: Double? = null,
+    val fechaDispositivo: String,
+    val ejecucionesEnCola: Int,
+    val turno: String,
+)
 
 @Serializable
 data class OrdenesCuadrillaData(val items: List<OrdenCuadrilla> = emptyList())

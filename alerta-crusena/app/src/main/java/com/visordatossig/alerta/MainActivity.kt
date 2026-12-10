@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.visordatossig.alerta.push.NotificationRouter
 import com.visordatossig.alerta.push.NotificationTarget
 import com.visordatossig.alerta.settings.TemaViewModel
+import com.visordatossig.alerta.turno.TurnoController
 import com.visordatossig.alerta.ui.AlertaApp
 import com.visordatossig.alerta.ui.theme.AlertaTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -25,6 +26,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var notifications: NotificationRouter
+
+    @Inject
+    lateinit var turno: TurnoController
 
     private val tema: TemaViewModel by viewModels()
 
@@ -48,6 +52,15 @@ class MainActivity : ComponentActivity() {
                 AlertaApp()
             }
         }
+    }
+
+    /**
+     * Con la app a la vista: si había un turno de cuadrilla guardado (el proceso murió o el sistema no pudo reiniciar el
+     * servicio) vuelve a levantar el servicio y su notificación (S29, D1).
+     */
+    override fun onStart() {
+        super.onStart()
+        turno.restaurar()
     }
 
     override fun onNewIntent(intent: Intent) {

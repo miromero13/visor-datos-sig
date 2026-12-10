@@ -100,6 +100,8 @@ internal fun ManosLibresOrdenes(ui: CuadrillaUi, viewModel: CuadrillaViewModel) 
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         SelectorModo(ui.modo, { hapticos.toque(); viewModel.setModo(it) }, grande = true)
+        // Turno con GPS (S29, D1): «Iniciar turno» / «Terminar turno» con botones grandes.
+        TarjetaTurno(grande = true)
 
         vistazo?.let { EstadoDeUnVistazo(it, ui, viewModel) }
         if (ui.message != null && !ui.ordenQuitada) AvisoMensaje(ui, grande = true, onCerrar = viewModel::dismissMessage)

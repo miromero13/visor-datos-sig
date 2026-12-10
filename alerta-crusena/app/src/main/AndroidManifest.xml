@@ -9,6 +9,12 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Turno de cuadrilla (S29, D1): servicio en primer plano de tipo location con la notificación fija «Compartiendo
+         ubicación del turno», iniciado con la app a la vista. No se pide ACCESS_BACKGROUND_LOCATION. POST_NOTIFICATIONS
+         (Android 13+) se pide junto con la ubicación al iniciar el turno, para que la notificación se vea. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Navegación (S26): visibilidad del motor de voz (TextToSpeech) del teléfono; no es un permiso. -->
     <queries>
@@ -43,6 +49,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Turno de cuadrilla (S29, D1): posición cada 15 s mientras dure el turno, también con la pantalla apagada. -->
+        <service
+            android:name=".turno.TurnoService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <!-- WorkManager se inicializa con la fábrica de Hilt (AlertaApplication). -->
         <provider

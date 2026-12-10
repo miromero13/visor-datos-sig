@@ -164,6 +164,8 @@ internal fun TurnoOrdenes(mapStyleUrl: String, ui: CuadrillaUi, viewModel: Cuadr
                     Text("solo las tuyas", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 }
                 SelectorModo(ui.modo, viewModel::setModo, grande = false, modifier = Modifier.padding(horizontal = 16.dp))
+                // Turno con GPS (S29, D1): «Iniciar turno» / «Terminar turno».
+                TarjetaTurno(grande = false, modifier = Modifier.padding(horizontal = 16.dp))
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     AvisoMensaje(ui, grande = false, onCerrar = viewModel::dismissMessage)
                     ui.error?.let {
