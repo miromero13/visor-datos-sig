@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { CuentaAlerta } from "@/Application/Services/alertaAuth";
-import { ROLES_ALERTA, asignarRoles, nombreCuenta, historialRoles, vincularUsuarioLocal, type CambioRol, type CuentaAdmin } from "@/Application/Services/alertaAdmin";
+import { ROLES_ALERTA, actualizarCodigoCuadrilla, asignarRoles, nombreCuenta, historialRoles, vincularUsuarioLocal, type CambioRol, type CuentaAdmin } from "@/Application/Services/alertaAdmin";
 import { fechaHora } from "@/Application/Services/alertaRutas";
 import { ui } from "@/Presentation/Components/Alerta/temaAlerta";
 
@@ -24,12 +24,15 @@ export function CuentaDetalle({ cuenta, yo, conocidas, onActualizada }: CuentaDe
   const [errorHistorial, setErrorHistorial] = useState("");
   const [version, setVersion] = useState(0);
   const [login, setLogin] = useState("");
-  const [pending, setPending] = useState<"roles" | "local" | null>(null);
+  const [codigoCuadrilla, setCodigoCuadrilla] = useState(cuenta.codigoCuadrilla ?? "");
+  const [pending, setPending] = useState<"roles" | "codigo" | "local" | null>(null);
   const [errorRoles, setErrorRoles] = useState("");
+  const [errorCodigo, setErrorCodigo] = useState("");
   const [errorLocal, setErrorLocal] = useState("");
   const [aviso, setAviso] = useState("");
   const nombre = nombreCuenta(cuenta);
   const id = `cuenta-${cuenta.id}`;
+  const muestraCodigo = cuenta.roles.includes("Cuadrilla") || Boolean(cuenta.codigoCuadrilla);
 
   useEffect(() => {
     let activo = true;
@@ -60,6 +63,26 @@ export function CuentaDetalle({ cuenta, yo, conocidas, onActualizada }: CuentaDe
       setVersion((v) => v + 1);
     } catch (cause) {
       setErrorRoles(cause instanceof Error ? cause.message : "No pudimos guardar los roles.");
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function guardarCodigo(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending("codigo");
+    setErrorCodigo("");
+    setAviso("");
+    const limpio = codigoCuadrilla.trim();
+    try {
+      const actualizada = await actualizarCodigoCuadrilla(cuenta.id, limpio ? limpio : null);
+      setCodigoCuadrilla(actualizada.codigoCuadrilla ?? "");
+      onActualizada({ ...cuenta, ...actualizada });
+      setAviso(actualizada.codigoCuadrilla
+        ? `Código de cuadrilla de ${nombre} guardado: ${actualizada.codigoCuadrilla}.`
+        : `Código de cuadrilla de ${nombre} quitado.`);
+    } catch (cause) {
+      setErrorCodigo(cause instanceof Error ? cause.message : "No pudimos guardar el código de cuadrilla.");
     } finally {
       setPending(null);
     }
@@ -103,6 +126,31 @@ export function CuentaDetalle({ cuenta, yo, conocidas, onActualizada }: CuentaDe
         {errorRoles && <p role="alert" className={ui.error}>{errorRoles}</p>}
         <button type="submit" className={`${ui.primario} w-fit`} disabled={pending !== null}>{pending === "roles" ? "Guardando…" : "Guardar roles"}</button>
       </form>
+
+      {muestraCodigo && (
+        <form aria-label={`Código de cuadrilla de ${nombre}`} className="grid gap-2" onSubmit={(event) => void guardarCodigo(event)}>
+          <label className="grid gap-1" htmlFor={`${id}-codigo-cuadrilla`}>
+            <span className="text-xs">Código de cuadrilla</span>
+            <input
+              id={`${id}-codigo-cuadrilla`}
+              className={`${ui.control} max-w-[160px] font-mono uppercase`}
+              value={codigoCuadrilla}
+              maxLength={8}
+              placeholder="C-02"
+              autoComplete="off"
+              aria-describedby={`${id}-codigo-ayuda`}
+              onChange={(event) => setCodigoCuadrilla(event.target.value)}
+            />
+          </label>
+          <span id={`${id}-codigo-ayuda`} className={`-mt-1 text-xs ${ui.debil}`}>
+            Etiqueta corta en el mapa de la Sala (1 a 8 letras sin tilde, números o guion, p. ej. C-02). Dejalo vacío para quitarlo y usar las iniciales.
+          </span>
+          {errorCodigo && <p role="alert" className={ui.error}>{errorCodigo}</p>}
+          <button type="submit" className={`${ui.secundario} w-fit`} disabled={pending !== null}>
+            {pending === "codigo" ? "Guardando…" : "Guardar código"}
+          </button>
+        </form>
+      )}
 
       <div className="grid gap-1">
         <h4 className={`${ui.etiqueta} m-0`}>Historial de roles</h4>

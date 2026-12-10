@@ -80,7 +80,10 @@ export function CuentasAdmin({ yo }: { yo: CuentaAlerta }) {
                 className={`grid w-full gap-0.5 rounded-lg border p-2.5 text-left text-sm ${seleccionada?.id === c.id ? "border-[var(--a-acento)] bg-[var(--a-control)]" : "border-[var(--a-borde)] bg-[var(--a-panel)] hover:bg-[var(--a-hover)]"}`}
                 onClick={() => { setAviso(""); setSeleccionada(c); }}
               >
-                <strong>{nombreCuenta(c)}</strong>
+                <strong>
+                  {c.codigoCuadrilla && <span className="mr-1.5 rounded bg-[var(--a-hover)] px-1.5 py-0.5 font-mono text-xs text-[var(--a-acento)]">{c.codigoCuadrilla}</span>}
+                  {nombreCuenta(c)}
+                </strong>
                 <span className={`text-xs ${ui.tenue}`}>{`${c.roles.join(", ") || "Sin roles"} · ${c.estado}${c.vinculadaLocal ? " · cuenta local vinculada" : ""}`}</span>
               </button>
             </li>

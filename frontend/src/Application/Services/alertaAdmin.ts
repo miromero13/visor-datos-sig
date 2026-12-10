@@ -43,7 +43,7 @@ export interface CambioTipo {
   vigenciaPorDefectoHoras?: number;
   prioridad?: number | null;
 }
-export interface CuentaAdmin extends CuentaAlerta { fechaAlta: string; ultimoAcceso: string | null }
+export interface CuentaAdmin extends CuentaAlerta { fechaAlta: string; ultimoAcceso: string | null; codigoCuadrilla?: string | null }
 export interface PaginaCuentas { items: CuentaAdmin[]; total: number; page: number; pageSize: number }
 /** `asignadoPor`: the administrator's account id, `configuracion` (initial administrators) or `sistema`. */
 export interface CambioRol { rol: string; accion: "Asignado" | "Retirado" | string; asignadoPor: string; fecha: string }
@@ -124,6 +124,8 @@ export function listarCuentas({ q = "", rol = "", page = 1, pageSize = CUENTAS_P
 
 const cuenta = (id: string) => `/api/admin/cuentas/${encodeURIComponent(id)}`;
 export const asignarRoles = async (id: string, roles: string[]) => (await leer<{ cuenta: CuentaAdmin }>(`${cuenta(id)}/roles`, json("PUT", { roles }))).cuenta;
+export const actualizarCodigoCuadrilla = async (id: string, codigoCuadrilla: string | null) =>
+  (await leer<{ cuenta: CuentaAdmin }>(cuenta(id), json("PATCH", { codigoCuadrilla }))).cuenta;
 export const historialRoles = async (id: string) => (await leer<{ items: CambioRol[] }>(`${cuenta(id)}/historial-roles`)).items ?? [];
 export const vincularUsuarioLocal = async (id: string, login: string) =>
   (await leer<{ cuenta: CuentaAdmin }>(`${cuenta(id)}/usuario-local`, json("PUT", { login: login.trim() }))).cuenta;

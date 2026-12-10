@@ -1022,7 +1022,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
         buscarCalles={buscarCalles}
         onVerCalle={(c) => { if (c.geometria) verLineas(lineasDe(c.geometria)); }}
         servicios={serviciosPaleta}
-        cuadrillas={revisa ? (crews.cuadrillas ?? []).map((c) => ({ idCuenta: c.idCuenta, nombre: c.nombre, estado: c.estadoAhora, lat: c.lat, lon: c.lon })) : []}
+        cuadrillas={revisa ? (crews.cuadrillas ?? []).map((c) => ({ idCuenta: c.idCuenta, nombre: c.nombre, codigo: c.codigo ?? null, estado: c.estadoAhora, lat: c.lat, lon: c.lon })) : []}
         onVerCuadrilla={(c) => verCuadrilla(c)}
         capas={etiquetasCapas.map((c) => ({ id: c.capa, etiqueta: c.etiqueta, visible: Boolean(visiblesPanel[c.capa]) }))}
         onAlternarCapa={(id) => {

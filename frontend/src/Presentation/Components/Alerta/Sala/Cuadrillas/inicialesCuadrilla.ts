@@ -7,3 +7,9 @@ export function inicialesCuadrilla(nombre: string | null | undefined): string {
   if (!palabras.length) return "C";
   return palabras.slice(0, 3).map((p) => [...p].find((ch) => /\p{L}|\d/u.test(ch))!.toLocaleUpperCase("es")).join("");
 }
+
+/** Crew label (D10): the administrator's crew code (e.g. C-02) when set, falling back to initials. */
+export function etiquetaCuadrilla(codigo: string | null | undefined, nombre: string | null | undefined): string {
+  const limpio = codigo?.trim();
+  return limpio || inicialesCuadrilla(nombre);
+}

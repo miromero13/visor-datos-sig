@@ -1,7 +1,7 @@
 import { nombreCuadrilla, type OrdenEquipo } from "@/Application/Services/alertaCuadrillas";
 import type { CuadrillaEnTurnoAhora } from "@/Presentation/Hooks/useCuadrillasEnTurno";
 import { horaLaPaz } from "../Conexion/horaLaPaz";
-import { inicialesCuadrilla } from "./inicialesCuadrilla";
+import { etiquetaCuadrilla } from "./inicialesCuadrilla";
 import { sala } from "../salaStyles";
 
 interface CuadrillasEnTurnoProps {
@@ -42,7 +42,7 @@ export function CuadrillasEnTurno({ cuadrillas, error, ordenes, onVerCuadrilla, 
           <div key={c.idCuenta}>
             <button type="button" data-estado={c.estadoAhora} onClick={() => onVerCuadrilla(c)}
               className="grid w-full grid-cols-[1fr_auto] gap-x-2 gap-y-px rounded-[7px] border-0 bg-transparent px-2 py-[7px] text-left text-[12.5px] text-inherit hover:bg-[var(--a-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--a-acento)]">
-              <span><b className="mr-1 font-mono">{inicialesCuadrilla(c.nombre)}</b>{nombre}</span>
+              <span><b className="mr-1 font-mono">{etiquetaCuadrilla(c.codigo, c.nombre)}</b>{nombre}</span>
               <span className={`text-[11.5px] ${offline ? "text-[var(--a-tinta-aviso)]" : "text-[#3fb37f]"}`}>{ESTADO_TEXTO[c.estadoAhora]}</span>
               <small className="col-span-2 text-[11.5px] text-[var(--a-tenue)]">
                 {offline ? `última posición ${hora} · ${colaTexto(c.ejecucionesEnCola)}` : `${ordenesTexto(c.ordenesAbiertas)} · posición de las ${hora}`}

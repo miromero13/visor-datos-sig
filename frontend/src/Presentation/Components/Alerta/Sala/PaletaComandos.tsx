@@ -17,7 +17,7 @@ export interface RestriccionPaleta { idTramo: number; tipo: string; factor: numb
 export interface CallePaleta { idTramo: number; nombre: string; clase?: string | null; distanciaM?: number | null; geometria?: GeoJSON.LineString | null }
 export interface ServicioPaleta { id: string; nombre: string; tipo: string; lat: number; lon: number }
 /** A crew (C7 `GET /api/cuadrillas/en-turno`, or the active Cuadrilla accounts until then). */
-export interface CuadrillaPaleta { idCuenta: string; nombre: string | null; estado?: string | null; lat?: number | null; lon?: number | null }
+export interface CuadrillaPaleta { idCuenta: string; nombre: string | null; codigo?: string | null; estado?: string | null; lat?: number | null; lon?: number | null }
 export interface CapaPaleta { id: string; etiqueta: string; visible: boolean }
 
 /** Pause after the last keystroke before asking Photon. */
@@ -188,9 +188,9 @@ export function PaletaComandos({
     const deServicios = conConsulta
       ? filtrar(servicios, (v) => v.nombre, (v) => v.tipo).map((v): Resultado => ({ clave: `servicio-${v.id}`, etiqueta: v.nombre, detalle: v.tipo, ejecutar: () => onIrA({ lat: v.lat, lon: v.lon, etiqueta: v.nombre }) }))
       : [];
-    const deCuadrillas = filtrar(cuadrillas, (c) => nombreCuadrilla(c.nombre), (c) => (c.estado ? ESTADO_CUADRILLA[c.estado] ?? c.estado : null)).map((c): Resultado => ({
+    const deCuadrillas = filtrar(cuadrillas, (c) => c.codigo ?? null, (c) => nombreCuadrilla(c.nombre), (c) => (c.estado ? ESTADO_CUADRILLA[c.estado] ?? c.estado : null)).map((c): Resultado => ({
       clave: `cuadrilla-${c.idCuenta}`,
-      etiqueta: nombreCuadrilla(c.nombre),
+      etiqueta: c.codigo ? `${c.codigo} · ${nombreCuadrilla(c.nombre)}` : nombreCuadrilla(c.nombre),
       detalle: c.estado ? ESTADO_CUADRILLA[c.estado] ?? c.estado : undefined,
       ejecutar: () => onVerCuadrilla?.(c),
     }));

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { Map as GLMap, Marker } from "maplibre-gl";
 import { nombreCuadrilla } from "@/Application/Services/alertaCuadrillas";
 import type { CuadrillaEnTurnoAhora } from "@/Presentation/Hooks/useCuadrillasEnTurno";
-import { inicialesCuadrilla } from "./inicialesCuadrilla";
+import { etiquetaCuadrilla } from "./inicialesCuadrilla";
 
 type MapLibre = { Marker: new (options?: { element?: HTMLElement; anchor?: "left" }) => Marker };
 
@@ -21,7 +21,7 @@ function pintar(el: HTMLElement, c: CuadrillaEnTurnoAhora) {
     background: offline ? "#0d1116" : "#e7edf3",
     border: offline ? "1.8px dashed #a2afbc" : "1.8px solid #0d1116",
   });
-  etiqueta.textContent = inicialesCuadrilla(c.nombre);
+  etiqueta.textContent = etiquetaCuadrilla(c.codigo, c.nombre);
   Object.assign(etiqueta.style, {
     font: "700 10px ui-monospace, SFMono-Regular, Menlo, monospace", color: offline ? "#a2afbc" : "#e7edf3",
     textShadow: "0 0 3px #0d1116, 0 0 3px #0d1116, 0 0 2px #0d1116",

@@ -7,7 +7,7 @@ import { ApiError } from "./alertaEquipo";
  */
 
 /** `GET /api/cuadrillas/cuentas`: an active account with the Cuadrilla role; no email or other personal data. */
-export interface CuadrillaDisponible { idCuenta: string; nombre: string | null; ordenesAbiertas: number }
+export interface CuadrillaDisponible { idCuenta: string; nombre: string | null; ordenesAbiertas: number; codigo?: string | null }
 /** The incident of an order, as the API sends it. */
 export interface IncidenteDeOrden {
   id: string;
@@ -123,6 +123,7 @@ export interface CuadrillaEnTurno {
   estado: EstadoCuadrillaTurno;
   ordenesAbiertas: number;
   idOrdenEnCurso?: string | null;
+  codigo?: string | null;
 }
 
 /** A crew whose last point is older than this is «Sin conexión» (C7: 120 s exactly is still online). */

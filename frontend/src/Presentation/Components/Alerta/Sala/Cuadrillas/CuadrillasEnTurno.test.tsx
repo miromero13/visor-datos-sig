@@ -58,4 +58,16 @@ describe("CuadrillasEnTurno", () => {
     rerender(<CuadrillasEnTurno cuadrillas={null} error="La base de datos no responde." ordenes={null} onVerCuadrilla={vi.fn()} onAbrirOrden={vi.fn()} onVerOrdenes={vi.fn()} />);
     expect(screen.getByRole("alert")).toHaveTextContent("La base de datos no responde.");
   });
+
+  it("shows the administrator crew code (D10) instead of initials when present", () => {
+    montar({
+      cuadrillas: [
+        crew("a", "Cuadrilla Norte", { codigo: "C-02", estado: "EnRuta", estadoAhora: "EnRuta" }),
+        crew("b", "Cuadrilla Sur", { codigo: null }),
+      ],
+    });
+    const seccion = screen.getByRole("region", { name: "Cuadrillas en turno" });
+    expect(within(seccion).getByRole("button", { name: /Cuadrilla Norte/ })).toHaveTextContent("C-02Cuadrilla Norte");
+    expect(within(seccion).getByRole("button", { name: /Cuadrilla Sur/ })).toHaveTextContent("CSCuadrilla Sur");
+  });
 });
