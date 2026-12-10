@@ -1,9 +1,22 @@
 import { useEffect, useRef } from "react";
-import type { GrupoCapaSala } from "@/Infrastructure/Maps/alertaLayers";
+import type { CapaPanelSala, GrupoCapaSala } from "@/Infrastructure/Maps/alertaLayers";
+import { FILAS_CAPAS_SALA, filasSentinel, type CapaSentinel, type FuenteSentinel } from "./Mapa/capasSala";
 import type { TipoServicioCatalogoApi } from "@/Application/Services/alertaAnalisis";
 import { sala } from "./salaStyles";
 
-/** «Capas» popover of the Sala (design 01, T41c): one switch per map layer group plus critical service categories. */
+/**
+ * «Capas» popover of the Sala (design 01, T41c): one switch per map layer group plus critical service categories.
+ * With `panel` (T54, S29 item 11) it shows the artboard rows instead: reports, restrictions, crews, services,
+ * susceptibility, Gi* and accessibility, plus Sentinel rows only for a configured source.
+ */
+export interface PanelCapasSala {
+  visibles: Partial<Record<CapaPanelSala, boolean>>;
+  onCambiar: (capa: CapaPanelSala, visible: boolean) => void;
+  /** Published Sentinel scenes (none until plan phase 7): a row appears only for a source given here. */
+  sentinel?: Partial<Record<CapaSentinel, FuenteSentinel>>;
+  /** Loading or error note under a row (analysis layers load on demand). */
+  estados?: Partial<Record<CapaPanelSala, { cargando?: boolean; error?: string }>>;
+}
 
 const CAPAS: Record<GrupoCapaSala, { etiqueta: string; descripcion: string }> = {
   incidentes: { etiqueta: "Incidentes", descripcion: "Reportes por estado: pendiente, validado o derivado" },
@@ -22,25 +35,27 @@ export function CapasSala({
   serviciosVisibles,
   onCambiarServicio,
   onCambiarTodosServicios,
+  panel,
 }: {
   abierta: boolean;
   onCerrar: () => void;
-  visibles: Record<GrupoCapaSala, boolean>;
-  onCambiar: (grupo: GrupoCapaSala, visible: boolean) => void;
-  grupos: GrupoCapaSala[];
+  visibles?: Record<GrupoCapaSala, boolean>;
+  onCambiar?: (grupo: GrupoCapaSala, visible: boolean) => void;
+  grupos?: GrupoCapaSala[];
+  panel?: PanelCapasSala;
   tiposServicio?: TipoServicioCatalogoApi[];
   serviciosVisibles?: Record<string, boolean>;
   onCambiarServicio?: (codigo: string, visible: boolean) => void;
   onCambiarTodosServicios?: (visible: boolean) => void;
 }) {
-  const panel = useRef<HTMLDivElement>(null);
+  const contenedor = useRef<HTMLDivElement>(null);
   const cerrar = useRef(onCerrar);
   cerrar.current = onCerrar;
 
   useEffect(() => {
     if (!abierta) return;
     const alPresionar = (e: KeyboardEvent) => { if (e.key === "Escape") cerrar.current(); };
-    const alTocar = (e: PointerEvent) => { if (panel.current && e.target instanceof Node && !panel.current.contains(e.target)) cerrar.current(); };
+    const alTocar = (e: PointerEvent) => { if (contenedor.current && e.target instanceof Node && !contenedor.current.contains(e.target)) cerrar.current(); };
     document.addEventListener("keydown", alPresionar);
     document.addEventListener("pointerdown", alTocar);
     return () => {
@@ -53,11 +68,34 @@ export function CapasSala({
   const conServicios = Boolean(tiposServicio?.length && serviciosVisibles && onCambiarServicio);
 
   return (
-    <div ref={panel} role="dialog" aria-label="Capas del mapa"
+    <div ref={contenedor} role="dialog" aria-label="Capas del mapa"
       className={`${sala.glass} max-h-[75dvh] w-[340px] overflow-y-auto p-3 text-[var(--a-texto)]`}>
       <h2 className="mx-1 mb-2 mt-0.5 text-[13px] font-semibold text-[var(--a-tenue)]">Capas del mapa</h2>
+      {panel && (
+        <div className="flex flex-col">
+          {[...FILAS_CAPAS_SALA, filasSentinel(panel.sentinel)].filter((bloque) => bloque.length > 0).map((bloque, i) => (
+            <div key={bloque[0].capa} className={i > 0 ? `mx-1 mt-1.5 border-t ${sala.borde} pt-1.5` : ""}>
+              {bloque.map((fila) => {
+                const estado = panel.estados?.[fila.capa];
+                return (
+                  <label key={fila.capa} className="flex cursor-pointer items-start gap-2.5 rounded-lg p-2 text-[13px] hover:bg-[var(--a-hover)]">
+                    <input type="checkbox" className="mt-[3px] accent-[var(--a-acento)]" checked={Boolean(panel.visibles[fila.capa])}
+                      onChange={(e) => panel.onCambiar(fila.capa, e.target.checked)} />
+                    <span>
+                      <span>{fila.etiqueta}</span>
+                      <small className="block text-[11.5px] text-[var(--a-tenue)]">{fila.descripcion}</small>
+                      {estado?.cargando && <small className="block text-[11.5px] text-[var(--a-debil)]">Cargando…</small>}
+                      {estado?.error && <small className="block text-[11.5px] text-[var(--a-tinta-peligro)]">{estado.error}</small>}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
       <div className="flex flex-col">
-        {grupos.map((grupo) => {
+        {!panel && visibles && onCambiar && (grupos ?? []).map((grupo) => {
           const visible = visibles[grupo];
           return (
             <button key={grupo} type="button" aria-pressed={visible} onClick={() => onCambiar(grupo, !visible)}

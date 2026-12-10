@@ -12,9 +12,17 @@ const ISLA_NEUTRA =
 /**
  * Rain island of the Sala top bar (design 01, T41a): the public rain state (`GET /api/public/clima/alerta`) as the API
  * gives it, read again when the Sala reloads (`version`). Amber only while the alert is active; no figure is invented.
- * With `onAbrir` (reviewers) it opens the Sala «Lluvia» view.
+ * With `onAbrir` (reviewers) it opens the Sala «Lluvia» view. With `onVerPronostico` (T54, design 01 `#island-btn`) it is
+ * the «Ver pronóstico» toggle of the hourly forecast popover instead.
  */
-export function LluviaIsla({ onAbrir, version }: { onAbrir?: () => void; version: number }) {
+export function LluviaIsla({ onAbrir, version, onVerPronostico, pronosticoAbierto = false, idPronostico }: {
+  onAbrir?: () => void;
+  version: number;
+  onVerPronostico?: () => void;
+  pronosticoAbierto?: boolean;
+  /** Id of the popover element, for `aria-controls`. */
+  idPronostico?: string;
+}) {
   const [alerta, setAlerta] = useState<AlertaLluvia | null>(null);
   const [error, setError] = useState(false);
 
@@ -43,7 +51,17 @@ export function LluviaIsla({ onAbrir, version }: { onAbrir?: () => void; version
   return (
     <div data-alerta-activa={String(activa)} className={`${ISLA} max-w-full ${activa ? ISLA_ACTIVA : ISLA_NEUTRA}`}>
       {contenido}
-      {onAbrir && (
+      {onVerPronostico ? (
+        <button
+          type="button"
+          onClick={onVerPronostico}
+          aria-expanded={pronosticoAbierto}
+          aria-controls={idPronostico}
+          className={`h-7 shrink-0 rounded-full px-3 text-[12.5px] font-semibold ${activa ? "bg-[var(--a-aviso)]/20 text-[var(--a-tinta-aviso)] hover:bg-[var(--a-aviso)]/30" : "bg-[var(--a-hover)] text-[var(--a-texto)] hover:bg-[var(--a-hover)]"}`}
+        >
+          Ver pronóstico
+        </button>
+      ) : onAbrir && (
         <button
           type="button"
           onClick={onAbrir}

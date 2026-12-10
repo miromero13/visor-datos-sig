@@ -1,6 +1,7 @@
-import type { Map as GLMap, LineLayerSpecification } from "maplibre-gl";
+import type { CircleLayerSpecification, LayerSpecification, LineLayerSpecification, Map as GLMap, SymbolLayerSpecification } from "maplibre-gl";
 import { COLOR_CATEGORIA, COLOR_SIN_CATEGORIA } from "@/Application/Services/alertaPublic";
 import { emptyFeatureCollection, upsertGeoJson } from "./overlays";
+import { formaIncidente, idSimbolo, registrarSimbolosSala, varianteIncidente } from "./salaSimbolos";
 
 /** MapLibre layers of Alerta Cruceña (public map and Sala de situación). */
 
@@ -153,5 +154,131 @@ export function aplicarVisibilidadSala(map: GLMap, visibles: Record<GrupoCapaSal
   for (const capa of capas) {
     const grupo = (Object.keys(PREFIJO_CAPA_SALA) as GrupoCapaSala[]).find((g) => PREFIJO_CAPA_SALA[g].some((prefijo) => capa.id.startsWith(prefijo)));
     if (grupo) map.setLayoutProperty(capa.id, "visibility", visibles[grupo] ? "visible" : "none");
+  }
+}
+
+/* ---------- T54 (S29, design 01): symbols by incident type, animations, panel layers, hovered segment ---------- */
+
+/** Accent of the Sala (design 01 `--accent`): pending outline, pulse and flash. */
+export const COLOR_SALA_ACENTO = "#5fd4e6";
+export const FUENTE_SALA_SIMBOLOS = "sala-incidentes-simbolos";
+/** Expanding ring under each pending report (animated by `AnimacionesSala`; hidden with reduced motion). */
+export const CAPA_SALA_PULSO = "sala-incidentes-simbolos-pulso";
+/** White ring around the selected report. */
+export const CAPA_SALA_SELECCION = "sala-incidentes-simbolos-seleccion";
+/** Resting symbols: shape by type, fill by state. */
+export const CAPA_SALA_SIMBOLOS = "sala-incidentes-simbolos-icono";
+/** The report that just arrived, while it drops into place (empty filter otherwise). */
+export const CAPA_SALA_CAIDA = "sala-incidentes-simbolos-caida";
+export const FUENTE_SALA_DESTELLO = "sala-incidentes-destello";
+export const CAPA_SALA_DESTELLO = "sala-incidentes-destello-circle";
+export const FUENTE_SALA_DIBUJO = "sala-restricciones-dibujo";
+/** Restrictions that were just activated, drawn thick and settling onto the resting restriction layer. */
+export const CAPA_SALA_DIBUJO = "sala-restricciones-dibujo-line";
+export const FUENTE_TRAMO_RESALTADO = "sala-tramo-hover";
+export const CAPA_TRAMO_RESALTADO = "sala-tramo-hover-line";
+
+type CapaSinFuente = Omit<SymbolLayerSpecification, "source">;
+function agregarCapa(map: GLMap, fuente: string, capa: CapaSinFuente) {
+  if (!map.getLayer(capa.id)) map.addLayer({ ...capa, source: fuente } as LayerSpecification);
+}
+
+const disposicionSimbolo = { "icon-image": ["get", "icono"], "icon-allow-overlap": true, "icon-ignore-placement": true } as unknown as SymbolLayerSpecification["layout"];
+
+/**
+ * Team map with design 01 symbols (T54): ○ anegada, □ sumidero, ◇ canal, △ bloqueada (circle for other types); pending
+ * reports outlined, validated filled. Same `sala-incidentes` prefix as `dibujarIncidentesSala`, so the «Reportes» layer
+ * switch covers both. Registers the generated icons first (a style change drops them).
+ */
+export function dibujarIncidentesSimbolosSala(
+  map: GLMap,
+  items: Array<Puntual & { estado: string; tipo: string | null; codigoTipo?: string | null }>,
+  seleccionado: string | null,
+) {
+  registrarSimbolosSala(map);
+  upsertGeoJson(map, FUENTE_SALA_SIMBOLOS, {
+    type: "FeatureCollection",
+    features: items.map((item) => {
+      const forma = formaIncidente(item.codigoTipo ?? item.tipo);
+      const variante = varianteIncidente(item.estado);
+      return punto(item, { estado: item.estado, forma, variante, icono: idSimbolo(forma, variante), pendiente: variante === "pendiente", seleccionado: item.id === seleccionado });
+    }),
+  }, [
+    {
+      id: CAPA_SALA_PULSO,
+      type: "circle",
+      filter: ["==", ["get", "pendiente"], true],
+      paint: { "circle-radius": 5, "circle-opacity": 0, "circle-stroke-color": COLOR_SALA_ACENTO, "circle-stroke-width": 1, "circle-stroke-opacity": 0.8 },
+    } as Omit<CircleLayerSpecification, "source">,
+    {
+      id: CAPA_SALA_SELECCION,
+      type: "circle",
+      filter: ["==", ["get", "seleccionado"], true],
+      paint: { "circle-radius": 10, "circle-opacity": 0, "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.4 },
+    } as Omit<CircleLayerSpecification, "source">,
+  ]);
+  agregarCapa(map, FUENTE_SALA_SIMBOLOS, { id: CAPA_SALA_SIMBOLOS, type: "symbol", layout: disposicionSimbolo });
+  agregarCapa(map, FUENTE_SALA_SIMBOLOS, { id: CAPA_SALA_CAIDA, type: "symbol", filter: ["==", ["get", "id"], ""], layout: disposicionSimbolo });
+  if (!map.getSource(FUENTE_SALA_DESTELLO)) dibujarDestellosSala(map, []);
+}
+
+/** Points to flash (one feature per flash, `color` property); empty clears them. */
+export function dibujarDestellosSala(map: GLMap, puntos: Array<{ lat: number; lon: number; color: string }>) {
+  upsertGeoJson(map, FUENTE_SALA_DESTELLO, {
+    type: "FeatureCollection",
+    features: puntos.map((p) => ({ type: "Feature", geometry: { type: "Point", coordinates: [p.lon, p.lat] }, properties: { color: p.color } })),
+  }, [
+    {
+      id: CAPA_SALA_DESTELLO,
+      type: "circle",
+      paint: { "circle-radius": 3.2, "circle-opacity": 0, "circle-stroke-color": ["coalesce", ["get", "color"], COLOR_SALA_ACENTO] as unknown as string, "circle-stroke-width": 1.5, "circle-stroke-opacity": 0 },
+    },
+  ]);
+}
+
+/** Restrictions being drawn in (ones without geometry are skipped); null or empty clears the overlay. */
+export function dibujarRestriccionesNuevas(map: GLMap, restricciones: Array<{ idTramo: number; tipo: string; geometria?: GeoJSON.LineString | null }> | null) {
+  upsertGeoJson(map, FUENTE_SALA_DIBUJO, {
+    type: "FeatureCollection",
+    features: (restricciones ?? []).flatMap((r): GeoJSON.Feature[] => (r.geometria ? [{ type: "Feature", geometry: r.geometria, properties: { idTramo: r.idTramo, tipo: r.tipo } }] : [])),
+  }, [
+    { id: CAPA_SALA_DIBUJO, type: "line", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": colorRestriccion, "line-width": 16, "line-opacity": 0.4 } },
+  ]);
+}
+
+/** The segment under the pointer (design 01 `.tramo-hl`); null clears it. */
+export function dibujarTramoResaltado(map: GLMap, geometria: GeoJSON.LineString | GeoJSON.MultiLineString | null) {
+  upsertGeoJson(map, FUENTE_TRAMO_RESALTADO, geometria ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: geometria, properties: {} }] } : emptyFeatureCollection, [
+    { id: CAPA_TRAMO_RESALTADO, type: "line", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#d8f3f8", "line-width": 5, "line-opacity": 0.85 } },
+  ]);
+}
+
+/**
+ * Rows of the Sala «Capas» panel (design 01 `LAYERS`), in order. Analysis rows reuse the layers of `analisisLayers.ts`;
+ * `cuadrillas` owns the `sala-cuadrillas` layers (crews en turno, C7) even before they are drawn; Sentinel rows own the
+ * raster layers published on maps.devhooh.com (D4), shown only when such a source exists.
+ */
+export const CAPAS_PANEL_SALA = ["reportes", "restricciones", "cuadrillas", "servicios", "susceptibilidad", "concentracion", "accesibilidad", "sentinel2", "sentinel1"] as const;
+export type CapaPanelSala = (typeof CAPAS_PANEL_SALA)[number];
+
+export const PREFIJO_CAPA_PANEL_SALA: Record<CapaPanelSala, string[]> = {
+  reportes: ["sala-incidentes"],
+  restricciones: ["sala-restricciones"],
+  cuadrillas: ["sala-cuadrillas"],
+  servicios: ["analisis-servicios"],
+  susceptibilidad: ["analisis-susceptibilidad"],
+  concentracion: ["analisis-concentracion"],
+  accesibilidad: ["analisis-accesibilidad"],
+  sentinel2: ["sentinel-2"],
+  sentinel1: ["sentinel-1"],
+};
+
+/** Shows or hides the style layers of each panel row given; rows not given, and layers of no row, are left as they are. */
+export function aplicarVisibilidadCapasSala(map: GLMap, visibles: Partial<Record<CapaPanelSala, boolean>>): void {
+  const capas = (typeof map.getStyle === "function" ? map.getStyle() : undefined)?.layers ?? [];
+  const filas = (Object.keys(visibles) as CapaPanelSala[]).filter((c) => typeof visibles[c] === "boolean" && PREFIJO_CAPA_PANEL_SALA[c]);
+  for (const capa of capas) {
+    const fila = filas.find((c) => PREFIJO_CAPA_PANEL_SALA[c].some((prefijo) => capa.id.startsWith(prefijo)));
+    if (fila) map.setLayoutProperty(capa.id, "visibility", visibles[fila] ? "visible" : "none");
   }
 }

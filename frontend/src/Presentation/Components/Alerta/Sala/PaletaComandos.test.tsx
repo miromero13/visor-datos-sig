@@ -54,11 +54,11 @@ describe("PaletaComandos", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("shows only the actions with an empty query and focuses the combobox", () => {
+  it("shows the actions and the pending reports with an empty query and focuses the combobox", () => {
     montar();
     const input = screen.getByRole("combobox", { name: "Buscar o ejecutar" });
     expect(document.activeElement).toBe(input);
-    expect(grupos()).toEqual(["Acciones"]);
+    expect(grupos()).toEqual(["Acciones", "Reportes pendientes"]);
     expect(opciones("Acciones")).toEqual(["Mostrar u ocultar capasL", "Ver atajos de teclado?"]);
     expect(input.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[0].id);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -67,12 +67,12 @@ describe("PaletaComandos", () => {
   it("filters actions by label and incidents by code, type, category or description without accents", () => {
     montar();
     buscar("ac-0012");
-    expect(grupos()).toEqual(["Incidentes"]);
-    expect(opciones("Incidentes")[0]).toContain("AC-0012");
+    expect(grupos()).toEqual(["Reportes pendientes"]);
+    expect(opciones("Reportes pendientes")[0]).toContain("AC-0012");
     buscar("anegacion");
-    expect(grupos()).toEqual(["Incidentes"]);
+    expect(grupos()).toEqual(["Reportes pendientes"]);
     buscar("TOBILLO");
-    expect(opciones("Incidentes")[0]).toContain("AC-0012");
+    expect(opciones("Reportes pendientes")[0]).toContain("AC-0012");
     buscar("atajos");
     expect(grupos()).toEqual(["Acciones"]);
     expect(opciones("Acciones")).toEqual(["Ver atajos de teclado?"]);
@@ -84,7 +84,7 @@ describe("PaletaComandos", () => {
     expect(grupos()).toEqual(["Órdenes"]);
     expect(opciones("Órdenes")[0]).toContain("AC-0040");
     buscar("ac-0040");
-    expect(grupos()).toEqual(["Incidentes", "Órdenes"]);
+    expect(grupos()).toEqual(["Reportes pendientes", "Órdenes"]);
   });
 
   it("shows no orders when they are not loaded", async () => {
@@ -136,7 +136,7 @@ describe("PaletaComandos", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     buscar("aven");
     expect(fetchMock).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByRole("group", { name: "Lugares" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("group", { name: "Barrios" })).toBeTruthy());
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const url = new URL(fetchMock.mock.calls[0][0]);
     expect(url.origin + url.pathname).toBe("https://maps.devhooh.com/photon/api");

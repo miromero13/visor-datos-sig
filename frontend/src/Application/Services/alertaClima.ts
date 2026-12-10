@@ -99,3 +99,53 @@ export function textoLluvia(a: Pick<AlertaLluvia, "lluviaObservadaMm" | "precipi
 
 export const textoUmbral = (a: Pick<AlertaLluvia, "umbralMm" | "fuenteUmbral">) =>
   a.umbralMm === null ? null : `Umbral: ${mm(a.umbralMm)}${a.fuenteUmbral ? ` · fuente: ${a.fuenteUmbral}` : ""}`;
+
+/**
+ * Hourly rain series of the pilot area (C4 `GET /api/public/clima/pronostico`, S30; T54): the last 6 observed hours and
+ * the next 12 forecast hours as persisted from Open-Meteo. `umbralMmHora` is null until calibrated; `horas` is empty if
+ * Open-Meteo was never polled. Nothing is filled in here.
+ */
+export interface HoraLluvia { hora: string; precipitacionMm: number; observada: boolean }
+export interface PronosticoLluvia { generadoEn: string; fuente: string; umbralMmHora: number | null; horas: HoraLluvia[] }
+
+const FALLO_PRONOSTICO = "No pudimos cargar el pronóstico de lluvia. Volvé a intentar en unos minutos.";
+
+export async function getPronosticoLluvia(signal?: AbortSignal): Promise<PronosticoLluvia> {
+  const response = await fetch(apiUrl("/api/public/clima/pronostico"), { signal });
+  if (!response.ok) throw await problem(response, FALLO_PRONOSTICO);
+  return ((await response.json()) as { data: PronosticoLluvia }).data;
+}
+
+export interface BarraLluvia {
+  hora: string;
+  /** Hour of day in Santa Cruz (America/La_Paz): «16». */
+  etiqueta: string;
+  mm: number;
+  observada: boolean;
+  /** Height in % of the chart (at least 2 so a dry hour is still visible). */
+  altura: number;
+  /** At or over the calibrated threshold; never without one. */
+  sobreUmbral: boolean;
+  /** Spoken text: «16:00 · 9,6 mm previstos». */
+  texto: string;
+}
+
+const horaDelDia = new Intl.DateTimeFormat("es-BO", { timeZone: "America/La_Paz", hour: "2-digit", hourCycle: "h23" });
+
+/** Bars of the forecast popover (design 01 `#fbars`): scaled to the highest of rain and threshold, threshold line in %. */
+export function barrasPronostico(p: PronosticoLluvia): { barras: BarraLluvia[]; escalaMm: number; umbralPorcentaje: number | null } {
+  const escalaMm = Math.max(p.umbralMmHora ?? 0, ...p.horas.map((h) => h.precipitacionMm), 1);
+  const barras = p.horas.map((h): BarraLluvia => {
+    const etiqueta = horaDelDia.format(new Date(h.hora)).padStart(2, "0");
+    return {
+      hora: h.hora,
+      etiqueta,
+      mm: h.precipitacionMm,
+      observada: h.observada,
+      altura: Math.max(2, (h.precipitacionMm / escalaMm) * 100),
+      sobreUmbral: p.umbralMmHora !== null && h.precipitacionMm >= p.umbralMmHora,
+      texto: `${etiqueta}:00 · ${mm(h.precipitacionMm)} ${h.observada ? "observados" : "previstos"}`,
+    };
+  });
+  return { barras, escalaMm, umbralPorcentaje: p.umbralMmHora === null ? null : (p.umbralMmHora / escalaMm) * 100 };
+}
