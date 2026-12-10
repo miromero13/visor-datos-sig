@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/Presentation/Components/ui/button";
 import { Card } from "@/Presentation/Components/ui/card";
@@ -7,6 +7,7 @@ import { GoogleSignInButton } from "@/Presentation/Components/GoogleSignInButton
 import { useCuentaAlerta } from "@/Presentation/Hooks/useCuentaAlerta";
 import { SalaDeSituacion } from "@/Presentation/Components/Alerta/Sala/SalaDeSituacion";
 import { googleClientId } from "@/Infrastructure/Google/googleIdentity";
+import { precargarMapa } from "@/Infrastructure/Maps/mapServer";
 
 const rolesDelEquipo = ["Validador", "Cuadrilla", "Administrador"];
 // Mesa de escenarios (PT-64): its own chunk, with alerta-core in WebAssembly loaded only there.
@@ -28,6 +29,8 @@ export function PanelPage({ googleClientId: clientId = googleClientId(), vista =
   const [pending, setPending] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleted, setDeleted] = useState(false);
+  // The Sala uses the dark map-server style: warm it up while the session check runs (T41d).
+  useEffect(() => { void precargarMapa("dark"); }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>, action: (login: string, password: string) => Promise<boolean>) {
     event.preventDefault();

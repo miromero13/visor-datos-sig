@@ -10,6 +10,13 @@ vi.mock("@/Presentation/Components/Alerta/Sala/SalaDeSituacion", () => ({
   SalaDeSituacion: ({ children }: { children: React.ReactNode }) => <div data-testid="sala">{children}</div>,
 }));
 
+// Map warm-up (T41d): spied so the session-check fetch sequences below stay untouched.
+const precargarMapa = vi.hoisted(() => vi.fn(async (_theme?: string) => undefined));
+vi.mock("@/Infrastructure/Maps/mapServer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/Infrastructure/Maps/mapServer")>()),
+  precargarMapa,
+}));
+
 const validador = { id: "c1", email: "luis@example.com", nombre: "Luis", roles: ["Ciudadano", "Validador"], estado: "Activa", vinculadaLocal: false };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -25,6 +32,20 @@ afterEach(() => {
 });
 
 describe("PanelPage (/panel)", () => {
+  it("warms up the dark map-server style while the session check is still running", async () => {
+    precargarMapa.mockClear();
+    let resolveSession: (response: Response) => void = () => undefined;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { resolveSession = resolve; })));
+    renderPanel({ withGoogle: false });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Verificando sesión…");
+    expect(precargarMapa).toHaveBeenCalledTimes(1);
+    expect(precargarMapa).toHaveBeenCalledWith("dark");
+    resolveSession(json(200, { data: { cuenta: validador } }));
+    expect(await screen.findByTestId("sala")).toBeInTheDocument();
+    expect(precargarMapa).toHaveBeenCalledTimes(1);
+  });
+
   it("offers Google and the local team account and signs in with the local account", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(json(401, {}))

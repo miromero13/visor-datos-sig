@@ -1,4 +1,5 @@
 import type { StyleSpecification } from "maplibre-gl";
+import type { Protocol } from "pmtiles";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 
 /** Self-hosted map server (PMTiles base map, styles, OSRM and Photon). Consumed as-is. */
@@ -33,16 +34,27 @@ export function basemapStyle(id: BasemapId): string | StyleSpecification {
   return id === "none" ? blankStyle : mapStyleUrl(id);
 }
 
-let protocolReady: Promise<void> | null = null;
+/** The single pmtiles:// protocol registered in MapLibre; the warm-up adds its archives here so the map reuses them. */
+let protocolReady: Promise<Protocol> | null = null;
+/** One shared MapLibre import, so the warm-up and the map never start two concurrent loads. */
+let maplibreReady: Promise<typeof import("maplibre-gl")> | null = null;
 
 /** Loads MapLibre once, with its bundled worker and the pmtiles:// protocol the map-server styles use. */
 export async function loadMapLibre() {
-  const maplibre = await import("maplibre-gl");
+  if (!maplibreReady) {
+    maplibreReady = import("maplibre-gl").catch((error) => {
+      maplibreReady = null;
+      throw error;
+    });
+  }
+  const maplibre = await maplibreReady;
   if (!protocolReady) {
     protocolReady = import("pmtiles").then(({ Protocol }) => {
       // Vite prebundles the main module; explicitly bundle its ESM worker too.
       maplibre.setWorkerUrl(workerUrl);
-      maplibre.addProtocol("pmtiles", new Protocol({ metadata: true }).tile);
+      const protocol = new Protocol({ metadata: true });
+      maplibre.addProtocol("pmtiles", protocol.tile);
+      return protocol;
     }).catch((error) => {
       protocolReady = null;
       throw error;
@@ -50,4 +62,58 @@ export async function loadMapLibre() {
   }
   await protocolReady;
   return maplibre;
+}
+
+const PMTILES_PREFIX = "pmtiles://";
+const precargas = new Map<MapTheme, Promise<void>>();
+const archivosPrecargados = new Set<string>();
+
+function preconectar(origin: string) {
+  if (typeof document === "undefined") return;
+  const existe = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="preconnect"]'))
+    .some((link) => link.getAttribute("href") === origin);
+  if (existe) return;
+  const link = document.createElement("link");
+  link.rel = "preconnect";
+  link.href = origin;
+  link.setAttribute("crossorigin", "");
+  document.head.appendChild(link);
+}
+
+async function precargar(theme: MapTheme) {
+  preconectar(mapServerUrl());
+  // MapLibre, the pmtiles protocol and the style download in parallel instead of one after the other.
+  const protocol = loadMapLibre().then(() => protocolReady!);
+  protocol.catch(() => { /* the map retries on its own */ });
+  const [respuesta, { PMTiles }] = await Promise.all([fetch(mapStyleUrl(theme)), import("pmtiles")]);
+  if (!respuesta.ok) return;
+  const style = (await respuesta.json()) as Partial<StyleSpecification>;
+  const urls = Object.values(style.sources ?? {})
+    .map((source) => (source as { url?: unknown }).url)
+    .filter((url): url is string => typeof url === "string" && url.startsWith(PMTILES_PREFIX))
+    .map((url) => url.slice(PMTILES_PREFIX.length));
+  await Promise.all(urls.filter((url) => !archivosPrecargados.has(url)).map(async (url) => {
+    archivosPrecargados.add(url);
+    const archivo = new PMTiles(url);
+    // Header + root directory start now and land in the archive's cache before the map asks for them.
+    const cabecera = archivo.getHeader();
+    cabecera.catch(() => { /* the map requests it again */ });
+    const registrado = await protocol;
+    if (!registrado.get(url)) registrado.add(archivo);
+    await cabecera;
+  }));
+}
+
+/**
+ * Warms up the map before it mounts (T41d): preconnects to the map server, loads MapLibre with its pmtiles:// protocol
+ * and, from the style, registers each PMTiles archive on that same protocol with its header already requested. Once per
+ * theme; every failure is swallowed so the map then loads normally.
+ */
+export function precargarMapa(theme: MapTheme = "bright"): Promise<void> {
+  let precarga = precargas.get(theme);
+  if (!precarga) {
+    precarga = precargar(theme).catch(() => undefined);
+    precargas.set(theme, precarga);
+  }
+  return precarga;
 }

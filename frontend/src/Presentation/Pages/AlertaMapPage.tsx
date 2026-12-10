@@ -14,6 +14,7 @@ import { usePublicIncidents } from "@/Presentation/Hooks/usePublicIncidents";
 import { SANTA_CRUZ_CENTER } from "@/Infrastructure/Maps/photon";
 import { CAPA_INCIDENTES, dibujarIncidentesPublicos, dibujarRuta } from "@/Infrastructure/Maps/alertaLayers";
 import { geometryBounds } from "@/Infrastructure/Maps/overlays";
+import { precargarMapa } from "@/Infrastructure/Maps/mapServer";
 
 const COLOR_RUTA = "#2563EB";
 const PublicAccessibilityPanel = lazy(() => import("@/Presentation/Components/Alerta/PublicAccessibilityPanel"));
@@ -35,6 +36,7 @@ export function AlertaMapPage() {
   const mapRef = useRef<GLMap | null>(null);
   const eligiendoRef = useRef(eligiendo);
   eligiendoRef.current = eligiendo;
+  useEffect(() => { void precargarMapa("bright"); }, []);
 
   const { map, error: mapError, styleVersion } = useBaseMap(containerRef, {
     center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat],
