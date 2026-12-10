@@ -26,8 +26,10 @@ import com.visordatossig.alerta.offline.OfflineRouteFallback
 import com.visordatossig.alerta.route.LatLon
 import com.visordatossig.alerta.route.Place
 import com.visordatossig.alerta.route.RouteFormat
+import com.visordatossig.alerta.route.RouteMessages
 import com.visordatossig.alerta.route.RouteOutcome
 import com.visordatossig.alerta.route.RouteRepository
+import com.visordatossig.alerta.route.withOfflineOrOsrmFallback
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -70,6 +72,9 @@ data class NavUi(
     val incidentAlert: String? = null,
     /** Sin conexión con la API: se sigue con la última ruta («Sin conexión: sin datos en vivo»). */
     val offline: Boolean = false,
+    /** Ruta calculada fuera de la cobertura de incidentes (origen/destino fuera del grafo o API sin respuesta). */
+    val withoutIncidentCoverage: Boolean = false,
+    val coverageWarning: String? = null,
     /** Aviso de un solo uso («Recalculando: hay un corte confirmado en tu ruta»). */
     val notice: String? = null,
     val rerouting: Boolean = false,
@@ -113,6 +118,7 @@ class NavegacionViewModel @Inject constructor(
     private var course: Double? = null
     private var nearby: List<PublicIncident> = emptyList()
     private val spokenIncidents = HashSet<String>()
+    private val seenRouteIncidents = HashSet<String>()
     private var detector = OffRouteDetector()
     private var policy = ReroutePolicy()
     private var announcements = Announcements()
@@ -130,11 +136,19 @@ class NavegacionViewModel @Inject constructor(
         course = null
         nearby = emptyList()
         spokenIncidents.clear()
+        seenRouteIncidents.clear()
         detector = OffRouteDetector()
         policy = ReroutePolicy()
         announcements = Announcements()
         val previous = _ui.value
-        _ui.value = NavUi(active = true, destination = destination, muted = previous.muted, camera = CameraState(previous.camera.mode))
+        _ui.value = NavUi(
+            active = true,
+            destination = destination,
+            withoutIncidentCoverage = found.withoutIncidentCoverage,
+            coverageWarning = found.coverageWarning,
+            muted = previous.muted,
+            camera = CameraState(previous.camera.mode),
+        )
         refresh(found.geometry.firstOrNull() ?: LatLon(destination.lat, destination.lon), null)
         startLoop()
     }
@@ -338,16 +352,28 @@ class NavegacionViewModel @Inject constructor(
         }
         if (route !== current) return
         val hits = IncidentsOnRoute.match(nearby, current.line, from)
+        val hasNewHit = hits.any { seenRouteIncidents.add(it.incident.id) }
         val now = clock.millis()
-        if (policy.canRequest(now, offRoute = false) && routeLock.tryLock()) {
+        if (policy.canRequest(now, offRoute = hasNewHit) && routeLock.tryLock()) {
             try {
                 policy.onRequest(now)
-                when (val outcome = fetchRoute(origin)) {
+                when (val outcome = fetchRoute(origin, preferGraph = hits.isNotEmpty())) {
                     is NavFetch.Found -> if (route === current) {
                         val reason = RouteSwitch.decide(current.line, from, hits, outcome.route)
                         if (reason != null) {
                             speak(Instructions.REROUTE_CUT)
                             switchTo(outcome.route, notice = Instructions.REROUTE_CUT)
+                        } else if (current.withoutIncidentCoverage != outcome.route.withoutIncidentCoverage) {
+                            route = current.copy(
+                                withoutIncidentCoverage = outcome.route.withoutIncidentCoverage,
+                                coverageWarning = outcome.route.coverageWarning,
+                            )
+                            _ui.update {
+                                it.copy(
+                                    withoutIncidentCoverage = outcome.route.withoutIncidentCoverage,
+                                    coverageWarning = outcome.route.coverageWarning,
+                                )
+                            }
                         }
                     }
                     is NavFetch.Failed -> Unit
@@ -374,9 +400,17 @@ class NavegacionViewModel @Inject constructor(
     private fun switchTo(next: NavRoute, notice: String?) {
         route = next
         along = null
+        seenRouteIncidents.clear()
         detector.reset()
         announcements = Announcements()
-        _ui.update { it.copy(offRoute = false, notice = notice) }
+        _ui.update {
+            it.copy(
+                offRoute = false,
+                notice = notice,
+                withoutIncidentCoverage = next.withoutIncidentCoverage,
+                coverageWarning = next.coverageWarning,
+            )
+        }
         refresh(lastFix?.point ?: next.line.points.first(), lastFix?.speedMps)
     }
 
@@ -386,11 +420,11 @@ class NavegacionViewModel @Inject constructor(
         data class Failed(val message: String?) : NavFetch
     }
 
-    /** `POST /api/rutas` desde [origin] (con maniobras); sin API, el equipo calcula en el teléfono. */
-    private suspend fun fetchRoute(origin: LatLon, target: LatLon? = null): NavFetch {
+    /** `POST /api/rutas` desde [origin] (con maniobras); sin API, intenta motor Rust local y si no, OSRM sin cobertura. */
+    private suspend fun fetchRoute(origin: LatLon, target: LatLon? = null, preferGraph: Boolean = false): NavFetch {
         val destination = target ?: route?.destination ?: return NavFetch.Failed(null)
-        val online = routes.route(origin, destination, steps = true)
-        val outcome = if (online is RouteOutcome.Error && online.unreachable) offline.route(origin, destination) ?: online else online
+        val outcome = routes.route(origin, destination, steps = true, preferGraph = preferGraph)
+            .withOfflineOrOsrmFallback(origin, destination, offline)
         val now = clock.millis()
         return when (outcome) {
             is RouteOutcome.Found -> {
@@ -403,7 +437,8 @@ class NavegacionViewModel @Inject constructor(
                 if (outcome.unreachable && outcome.status == null) _ui.update { it.copy(offline = true) }
                 NavFetch.Failed(if (outcome.status == 429 || outcome.unreachable) null else Instructions.NO_ROUTE)
             }
-            is RouteOutcome.NoRoute, is RouteOutcome.OutsideNetwork -> NavFetch.Failed(Instructions.NO_ROUTE)
+            is RouteOutcome.NoRoute -> NavFetch.Failed(Instructions.NO_ROUTE)
+            is RouteOutcome.OutsideNetwork -> NavFetch.Failed(RouteMessages.outsideNetwork(outcome.point))
         }
     }
 
@@ -411,12 +446,22 @@ class NavegacionViewModel @Inject constructor(
         val line = RouteLine(found.geometry)
         val maneuvers = found.maneuvers.ifEmpty { GeometryManeuvers.derive(line) }
         val source = if (found.maneuvers.isEmpty()) ManeuverSource.Geometry else found.maneuverSource ?: ManeuverSource.Geometry
-        return NavRoute(line, maneuvers, found.durationS, found.motor, destination, source, found.osrmUnavailable)
+        return NavRoute(
+            line = line,
+            maneuvers = maneuvers,
+            durationS = found.durationS,
+            motor = found.motor,
+            destination = destination,
+            source = source,
+            osrmUnavailable = found.osrmUnavailable,
+            withoutIncidentCoverage = found.withoutIncidentCoverage,
+            coverageWarning = found.coverageWarning,
+        )
     }
 
     companion object {
-        /** Chequeo en vivo de incidentes y de la ruta de la API (entre 30 y 60 s, S26). */
-        const val LIVE_INTERVAL_MS = 45_000L
+        /** Chequeo en vivo de incidentes y de la ruta de la API (15 s para reaccionar rápido a cortes nuevos). */
+        const val LIVE_INTERVAL_MS = 15_000L
         /** Margen de la caja de incidentes alrededor de la ruta que falta. */
         const val BBOX_PAD_M = 100.0
         /** Dos pedidos de chequeo dentro de este tiempo (volver a la app y red recuperada) cuentan como uno. */

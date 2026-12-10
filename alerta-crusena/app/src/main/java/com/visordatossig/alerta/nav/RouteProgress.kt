@@ -15,6 +15,8 @@ data class NavRoute(
     val destination: LatLon,
     val source: ManeuverSource,
     val osrmUnavailable: Boolean = false,
+    val withoutIncidentCoverage: Boolean = false,
+    val coverageWarning: String? = null,
 )
 
 /**

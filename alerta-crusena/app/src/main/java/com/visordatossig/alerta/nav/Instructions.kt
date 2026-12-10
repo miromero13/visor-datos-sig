@@ -9,6 +9,7 @@ object Instructions {
     const val REROUTE_CUT = "Recalculando: hay un corte confirmado en tu ruta"
     const val REROUTE = "Recalculando la ruta"
     const val OFFLINE = "Sin conexión: sin datos en vivo"
+    const val NO_COVERAGE = "Sin cobertura de incidentes: ruta sin aviso de cortes"
     const val NO_ROUTE = "No hay una ruta segura desde acá ahora. Seguimos con la última ruta."
 
     /** Desde acá se habla en km (975 m ya se redondea a «1 km»). */

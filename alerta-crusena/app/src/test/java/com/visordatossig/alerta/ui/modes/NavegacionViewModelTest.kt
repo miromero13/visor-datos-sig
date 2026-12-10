@@ -19,6 +19,7 @@ import com.visordatossig.alerta.network.apiRetrofit
 import com.visordatossig.alerta.offline.OfflineRouteFallback
 import com.visordatossig.alerta.route.LatLon
 import com.visordatossig.alerta.route.Place
+import com.visordatossig.alerta.route.RouteMessages
 import com.visordatossig.alerta.route.RouteOutcome
 import com.visordatossig.alerta.route.RouteRepository
 import com.visordatossig.alerta.testing.MainDispatcherRule
@@ -221,7 +222,7 @@ class NavegacionViewModelTest {
     }
 
     @Test
-    fun atMostOneRouteRequestEvery30Seconds() {
+    fun atMostOneRouteRequestEvery15SecondsWithoutNewIncidents() {
         routes.on("GET", "/api/public/incidentes", incidentes())
         routes.on("POST", "/api/rutas", grafo(L))
         val vm = started()
@@ -231,12 +232,57 @@ class NavegacionViewModelTest {
         check(vm)
         assertEquals(1, posts())
         assertEquals(2, incidentGets())
-        clock.ms = t0 + 30_000
+        clock.ms = t0 + 15_000
         check(vm)
         assertEquals(2, posts())
         // La misma geometría: no se cambia ni se anuncia nada.
         assertEquals(L, vm.ui.value.route)
         assertNull(vm.ui.value.notice)
+    }
+
+    @Test
+    fun aNewIncidentOnTheRouteRequestsGraphImmediatelyAt10Seconds() {
+        val detour = listOf(A, offset(A, 0.0, 200.0), C)
+        routes.on("GET", "/api/public/incidentes", incidentes(), incidentes(B))
+        routes.on("POST", "/api/rutas", grafo(L), grafo(detour))
+        val vm = started()
+        vm.drainSpeech()
+
+        check(vm)
+        assertEquals(1, posts())
+        // A los 10 s aparece un incidente nuevo sobre la ruta: recalcula sin esperar los 15 s y pide preferirGrafo.
+        clock.ms = t0 + 10_000
+        check(vm)
+        assertEquals(2, posts())
+        val lastPost = routes.requests.last { it.method == "POST" && it.path == "/api/rutas" }
+        val body = ApiJson.parseToJsonElement(lastPost.body.readUtf8()).jsonObject
+        assertEquals("true", body["preferirGrafo"]!!.jsonPrimitive.content)
+        assertEquals(detour, vm.ui.value.route)
+    }
+
+    @Test
+    fun outOfCoverageRouteShowsCoverageWarningWithoutFailingNavigation() {
+        val outOfCoverage = found.copy(
+            withoutIncidentCoverage = true,
+            coverageWarning = RouteMessages.outsideCoverage("destino"),
+        )
+        val vm = viewModel().also { it.start(casa, outOfCoverage) }
+
+        assertTrue(vm.ui.value.active)
+        assertTrue(vm.ui.value.withoutIncidentCoverage)
+        assertEquals(RouteMessages.outsideCoverage("destino"), vm.ui.value.coverageWarning)
+    }
+
+    @Test
+    fun outsideNetworkWithoutOsrmReportsSpecificOutsideNetworkMessage() {
+        routes.on("POST", "/api/rutas", MockResponse().setBody("""{"data":{"motor":"grafo","resultado":"FueraDeRed","fechaInstantaneaOsm":null,"ruta":null,"punto":"origen","nearest_cm":45000},"meta":{}}"""))
+        val vm = started()
+        val trabajo = Place("lugar:3", "Lejos", offset(A, 0.0, -500.0).lat, offset(A, 0.0, -500.0).lon)
+
+        vm.changeDestination(trabajo)
+
+        val ui = vm.ui.awaitValue { it.notice == RouteMessages.outsideNetwork("origen") }
+        assertEquals(RouteMessages.outsideNetwork("origen"), ui.notice)
     }
 
     @Test

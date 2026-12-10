@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.ForkLeft
 import androidx.compose.material.icons.filled.ForkRight
 import androidx.compose.material.icons.filled.Merge
@@ -228,6 +229,7 @@ fun NavegacionScreen(
         ) {
             ManeuverBanner(ui)
             if (ui.offline) DriveAlert(Instructions.OFFLINE, Icons.Filled.CloudOff, danger = false)
+            if (ui.withoutIncidentCoverage) DriveAlert(ui.coverageWarning ?: Instructions.NO_COVERAGE, Icons.Filled.Info, danger = false)
             ui.incidentAlert?.let { DriveAlert(it, Icons.Filled.Warning, danger = true) }
             ui.notice?.let { DriveAlert(it, Icons.Filled.Navigation, danger = false) }
             hint?.let { DriveAlert(it, null, danger = false) }

@@ -50,12 +50,12 @@ class DriveRulesTest {
     }
 
     @Test
-    fun oneRouteRequestEvery30SecondsUnlessOffRoute() {
+    fun oneRouteRequestEvery15SecondsUnlessOffRoute() {
         val p = ReroutePolicy()
         assertTrue(p.canRequest(0, offRoute = false))
         p.onRequest(0)
-        assertFalse(p.canRequest(29_999, offRoute = false))
-        assertTrue(p.canRequest(30_000, offRoute = false))
+        assertFalse(p.canRequest(14_999, offRoute = false))
+        assertTrue(p.canRequest(15_000, offRoute = false))
         assertFalse(p.canRequest(9_999, offRoute = true))
         assertTrue(p.canRequest(10_000, offRoute = true))
     }

@@ -28,10 +28,16 @@ class OffRouteDetector(val thresholdM: Double = 40.0, val holdMs: Long = 8_000) 
 }
 
 /**
- * Límites de pedidos de ruta (S26): uno cada [minIntervalMs] en el chequeo en vivo; fuera de ruta, uno cada
- * [offRouteMinIntervalMs]. Un 429 hace esperar 30 s, 60 s, 120 s… hasta [maxBackoffMs], sin importar el motivo.
+ * Límites de pedidos de ruta (S26): uno cada [minIntervalMs] en el chequeo en vivo; fuera de ruta o ante un incidente
+ * nuevo en la ruta, uno cada [offRouteMinIntervalMs]. Un 429 hace esperar [baseBackoffMs], 2×, 4×… hasta
+ * [maxBackoffMs], sin importar el motivo.
  */
-class ReroutePolicy(val minIntervalMs: Long = 30_000, val offRouteMinIntervalMs: Long = 10_000, val maxBackoffMs: Long = 300_000) {
+class ReroutePolicy(
+    val minIntervalMs: Long = 15_000,
+    val offRouteMinIntervalMs: Long = 10_000,
+    val baseBackoffMs: Long = 30_000,
+    val maxBackoffMs: Long = 300_000,
+) {
     private var lastRequest: Long? = null
     private var blockedUntil: Long = Long.MIN_VALUE
     private var backoffMs: Long = 0
@@ -50,7 +56,7 @@ class ReroutePolicy(val minIntervalMs: Long = 30_000, val offRouteMinIntervalMs:
     }
 
     fun onRateLimited(nowMs: Long) {
-        backoffMs = if (backoffMs == 0L) minIntervalMs else minOf(backoffMs * 2, maxBackoffMs)
+        backoffMs = if (backoffMs == 0L) baseBackoffMs else minOf(backoffMs * 2, maxBackoffMs)
         blockedUntil = nowMs + backoffMs
     }
 
