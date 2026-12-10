@@ -206,9 +206,9 @@ las siete capas).
 Orden: 9 y 10 en paralelo; 11 después de 10; 12 y 13 después de 10 y 11; 14 y 16 en paralelo con 12; 15 cuando haya
 acceso; 17 según D6; 18 al final. Se despliega al cerrar 9, después de 12–13 y al final.
 
-### Decisiones de esta etapa
+### Decisiones de esta etapa (tomadas el 2026-12-10; se eligió la recomendación en las tres)
 
-| # | Decisión | Recomendación |
+| # | Decisión | Elegido |
 |---|---|---|
 | D5 | Fuente del barrio | Lugares OSM (`place=suburb/neighbourhood/quarter`) del mismo extracto que el grafo: misma fecha y licencia que la red vial, sin depender de una consulta externa por reporte. |
 | D6 | Mapa oscuro con vías marcadas | Ajustar en la Sala, al cargar, el grosor y color de las capas de vías y etiquetas de barrio del estilo `dark.json` (sin tocar el servidor de mapas). |
