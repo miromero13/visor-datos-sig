@@ -90,9 +90,17 @@ describe("/panel/admin role gate", () => {
     expect(pedidosAdmin()).toEqual([]);
   });
 
-  it("gives an administrator the five sections as tabs", async () => {
+  it("gives an administrator the seven sections as tabs", async () => {
     await abrirAdmin();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Entidades responsables", "Tipos de incidente", "Cuentas y roles", "Umbrales de lluvia", "Métricas"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Entidades responsables",
+      "Tipos de incidente",
+      "Servicios y puntos",
+      "Categorías de servicio",
+      "Cuentas y roles",
+      "Umbrales de lluvia",
+      "Métricas",
+    ]);
     expect(screen.getByRole("link", { name: "Volver a la Sala" })).toHaveAttribute("href", "/panel");
   });
 });

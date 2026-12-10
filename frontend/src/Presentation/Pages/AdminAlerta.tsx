@@ -1,15 +1,19 @@
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import type { CuentaAlerta } from "@/Application/Services/alertaAuth";
+import { CategoriasServicioAdmin } from "@/Presentation/Components/Alerta/Admin/CategoriasServicioAdmin";
 import { CuentasAdmin } from "@/Presentation/Components/Alerta/Admin/CuentasAdmin";
 import { EntidadesAdmin } from "@/Presentation/Components/Alerta/Admin/EntidadesAdmin";
 import { MetricasAdmin } from "@/Presentation/Components/Alerta/Admin/MetricasAdmin";
+import { ServiciosAdmin } from "@/Presentation/Components/Alerta/Admin/ServiciosAdmin";
 import { TiposIncidenteAdmin } from "@/Presentation/Components/Alerta/Admin/TiposIncidenteAdmin";
 import { UmbralesAdmin } from "@/Presentation/Components/Alerta/Admin/UmbralesAdmin";
 
 const PESTANAS = [
   { id: "entidades", nombre: "Entidades responsables" },
   { id: "tipos", nombre: "Tipos de incidente" },
+  { id: "servicios", nombre: "Servicios y puntos" },
+  { id: "categorias", nombre: "Categorías de servicio" },
   { id: "cuentas", nombre: "Cuentas y roles" },
   { id: "umbrales", nombre: "Umbrales de lluvia" },
   { id: "metricas", nombre: "Métricas" },
@@ -18,11 +22,14 @@ type Pestana = (typeof PESTANAS)[number]["id"];
 
 /**
  * Administration of Alerta Cruceña at `/panel/admin` (Administrador only; T34), in its own lazily loaded chunk:
- * responsible entities, incident types (default duration, penalty factor and radius), accounts and roles, and rain
- * thresholds with an on-demand Open-Meteo reading, and operational metrics (T35, D37, D41). `PanelPage` keeps every other role out. `children` is the account box.
+ * responsible entities, incident types, emergency services & POIs (manual + OSM sync), service categories,
+ * accounts and roles, rain thresholds, and operational metrics. `PanelPage` keeps every other role out. `children` is the account box.
  */
 export default function AdminAlerta({ cuenta, children }: { cuenta: CuentaAlerta; children?: ReactNode }) {
-  const [pestana, setPestana] = useState<Pestana>("entidades");
+  const [searchParams] = useSearchParams();
+  const inicialTab = searchParams.get("tab");
+  const tabValida = PESTANAS.some((p) => p.id === inicialTab) ? (inicialTab as Pestana) : "entidades";
+  const [pestana, setPestana] = useState<Pestana>(tabValida);
 
   // Arrow keys move between tabs (WAI-ARIA tabs pattern).
   const teclas = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -69,6 +76,8 @@ export default function AdminAlerta({ cuenta, children }: { cuenta: CuentaAlerta
         <section id={`admin-panel-${pestana}`} role="tabpanel" aria-labelledby={`admin-tab-${pestana}`}>
           {pestana === "entidades" && <EntidadesAdmin />}
           {pestana === "tipos" && <TiposIncidenteAdmin />}
+          {pestana === "servicios" && <ServiciosAdmin />}
+          {pestana === "categorias" && <CategoriasServicioAdmin />}
           {pestana === "cuentas" && <CuentasAdmin yo={cuenta} />}
           {pestana === "umbrales" && <UmbralesAdmin />}
           {pestana === "metricas" && <MetricasAdmin />}
