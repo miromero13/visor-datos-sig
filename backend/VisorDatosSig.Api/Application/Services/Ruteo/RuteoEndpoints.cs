@@ -40,6 +40,30 @@ public static class TramosGeoJson
         features = grafo is null ? new List<object>() : ids.Where(grafo.Geometria.ContainsKey).Select(id => Feature(id, grafo.Geometria[id])).ToList()
     };
 
+    internal static IEnumerable<object> FeaturesConMetadatos(GrafoCargado? grafo, IReadOnlyList<long> ids, IReadOnlyDictionary<long, TramoMetadatos>? metadatos)
+    {
+        if (grafo is null) yield break;
+        foreach (var idTramo in ids)
+        {
+            var datos = metadatos?.GetValueOrDefault(idTramo);
+            yield return new
+            {
+                type = "Feature",
+                id = idTramo,
+                geometry = Linea(grafo.Geometria[idTramo]),
+                properties = new
+                {
+                    idTramo,
+                    nombre = string.IsNullOrWhiteSpace(datos?.Nombre) ? null : datos.Nombre,
+                    clase = datos?.Clase,
+                    longitudM = datos?.LongitudM,
+                    indiceSusceptibilidad = datos?.IndiceSusceptibilidad,
+                    nivelSusceptibilidad = BusquedaTramos.Nivel(datos?.ClaseSusceptibilidad)
+                }
+            };
+        }
+    }
+
     /// <summary><c>1,2,3</c> → distinct ids in order; null when empty or any entry is not an integer.</summary>
     public static IReadOnlyList<long>? LeerIds(string? texto)
     {
@@ -69,6 +93,9 @@ public static class RuteoEndpoints
     private const string RestriccionesNoDisponibles = "No se pudieron consultar las restricciones vigentes. Volvé a intentar en unos minutos.";
     private const string MotorFallo = "No se pudo calcular la ruta. Volvé a intentar en unos minutos.";
     private const string IdsInvalidos = "Indicá los tramos con ids=<IdTramo>,<IdTramo>,… (números enteros).";
+    private const string BboxInvalido = "Indicá un bbox en grados WGS 84 (minLon,minLat,maxLon,maxLat), de hasta 0.05° por lado.";
+    private const string AreaExcedida = "El área supera el límite de consulta. Reducí el bbox y volvé a intentar.";
+    private const string AreaNoDisponible = "No se pudieron consultar los datos de los tramos del área. Volvé a intentar en unos minutos.";
     private const string GeometriaInvalida = "geometria debe ser 1 (con la geometría de cada tramo) o 0.";
     internal const string BusquedaCorta = "Escribí al menos 2 letras del nombre de la calle.";
     internal const string PuntoBusquedaInvalido = "Indicá lat y lon juntos, en grados (WGS 84).";
@@ -84,6 +111,7 @@ public static class RuteoEndpoints
         services.TryAddSingleton<IRestriccionRepository, SqlRestriccionRepository>();
         services.TryAddSingleton<IRutasSolicitadasRepository, SqlRutasSolicitadasRepository>();
         services.TryAddSingleton<ITramoBusquedaRepository, SqlTramoBusquedaRepository>();
+        services.TryAddSingleton<ITramoMetadatosRepository, SqlTramoMetadatosRepository>();
         services.TryAddSingleton<GrafoVigenteService>();
         services.TryAddSingleton<RestriccionService>();
         services.AddHostedService<GrafoVigenteHostedService>();
@@ -93,6 +121,7 @@ public static class RuteoEndpoints
     private static IResult Problem(int status, string detail) => Results.Problem(statusCode: status, title: status switch
     {
         400 => "Bad Request",
+        422 => "Unprocessable Entity",
         503 => "Service Unavailable",
         _ => "Error"
     }, detail: detail);
@@ -304,25 +333,62 @@ public static class RuteoEndpoints
                 entityTag: new EntityTagHeaderValue("\"" + g.Archivo.Suma.ToLowerInvariant() + "\""));
         }).RequireAuthorization(ApiAuthentication.AlertaEquipoPolicy);
 
-        app.MapGet("/api/tramos", (string? ids, GrafoVigenteService grafos, RuteoOptions options) =>
+        app.MapGet("/api/tramos", async (string? ids, GrafoVigenteService grafos, RuteoOptions options, ITramoMetadatosRepository repositorio, ILogger<GrafoVigenteService> logger, CancellationToken cancellationToken) =>
         {
             var lista = TramosGeoJson.LeerIds(ids);
             if (lista is null) return Problem(400, IdsInvalidos);
             if (lista.Count > options.MaxTramosPorConsulta) return Problem(400, $"Pedí hasta {options.MaxTramosPorConsulta} tramos por consulta.");
             if (grafos.Estado is not { } estado) return Problem(503, SinGrafo);
             var grafo = estado.Grafo;
+            var conocidos = lista.Where(grafo.Geometria.ContainsKey).ToArray();
+            var metadatos = await TramosMetadatos.LeerOpcionalesAsync(repositorio, grafo, conocidos, logger, cancellationToken);
             return Results.Ok(new
             {
                 data = new
                 {
                     type = "FeatureCollection",
                     idInstantanea = grafo.Archivo.IdInstantanea,
-                    features = lista.Where(grafo.Geometria.ContainsKey).Select(id => TramosGeoJson.Feature(id, grafo.Geometria[id])),
+                    features = TramosGeoJson.FeaturesConMetadatos(grafo, conocidos, metadatos),
                     desconocidos = lista.Where(id => !grafo.Geometria.ContainsKey(id))
                 },
                 meta = new { }
             });
         }).RequireAuthorization(ApiAuthentication.AlertaEquipoPolicy);
+
+        app.MapGet("/api/tramos/area", async (HttpRequest request, GrafoVigenteService grafos, RuteoOptions options, ITramoMetadatosRepository repositorio, ILogger<GrafoVigenteService> logger, CancellationToken cancellationToken) =>
+        {
+            var valores = request.Query["bbox"];
+            if (valores.Count != 1 || valores[0] is not { Length: <= TramosArea.MaxTexto } texto || Bbox.Parse(texto) is not { } bbox ||
+                bbox.MaxLon > bbox.MinLon + TramosArea.MaxLado || bbox.MaxLat > bbox.MinLat + TramosArea.MaxLado)
+                return Problem(400, BboxInvalido);
+            if (grafos.Estado is not { } estado) return Problem(503, SinGrafo);
+            var grafo = estado.Grafo;
+            var idsArea = grafo.Area.Buscar(bbox, options.MaxTramosPorConsulta, cancellationToken);
+            if (idsArea is null) return Problem(422, AreaExcedida);
+
+            IReadOnlyDictionary<long, TramoMetadatos>? metadatos = null;
+            try
+            {
+                if (idsArea.Count != 0) metadatos = await repositorio.LeerAsync(grafo.Archivo, idsArea, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException && !cancellationToken.IsCancellationRequested)
+            {
+                logger.LogError(exception, "AlertaTramos: falló la consulta de datos de los tramos del área.");
+                return Problem(503, AreaNoDisponible);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            return Results.Ok(new
+            {
+                data = new
+                {
+                    type = "FeatureCollection",
+                    idInstantanea = grafo.Archivo.IdInstantanea,
+                    idArchivoGrafo = grafo.Archivo.IdArchivoGrafo,
+                    features = TramosGeoJson.FeaturesConMetadatos(grafo, idsArea, metadatos)
+                },
+                meta = new { completo = true }
+            });
+        }).RequireAuthorization(ApiAuthentication.AlertaValidadorPolicy);
 
         // S30 C2: segments of the loaded graph by street name (every word, accent-insensitive), closest first.
         app.MapGet("/api/tramos/buscar", async (string? q, string? lat, string? lon, int? limite, GrafoVigenteService grafos, ITramoBusquedaRepository busqueda, ILogger<GrafoVigenteService> logger, CancellationToken cancellationToken) =>

@@ -180,6 +180,43 @@ public sealed class SqlSalaRepositoryTests : IAsyncLifetime
         Assert.Empty(await repo.BuscarAsync(new ConsultaTramos(2, BusquedaTramos.Palabras("nuflo"), null, null, 8), default));
     }
 
+    [SqlServerContainerFact]
+    public async Task The_metadata_batch_uses_the_loaded_file_snapshot_and_latest_model_without_stale_fallbacks()
+    {
+        await Execute(database, """
+            INSERT dbo.InstantaneasOsm (Fuente, FechaExtracto, Suma, UsadoPor) VALUES (N'otro extracto', '2026-01-01', REPLICATE('c', 64), 'Grafo');
+            INSERT dbo.RedVialTramos (IdTramo, OsmWayId, IdNodoOrigen, IdNodoDestino, Clase, SentidoUnico, Nombre, LongitudM, VelocidadKmh, IdInstantanea, Geom)
+            SELECT IdTramo, OsmWayId, IdNodoOrigen, IdNodoDestino, Clase, SentidoUnico, N'otro nombre', 99, VelocidadKmh, 2, Geom
+            FROM dbo.RedVialTramos WHERE IdInstantanea = 1 AND IdTramo = 60;
+            INSERT dbo.SusceptibilidadTramo (IdInstantanea, IdTramo, VersionModelo, Indice, Clase, CriteriosFaltantes, LongitudM, Fuente, FechaModelo, FechaCarga)
+            VALUES (2, 60, 'ahp-2', 0.99, N'Muy alta', 0, 99, N'otro extracto', '2026-12-10', '2026-12-10'),
+                   (1, 63, 'ahp-0', 0.2, N'Baja', 0, 150, N'versión vieja', '2026-12-01', '2026-12-01');
+            UPDATE dbo.ArchivosGrafo SET Vigente = 0;
+            INSERT dbo.ArchivosGrafo (IdInstantanea, VersionFormato, VersionMotor, Ruta, TamanoBytes, Suma, CantidadNodos, CantidadAristas, Vigente)
+            VALUES (2, 1, '0.1.0', 'nuevo.graph', 100, REPLICATE('d', 64), 3, 4, 1);
+            """);
+
+        // The API still has snapshot 1 in memory while SQL has already published snapshot 2.
+        var archivo = Fixtures.Archivo("dos_caminos", id: 1, idInstantanea: 1, suma: new string('b', 64));
+        var repo = new SqlTramoMetadatosRepository(configuration);
+        var filas = await repo.LeerAsync(archivo, [63, 60, 999], default);
+        Assert.Equal([60L, 63L], filas.Keys.Order());
+        Assert.Equal(new TramoMetadatos("Avenida Ñuflo de Chávez", "primary", 211.99, 0.6543m, "Alta"), filas[60]);
+        Assert.Equal(new TramoMetadatos(null, "residential", 150, null, null), filas[63]);
+        Assert.Empty(await repo.LeerAsync(archivo with { Suma = new string('e', 64) }, [60], default));
+
+        // Rebuilding the same extract can replace its rows while the API still holds its old file.
+        await Execute(database, """
+            UPDATE dbo.RedVialTramos SET Nombre = N'otro build' WHERE IdInstantanea = 1 AND IdTramo = 60;
+            UPDATE dbo.ArchivosGrafo SET Vigente = 0;
+            INSERT dbo.ArchivosGrafo (IdInstantanea, VersionFormato, VersionMotor, Ruta, TamanoBytes, Suma, CantidadNodos, CantidadAristas, Vigente)
+            VALUES (1, 1, '0.1.0', 'rebuild.graph', 100, REPLICATE('e', 64), 3, 4, 1);
+            """);
+        Assert.Empty(await repo.LeerAsync(archivo, [60], default));
+        var reconstruido = await repo.LeerAsync(archivo with { IdArchivoGrafo = 3, Suma = new string('e', 64) }, [60], default);
+        Assert.Equal("otro build", reconstruido[60].Nombre);
+    }
+
     private async Task<object?> Scalar(string sql)
     {
         await using var connection = new SqlConnection(database);

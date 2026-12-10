@@ -12,12 +12,14 @@ public sealed class GrafoCargado
         Archivo = archivo;
         Bytes = bytes;
         Geometria = geometria;
+        Area = new TramosArea(geometria);
     }
 
     public AlertaGraph Grafo { get; }
     public ArchivoGrafoVigente Archivo { get; }
     public ReadOnlyMemory<byte> Bytes { get; }
     public IReadOnlyDictionary<long, Coord[]> Geometria { get; }
+    internal TramosArea Area { get; }
 }
 
 /// <summary>Routing state swapped atomically: a graph and the active restrictions of its snapshot.</summary>

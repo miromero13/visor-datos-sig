@@ -330,7 +330,7 @@ public static class IncidenteEndpoints
             }))
             .RequireAuthorization(ApiAuthentication.AlertaValidadorPolicy);
 
-        app.MapGet("/api/incidentes/{id:guid}", (Guid id, IIncidenteRepository repositorio, IncidenteService servicio, RestriccionService restricciones, GrafoVigenteService grafos, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
+        app.MapGet("/api/incidentes/{id:guid}", (Guid id, IIncidenteRepository repositorio, IncidenteService servicio, RestriccionService restricciones, GrafoVigenteService grafos, ITramoMetadatosRepository tramos, ILogger<IncidenteService> logger, CancellationToken cancellationToken) =>
             Seguro(logger, "el detalle", async () =>
             {
                 var incidente = await repositorio.ObtenerAsync(id, cancellationToken);
@@ -339,15 +339,34 @@ public static class IncidenteEndpoints
                 var tipo = tipos.GetValueOrDefault(incidente.IdTipo);
                 var entidades = await servicio.EntidadesAsync(cancellationToken);
                 var pendiente = incidente.Estado == EstadosIncidente.Pendiente;
-                var grafo = grafos.Estado?.Grafo;
-                IReadOnlyList<long> sugeridos = pendiente && tipo is not null ? servicio.TramosSugeridos(incidente, tipo) : [];
+                GrafoCargado? grafo = null;
+                IReadOnlyList<long> sugeridos = [];
+                if (pendiente && tipo is not null)
+                {
+                    // The suggestion service reads the current graph internally. Retry a hot swap
+                    // rather than pairing its ids with a different graph (ids may be reused).
+                    for (var intento = 0; ; intento++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        grafo = grafos.Estado?.Grafo;
+                        sugeridos = servicio.TramosSugeridos(incidente, tipo);
+                        if (ReferenceEquals(grafo, grafos.Estado?.Grafo)) break;
+                        if (intento == 1) return Problem(503, "El grafo vial se está actualizando. Volvé a intentar en unos minutos.");
+                    }
+                }
+                long[] idsConGeometria = grafo is null ? [] : sugeridos.Where(grafo.Geometria.ContainsKey).ToArray();
+                var metadatos = await TramosMetadatos.LeerOpcionalesAsync(tramos, grafo, idsConGeometria, logger, cancellationToken);
                 return Results.Ok(new
                 {
                     data = new
                     {
                         incidente = IncidenteDtos.Equipo(incidente, tipo, Entidad(incidente, entidades)),
                         tramosSugeridos = sugeridos,
-                        tramosSugeridosGeometria = TramosGeoJson.Coleccion(grafo, sugeridos),
+                        tramosSugeridosGeometria = new
+                        {
+                            type = "FeatureCollection",
+                            features = TramosGeoJson.FeaturesConMetadatos(grafo, idsConGeometria, metadatos)
+                        },
                         sugerenciaFusion = pendiente ? await servicio.SugerirFusionAsync(incidente, cancellationToken) : null,
                         restricciones = (await restricciones.ListarDeIncidenteAsync(id, cancellationToken)).Select(IncidenteDtos.Restriccion),
                         // S30 C1: what the type suggests and the factor (thousandths) a chosen Penalizacion would use.

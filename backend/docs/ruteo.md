@@ -50,7 +50,7 @@ borra los que ya no están, salvo los que tienen restricciones.
   reconstruyen desde `RestriccionesTramo` en cada recarga y después de cada cambio
   hecho con `RestriccionService`. Cuál aplica en cada momento lo decide el reloj
   (`Desde ≤ t < Hasta`).
-- Sin grafo cargado, los cuatro endpoints responden **503** con «El ruteo no está
+- Sin grafo cargado, los endpoints de ruteo y consulta de tramos responden **503** con «El ruteo no está
   disponible: todavía no hay un grafo vial cargado. Volvé a intentar en unos
   minutos.» Nunca se responde con líneas rectas.
 
@@ -77,7 +77,8 @@ restricción se guarda contra la instantánea del grafo cargado. `ExpirarAsync` 
 | `GET /api/grafo/vigente/archivo` | Validador, Cuadrilla (o Administrador) | Los bytes del archivo cargado (`application/octet-stream`), `ETag: "<sha256>"`, `Cache-Control: private, no-cache`; `If-None-Match` con la misma suma → 304. |
 | `GET /api/tramos/buscar?q=&lat=&lon=&limite=8` | Validador o Administrador (`AlertaValidador`) | S30 C2: `{ items: [{ idTramo, nombre, clase, longitudM, distanciaM, geometria, nivelSusceptibilidad, indiceSusceptibilidad }] }`. Tramos con nombre de la instantánea del grafo cargado cuyo `Nombre` contiene **todas** las palabras de `q` (sin distinguir mayúsculas ni acentos: `Latin1_General_CI_AI`; se usan hasta 10 palabras). Con `lat` y `lon` (juntos, WGS 84) van primero los más cercanos y `distanciaM` es la distancia en metros (geografía, 0,1 m); sin punto `distanciaM` es `null` y van por nombre. `limite` por defecto 8, entre 1 y 20 (un valor mayor se toma como 20). `geometria` = LineString GeoJSON del tramo en el grafo cargado (solo se devuelven tramos de ese grafo). `nivelSusceptibilidad` (`"alta"` = Alta o Muy alta, `"media"`, `"baja"` = Baja o Muy baja) e `indiceSusceptibilidad` (0 a 1) salen de la última versión de `SusceptibilidadTramo`; `null` sin dato. 400 «Escribí al menos 2 letras del nombre de la calle.», «Indicá lat y lon juntos, en grados (WGS 84).»; 503 sin grafo o si la búsqueda falla. |
 | `GET /api/restricciones/vigentes?desde=&geometria=` | Validador, Cuadrilla (o Administrador) | `{ idArchivoGrafo, idInstantanea, sha256, desde, generadoEn, restricciones: [{ idTramo, tipo, factor, desde, hasta }] }`: las activas de la instantánea cargada que no terminaron en `desde` (ISO 8601; por defecto ahora), incluidas las que empiezan después. `factor` en milésimas (null en un bloqueo); `hasta` null = sin fin. Con `geometria=1` (o `true`) cada restricción trae además `geometria`: el LineString GeoJSON de su tramo (como en `GET /api/tramos`). 400 si `desde` no es una fecha o «geometria debe ser 1 (con la geometría de cada tramo) o 0.». |
-| `GET /api/tramos?ids=<IdTramo>,<IdTramo>,…` | Validador, Cuadrilla (o Administrador) | `{ type: "FeatureCollection", idInstantanea, features: [{ type: "Feature", id: IdTramo, geometry: { type: "LineString", coordinates: [[lon, lat], …] }, properties: { idTramo } }], desconocidos: [IdTramo, …] }`: los tramos pedidos del grafo cargado (sin repetir, en el orden pedido); `desconocidos` = los que no están en esa instantánea. Hasta `Ruteo__MaxTramosPorConsulta` (200) ids. 400 «Indicá los tramos con ids=<IdTramo>,<IdTramo>,… (números enteros).», «Pedí hasta N tramos por consulta.»; 503 sin grafo. |
+| `GET /api/tramos?ids=<IdTramo>,<IdTramo>,…` | Validador, Cuadrilla (o Administrador) | `{ type: "FeatureCollection", idInstantanea, features: [{ type: "Feature", id: IdTramo, geometry: { type: "LineString", coordinates: [[lon, lat], …] }, properties: { idTramo, nombre, clase, longitudM, indiceSusceptibilidad, nivelSusceptibilidad } }], desconocidos: [IdTramo, …] }`: los tramos pedidos del grafo cargado (sin repetir, en el orden pedido); `desconocidos` = los que no están en esa instantánea. Hasta `Ruteo__MaxTramosPorConsulta` (200) ids. 400 «Indicá los tramos con ids=<IdTramo>,<IdTramo>,… (números enteros).», «Pedí hasta N tramos por consulta.»; 503 sin grafo. |
+| `GET /api/tramos/area?bbox=minLon,minLat,maxLon,maxLat` | Validador o Administrador (`AlertaValidador`); 401 sin sesión, 403 sin el rol | GeoJSON con todos los tramos del grafo cargado que intersectan el rectángulo; ver contrato debajo. 400 si el `bbox` no es válido, 422 si se supera un límite de consulta, 503 sin grafo o si falla la lectura de los datos. |
 
 ### `POST /api/rutas`
 
@@ -133,14 +134,51 @@ null si no hay ningún tramo cerca.
 
 ### Geometría de los tramos
 
-`GET /api/tramos`, `?geometria=1` y `tramosSugeridosGeometria` del detalle de un incidente
-leen la geometría del **archivo de grafo cargado** (`GrafoGeometria`): nodo de origen,
+`GET /api/tramos`, `GET /api/tramos/area`, `?geometria=1` en restricciones y
+`tramosSugeridosGeometria` del detalle de un incidente leen la geometría del **archivo de grafo cargado** (`GrafoGeometria`): nodo de origen,
 vértices intermedios y nodo de destino de la primera arista del tramo en el archivo. Así es
 siempre la instantánea con la que rutea la API, sin consultar `RedVialTramosVigentes`. En
 un tramo de doble sentido la línea va en el sentido de esa arista, no necesariamente de
 `IdNodoOrigen` a `IdNodoDestino`.
 
-Errores 400 (`detail`): «Indicá el origen y el destino con lat y lon.», «Indicá el
+**Metadatos de tramo.** En las consultas por ids y por área y en
+`tramosSugeridosGeometria`, cada `Feature` conserva `id`, `geometry` y
+`properties.idTramo`. Sus propiedades agregan `nombre`, `clase` (clase OSM),
+`longitudM` (metros), `indiceSusceptibilidad` (0 a 1, índice AHP, no una predicción)
+y `nivelSusceptibilidad` (`"alta"`, `"media"`, `"baja"`, como en la búsqueda).
+Nombre, clase y largo salen de `RedVialTramos`; el índice y nivel, de la última versión
+de `SusceptibilidadTramo` **de esa instantánea** (mayor fecha de carga; desempate por
+versión, descendente). Son `null` cuando no hay dato: no se inventa un nombre ni se
+busca en otra instantánea o en una versión previa del modelo.
+Si una reconstrucción reemplazó las filas de un archivo que la API aún tiene en memoria,
+sus metadatos se omiten cuando no se puede verificar que siguen correspondiéndole.
+Las lecturas por ids y del detalle conservan la geometría con metadatos `null` si el
+enriquecimiento falla; las restricciones no cambian su formato.
+
+#### Consulta por área (Sala)
+
+- Enviá un único `bbox` de hasta 128 caracteres: cuatro números finitos en grados
+  WGS 84, con punto decimal y en orden `minLon,minLat,maxLon,maxLat`. Ambos mínimos
+  deben ser menores que sus máximos; longitudes de −180 a 180 y latitudes de −90 a 90,
+  sin cruce del antimeridiano. Ancho y alto de hasta **0.05°** cada uno.
+- Respuesta `200`: `{ data: { type: "FeatureCollection", idInstantanea, idArchivoGrafo, features: [...] }, meta: { completo: true } }`.
+  El borde cuenta como intersección, incluso si los dos extremos del tramo quedan fuera.
+  La línea se devuelve completa, sin recorte. Un tramo aparece una sola vez, en orden
+  ascendente por `idTramo`. Sin intersecciones: `features: []` con `completo: true`.
+  Para combinar recuadros, deduplicá por `idTramo` solo mientras coincidan
+  `idInstantanea` e `idArchivoGrafo`; si cambia alguno, descartá la selección anterior.
+- Límites: hasta `Ruteo__MaxTramosPorConsulta` resultados (200 por defecto; configurable
+  de 1 a 5000), 50.000 vértices en la respuesta y 200.000 vértices de líneas candidatas
+  del índice. Si se supera cualquiera, **422 sin datos parciales**: achicá o dividí el
+  recuadro. El índice espacial se construye con cada grafo cargado; los metadatos se
+  consultan en un solo lote, con 5 s de timeout del comando SQL. Cancelar la solicitud
+  cancela la consulta.
+- Errores (`application/problem+json`, campo `detail`):
+  - 400: «Indicá un bbox en grados WGS 84 (minLon,minLat,maxLon,maxLat), de hasta 0.05° por lado.»
+  - 422: «El área supera el límite de consulta. Reducí el bbox y volvé a intentar.»
+  - 503: el mensaje de grafo no cargado de arriba, o «No se pudieron consultar los datos de los tramos del área. Volvé a intentar en unos minutos.»
+
+Errores 400 de `POST /api/rutas` (`detail`): «Indicá el origen y el destino con lat y lon.», «Indicá el
 canal: App o Web.», «osrmPrecision debe ser 5 o 6.», «La geometría de OSRM no es
 válida: mandá una polilínea codificada o un LineString GeoJSON.»
 
@@ -156,7 +194,7 @@ columna queda NULL, sin hacer fallar la ruta.
 - `Ruteo__DirectorioGrafo`: carpeta del volumen `alerta-grafo-data` (imagen: `/app/grafo`, solo lectura).
 - Opcionales: `Ruteo__ToleranciaMetros` (15), `Ruteo__MaxAjusteMetros` (250),
   `Ruteo__IntervaloRecargaSegundos` (60), `Ruteo__MaxTramosPorConsulta` (200; de 1 a 5000:
-  tramos por `GET /api/tramos` y por re-validación), `RateLimits__PorCuenta__PermitLimit`,
+  tramos por `GET /api/tramos`, por área y por re-validación), `RateLimits__PorCuenta__PermitLimit`,
   `RateLimits__PorCuenta__WindowSeconds`.
 - Publicar un grafo: `alerta-build --load-db --published-path <archivo>.graph` y copiar
   el archivo al volumen con ese nombre; la API lo toma en la próxima recarga.
@@ -175,8 +213,9 @@ columna queda NULL, sin hacer fallar la ruta.
   `engine/fixtures/equivalence`: `RuteoEndpointTests` (V3, V11, V18, V33, ETag,
   503, permisos, RutasSolicitadas), `GrafoVigenteServiceTests` (SHA-256, recarga
   en caliente, gestión de restricciones, geometría, UTM 20S, polilíneas),
-  `TramosGeometriaTests` y `RuteoScriptTests`.
-- Con SQL Server en contenedor (solo CI): `SqlRuteoRepositoryTests` y, en Rust,
+  `TramosGeometriaTests` (metadatos, intersección, límites, autorización, cancelación y recarga) y `RuteoScriptTests`.
+- Con SQL Server en contenedor (solo CI): `SqlRuteoRepositoryTests`, `SqlSalaRepositoryTests`
+  (lote de metadatos por archivo e instantánea, `OPENJSON`, compatibilidad 130 o superior) y, en Rust,
   `engine/alerta-build/tests/sqlserver.rs` (carga versionada y re-mapeo).
 - Datos reales (V20, local, sin base): con `ALERTA_SMOKE_GRAPH=<santa-cruz.graph>`,
   `Real_santa_cruz_graph_routes_plaza_to_plan_3000_through_pinvoke_V20` carga el grafo
