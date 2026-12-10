@@ -300,6 +300,8 @@ describe("Sala · «calle · barrio» y cola por prioridad (fase 13, D8)", () =>
     expect(card).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Siguiente reporte" }));
     expect(await tarjeta("AC-G4YD")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Reporte anterior" }));
+    expect(await tarjeta("AC-9PCK")).toBeInTheDocument();
   });
 
   it("uses the previous order when the API refuses orden=prioridad", async () => {

@@ -27,6 +27,7 @@ interface BandejaTarjetaProps {
   atajos: boolean;
   onHecho: (mensaje: string) => void;
   onAviso: (mensaje: string) => void;
+  onAnterior?: () => void;
   onSiguiente: () => void;
   /** Geometry of the checked segments to draw on the map; null when the card closes. */
   onTramos: (tramos: TramosGeoJson | null) => void;
@@ -85,7 +86,7 @@ function sugeridos(detalle: DetalleIncidente): OpcionTramo[] {
  * and Validar V / Rechazar R (three reasons) / Siguiente J. Only real fields: what the API does not know says «a verificar».
  */
 export function BandejaTarjeta(props: BandejaTarjetaProps) {
-  const { incidente, catalogo, cambio, conectado, enVivo, ahora, atajos, onHecho, onAviso, onSiguiente, onTramos, avisoMapa, toqueMapa, versionArea, validarRef, duplicados = 0, onProgramar, errorEnvio } = props;
+  const { incidente, catalogo, cambio, conectado, enVivo, ahora, atajos, onHecho, onAviso, onAnterior, onSiguiente, onTramos, avisoMapa, toqueMapa, versionArea, validarRef, duplicados = 0, onProgramar, errorEnvio } = props;
   const [detalle, setDetalle] = useState<DetalleIncidente | null>(null);
   const [errorCarga, setErrorCarga] = useState("");
   const [foto, setFoto] = useState<{ url: string; fuente: string; etiqueta: string } | { error: string } | null>(null);
@@ -445,6 +446,7 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
           {enCurso === "validar" ? "Validando…" : <>Validar {tecla("V", true)}</>}
         </button>
         <button type="button" className={bandeja.botonPeligro} aria-expanded={motivos} onClick={alternarMotivos}>Rechazar {tecla("R")}</button>
+        {onAnterior && <button type="button" className={bandeja.boton} aria-label="Reporte anterior" onClick={onAnterior}>Anterior {tecla("K")}</button>}
         <button type="button" className={bandeja.boton} aria-label="Siguiente reporte" onClick={onSiguiente}>Siguiente {tecla("J")}</button>
       </div>
       {motivos && (

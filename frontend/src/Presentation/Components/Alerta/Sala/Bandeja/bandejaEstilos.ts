@@ -42,7 +42,7 @@ export const bandeja = {
   eleccionBloqueo: "aria-pressed:!border-[var(--a-peligro)] aria-pressed:!bg-[var(--a-peligro)]/10 aria-pressed:!text-[var(--a-tinta-peligro)]",
   eleccionPenal: "aria-pressed:!border-[var(--a-aviso)] aria-pressed:!bg-[var(--a-aviso)]/10 aria-pressed:!text-[var(--a-tinta-aviso)]",
   hasta: "text-xs text-[var(--a-tenue)]",
-  decidir: "mt-3.5 flex gap-1.5 [&>button]:flex-1 [&>button]:justify-center",
+  decidir: "mt-3.5 grid grid-cols-2 gap-1.5 [&>button]:justify-center",
   boton:
     "inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-lg border border-[var(--a-borde-fuerte)] bg-[var(--a-hover)] px-3 text-[13px] text-[var(--a-texto)] hover:bg-[var(--a-borde)] active:translate-y-px aria-busy:cursor-progress aria-busy:opacity-70",
   botonPrimario:

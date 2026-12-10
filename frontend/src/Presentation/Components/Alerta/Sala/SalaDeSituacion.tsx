@@ -935,6 +935,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
                 atajos={!paletaAbierta && !ayudaAbierta && !preventivasAbierto && enVivo}
                 onHecho={hechoEnTarjeta}
                 onAviso={s.setAnuncio}
+                onAnterior={() => moverSeleccion(-1)}
                 onSiguiente={() => moverSeleccion(1)}
                 onTramos={setSugeridos}
                 avisoMapa={avisoMapa}
