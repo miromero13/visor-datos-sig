@@ -135,3 +135,23 @@ export function dibujarEjecucionesSala(map: GLMap, puntos: Array<{ id: string; l
     { id: "sala-ejecuciones-circle", type: "circle", paint: { "circle-radius": 5, "circle-color": COLOR_EJECUCION, "circle-stroke-color": "#0a0d11", "circle-stroke-width": 2 } },
   ]);
 }
+
+/** Groups of the Sala «Capas» popover (T41c). Proposed segments (`sala-sugeridos`, `sala-remapeo`) are not a group: they belong to the open validation or re-mapping and stay visible. */
+export type GrupoCapaSala = "incidentes" | "restricciones" | "ordenes" | "ejecuciones";
+
+/** Id prefixes of the style layers each group owns (drawn by the `dibujar*Sala` functions above). */
+export const PREFIJO_CAPA_SALA: Record<GrupoCapaSala, string[]> = {
+  incidentes: ["sala-incidentes"],
+  restricciones: ["sala-restricciones"],
+  ordenes: ["sala-ordenes"],
+  ejecuciones: ["sala-ejecuciones"],
+};
+
+/** Shows or hides every existing layer of each group; does nothing for layers not drawn yet or when the style is not loaded. */
+export function aplicarVisibilidadSala(map: GLMap, visibles: Record<GrupoCapaSala, boolean>): void {
+  const capas = (typeof map.getStyle === "function" ? map.getStyle() : undefined)?.layers ?? [];
+  for (const capa of capas) {
+    const grupo = (Object.keys(PREFIJO_CAPA_SALA) as GrupoCapaSala[]).find((g) => PREFIJO_CAPA_SALA[g].some((prefijo) => capa.id.startsWith(prefijo)));
+    if (grupo) map.setLayoutProperty(capa.id, "visibility", visibles[grupo] ? "visible" : "none");
+  }
+}
