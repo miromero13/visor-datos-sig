@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# Área metropolitana de Santa Cruz de la Sierra (oeste, sur, este, norte), EPSG:4326.
-# Fuente: docs/fair/etapa-0/contrato-red-vial.md (rectángulo de docs/fair/mapas-osm/ciudad.json).
-SANTA_CRUZ_BBOX = (-63.24, -17.86, -63.10, -17.72)
+# Área metropolitana de Santa Cruz (oeste, sur, este, norte), EPSG:4326 — S33, el mismo rectángulo por
+# defecto de alerta-build: unión de los límites administrativos OSM (Nominatim, 2026-12-10) de Santa Cruz de
+# la Sierra, Warnes, Cotoca, La Guardia y Porongo (Ayacucho), redondeada hacia afuera. ≈ 82 km × 137 km.
+SANTA_CRUZ_BBOX = (-63.5272, -18.2715, -62.7486, -17.0356)
+
+# Centro de la ciudad (cobertura anterior a S33; rectángulo de docs/fair/mapas-osm/ciudad.json), EPSG:4326.
+SANTA_CRUZ_CENTRO_BBOX = (-63.24, -17.86, -63.10, -17.72)
 
 # Gran Santa Cruz 2026–2027 (anillos exteriores, Plan 3000, Villa 1.º de Mayo, Pampa de la Isla,
 # Virgen de Luján, Cotoca, Warnes, La Guardia norte, Paurito y Urubó/Porongo), EPSG:4326.
@@ -22,7 +26,7 @@ ANALYSIS_RESOLUTION_M = 20.0
 # Salida web (EPSG:3857) con teselas de 512 px. Resolución en el terreno a −17,79°:
 # z12 ≈ 18,2 m/píxel, z13 ≈ 9,1 m/píxel. El zoom máximo es el primero cuyo píxel es menor o igual
 # que el de origen (20 m -> z12); más zoom solo duplica teselas sin detalle (MapLibre amplía z12).
-# z10 (≈ 73 m/píxel) muestra toda el área metropolitana en una o dos teselas.
+# z10 (≈ 73 m/píxel) muestra el centro en una o dos teselas; el área metropolitana (S33) ocupa unas 3 × 4.
 MIN_ZOOM = 10
 MAX_ZOOM = 12
 TILE_SIZE = 512
@@ -191,12 +195,16 @@ KONTUR = {
     "attribution": "Kontur Population, CC BY 4.0",
 }
 
-# Copernicus DEM GLO-30 (DSM de 30 m), COG en AWS Open Data (Sinergise). Una sola tesela cubre el área.
+# Copernicus DEM GLO-30 (DSM de 30 m), COG en AWS Open Data (Sinergise), teselas de 1° × 1° nombradas por su
+# esquina suroeste. El centro cabe en S18 W064 (`url`); el área metropolitana (S33) necesita cuatro: S18 y S19
+# por W064 y W063 (`susceptibilidad.dem_urls`).
 COPERNICUS_DEM = {
     "id": "copernicus-dem-glo30-aws",
     "name": "Copernicus DEM GLO-30 Public (DSM, 1 segundo de arco ≈ 30 m), COG en AWS Open Data",
     "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_S18_00_W064_00_DEM/"
     "Copernicus_DSM_COG_10_S18_00_W064_00_DEM.tif",
+    "url_template": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_{tile}_DEM/"
+    "Copernicus_DSM_COG_10_{tile}_DEM.tif",
     "registry": "https://registry.opendata.aws/copernicus-dem/",
     "version": "Copernicus DEM 2021 (registro de AWS Open Data); STAC de Planetary Computer: 2021-04-22",
     "license": "Licencia de uso libre del Copernicus DEM (GLO-30 Public), ESA: "

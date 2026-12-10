@@ -28,7 +28,7 @@ fn fixture(dir: &Path, timestamp: Option<i64>) -> std::path::PathBuf {
         )
         .node(4, deg(-17.789, -63.179), &[("amenity", "police")])
         .node(5, deg(-17.788, -63.179), &[("amenity", "clinic")])
-        .node(6, deg(-17.5, -63.18), &[("amenity", "hospital")])
+        .node(6, deg(-16.9, -63.18), &[("amenity", "hospital")])
         .node(11, deg(-17.80, -63.17), &[])
         .node(12, deg(-17.80, -63.168), &[])
         .node(13, deg(-17.802, -63.168), &[])

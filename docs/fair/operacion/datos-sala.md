@@ -2,6 +2,8 @@
 
 Este procedimiento lo ejecuta el operador del servidor. La población agrega datos a los hexágonos de accesibilidad; la susceptibilidad agrega un índice AHP por tramo, **no una predicción**. No se modifica el grafo, el servidor de mapas ni el módulo de agua.
 
+**Cobertura metropolitana (S33).** El grafo, los servicios, los lugares OSM, la población y la susceptibilidad cubren el área metropolitana (sur −18,2715, oeste −63,5272, norte −17,0356, este −62,7486), no solo el centro. Para reconstruir todo en ese orden (grafo con `--bbox` y `--places`, restricciones sin re-mapear, servicios, lugares, población y susceptibilidad), con las consultas de verificación de cada paso, ver [cobertura-metropolitana.md](cobertura-metropolitana.md). Los pasos de esta página se aplican a cada carga; la cobertura esperada es `POLYGON ((-63.5272 -18.2715, -62.7486 -18.2715, -62.7486 -17.0356, -63.5272 -17.0356, -63.5272 -18.2715))` en `dbo.AreaCobertura` (`Nombre = N'Santa Cruz metropolitana'`) y `area_bbox_wgs84` = `[-63.5272, -18.2715, -62.7486, -17.0356]` en los JSON de `analysis/`.
+
 ## Antes de cargar
 
 1. Confirmar el entorno, la base `VisorDatosSIG` y que exista una copia recuperable. No ejecutar SQL si el destino no está confirmado.

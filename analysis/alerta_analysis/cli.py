@@ -177,7 +177,13 @@ def build_parser(today: date | None = None) -> argparse.ArgumentParser:
         help="COG de clases de alerta-s2-construido (por defecto <out>/alerta-s2-construido-clases.tif; si no "
         "existe se calcula con `s2 --no-pmtiles`)",
     )
-    sp.add_argument("--dem-url", default=COPERNICUS_DEM["url"])
+    sp.add_argument(
+        "--dem-url",
+        action="append",
+        default=None,
+        help="COG del DEM (repetible, una por tesela); por defecto, las teselas Copernicus GLO-30 que cubren --bbox "
+        f"({COPERNICUS_DEM['url_template'].format(tile='S18_00_W064_00')}, …)",
+    )
     sp.add_argument("--impervious-window-m", type=float, default=50.0)
     sp.add_argument("--tpi-radius-m", type=float, default=500.0)
     sp.add_argument("--sample-step-m", type=float, default=10.0)

@@ -57,13 +57,34 @@ carpeta de salidas y `--servidor` el valor de `-S` (por defecto un marcador `tcp
 sesión), o `--graph` / `--pbf`. Usa `out/alerta-s2-construido-clases.tif` (T17); si no existe, corre antes
 `s2 --no-pmtiles` con los límites de la tabla de abajo. Las descargas de WorldPop y Kontur quedan en
 `out/fuentes/<fuente>/` (cada una en su carpeta, con su SHA-256 y los encabezados HTTP en `*.fuente.json`); el
-DEM se lee por rangos HTTP (solo la ventana del área).
+DEM se lee por rangos HTTP (solo la ventana del área), de todas las teselas Copernicus GLO-30 de 1° que tocan el
+área más el margen del TPI (`susceptibilidad.dem_urls`): el centro cabe en `S18_00_W064_00`; el área metropolitana
+necesita `S18_00_W064_00`, `S18_00_W063_00`, `S19_00_W064_00` y `S19_00_W063_00`. `--dem-url` (repetible) reemplaza
+esa lista.
+
+Escala con el área metropolitana (S33), medida o calculada el 2026-12-10 con el mismo extracto
+(`bolivia-latest.osm.pbf`, instantánea 2026-12-07T21:21:35Z):
+
+| Magnitud | Centro | Área metropolitana |
+|---|---:|---:|
+| Grafo (`alerta-build`) | 44 402 tramos, 30 056 nodos, 74 871 aristas, 2 781 608 bytes | 137 428 tramos, 93 841 nodos, 252 944 aristas, 10 647 988 bytes (5,2 s, 150 MB de memoria) |
+| Hexágonos H3 res. 9 (`poblacion`) | 2257 | 110 853 (CSV ≈ 36 MB) |
+| Cuadrícula de 20 m (`s2`, impermeabilidad) | 744 × 776 px | 4144 × 6842 px (28,4 millones) |
+| Cuadrícula de 30 m (DEM) | 256 928 px | 12,6 millones de px |
+
+Con el área metropolitana, `s2` con 6 escenas guarda unos 450 MB por escena (4 bandas en `float32`) y la
+impermeabilidad de `susceptibilidad` usa del orden de 1,5–2 GB en `box_mean` (`float64`): correr en una máquina con
+16 GB o más. El área abarca varias teselas MGRS de Sentinel-2: revisar `pixeles_validos_en_area_pct` de cada escena
+en `alerta-s2-construido.json` y, si quedan zonas sin escenas válidas, subir `--max-scenes` (la memoria crece en
+proporción). Los tramos sin dato de impermeabilidad no se inventan: se reescalan los pesos del resto (sección
+«Normalización»). En `s1`, solo entran las escenas que contienen todo el rectángulo: con el área metropolitana puede
+no haber pares; usar `--bbox` con el área del evento.
 
 Salida en `analysis/out/` (ignorada por Git). La corrida está acotada para terminar en minutos:
 
 | Límite | Valor por defecto | Opción |
 |---|---|---|
-| Área | rectángulo del contrato de red vial: oeste −63,24, sur −17,86, este −63,10, norte −17,72 | `--bbox` |
+| Área | área metropolitana (S33, el mismo rectángulo por defecto de `alerta-build`): oeste −63,5272, sur −18,2715, este −62,7486, norte −17,0356 (≈ 82 km × 137 km; Santa Cruz de la Sierra, Warnes, Cotoca, La Guardia y Porongo). El centro anterior (oeste −63,24, sur −17,86, este −63,10, norte −17,72) queda en `config.SANTA_CRUZ_CENTRO_BBOX` | `--bbox` |
 | Resolución de trabajo | 20 m en UTM 20S (EPSG:32720) | `--resolution` |
 | Escenas Sentinel-2 | 6 (tile casi completo primero, luego menor nubosidad; nubosidad < 20 %) | `--max-scenes`, `--max-cloud` |
 | Escenas Sentinel-1 | 2 (el par anterior/posterior) | — |

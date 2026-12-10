@@ -10,6 +10,8 @@ necesita.
 | [despliegue.md](despliegue.md) | Runbook paso a paso en Coolify: dominios, variables, primer arranque, grafo, servicios, población, susceptibilidad y primera administradora |
 | [respaldos.md](respaldos.md) | Respaldo diario de SQL Server y de los volúmenes, prueba de restauración, restauración real y retención |
 | [monitoreo.md](monitoreo.md) | Qué vigilar, qué endpoints consultar, qué mensajes de log alertan y notas de Traefik y Coolify |
+| [cobertura-metropolitana.md](cobertura-metropolitana.md) | Reconstruir grafo, servicios, lugares OSM, población y susceptibilidad para el área metropolitana (S33), con verificaciones |
+| [datos-sala.md](datos-sala.md) | Cargar población, susceptibilidad y lugares OSM en la Sala |
 | [pasos-humanos.md](pasos-humanos.md) | Lista de lo que solo puede hacer una persona (cuentas externas, datos a verificar, publicación) |
 
 ## Scripts (`scripts/ops/`)

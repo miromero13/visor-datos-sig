@@ -95,7 +95,7 @@ def test_cli_susceptibilidad_defaults_use_alerta_build_cache(monkeypatch, tmp_pa
     args = cli.build_parser().parse_args(["susceptibilidad"])
     assert args.graph == tmp_path / "santa-cruz.graph" and args.pbf == tmp_path / "bolivia-latest.osm.pbf"
     assert args.impervious_window_m == 50.0 and args.tpi_radius_m == 500.0
-    assert args.dem_url.endswith("Copernicus_DSM_COG_10_S18_00_W064_00_DEM.tif")
+    assert args.dem_url is None  # S33: las teselas que cubren --bbox (test_cobertura_metropolitana)
 
 
 def test_cli_susceptibilidad_fails_cleanly_without_graph(monkeypatch, tmp_path, capsys):

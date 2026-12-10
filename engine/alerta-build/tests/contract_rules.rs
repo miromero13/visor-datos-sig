@@ -631,13 +631,35 @@ fn missing_snapshot_timestamp_is_reported_as_none() {
 
 #[test]
 fn bbox_parsing_and_default() {
+    // S33: por defecto, el área metropolitana.
     assert_eq!(
         BBox::default(),
+        BBox::from_degrees(-18.2715, -63.5272, -17.0356, -62.7486).unwrap()
+    );
+    assert_eq!(BBox::default(), BBox::AREA_METROPOLITANA);
+    assert_eq!(
+        "-18.2715,-63.5272,-17.0356,-62.7486"
+            .parse::<BBox>()
+            .unwrap(),
+        BBox::default()
+    );
+    assert_eq!("metropolitana".parse::<BBox>().unwrap(), BBox::default());
+    assert_eq!(
+        "area-metropolitana".parse::<BBox>().unwrap(),
+        BBox::default()
+    );
+    assert_eq!(
+        BBox::default().to_string(),
+        "-18.2715,-63.5272,-17.0356,-62.7486"
+    );
+    // El centro anterior sigue disponible como alias.
+    assert_eq!(
+        "santa-cruz".parse::<BBox>().unwrap(),
         BBox::from_degrees(-17.86, -63.24, -17.72, -63.10).unwrap()
     );
     assert_eq!(
         "-17.86,-63.24,-17.72,-63.10".parse::<BBox>().unwrap(),
-        BBox::default()
+        BBox::SANTA_CRUZ
     );
     assert!(
         "-17.72,-63.24,-17.86,-63.10".parse::<BBox>().is_err(),

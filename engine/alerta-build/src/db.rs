@@ -774,8 +774,12 @@ mod tests {
         );
         assert_eq!(linestring_wkt(&[a, a]), "LINESTRING EMPTY");
         assert_eq!(
-            BBox::default().wkt(),
+            BBox::SANTA_CRUZ.wkt(),
             "POLYGON ((-63.24 -17.86, -63.1 -17.86, -63.1 -17.72, -63.24 -17.72, -63.24 -17.86))"
+        );
+        assert_eq!(
+            BBox::default().wkt(),
+            "POLYGON ((-63.5272 -18.2715, -62.7486 -18.2715, -62.7486 -17.0356, -63.5272 -17.0356, -63.5272 -18.2715))"
         );
     }
 

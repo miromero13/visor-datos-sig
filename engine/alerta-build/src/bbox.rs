@@ -15,7 +15,16 @@ pub struct BBox {
 }
 
 impl BBox {
-    /// Área metropolitana de Santa Cruz de la Sierra por defecto: sur −17,86,
+    /// Área metropolitana de Santa Cruz (S33), rectángulo por defecto: la unión de
+    /// los límites administrativos OSM de los municipios Santa Cruz de la Sierra,
+    /// Warnes, Cotoca, La Guardia y Porongo (Ayacucho), redondeada hacia afuera:
+    /// sur −18,2715, oeste −63,5272, norte −17,0356, este −62,7486.
+    pub const AREA_METROPOLITANA: Self = Self {
+        sw: Coord::new(-182_715_000, -635_272_000),
+        ne: Coord::new(-170_356_000, -627_486_000),
+    };
+
+    /// Centro de Santa Cruz de la Sierra (cobertura anterior a S33): sur −17,86,
     /// oeste −63,24, norte −17,72, este −63,10 (`docs/fair/mapas-osm/ciudad.json`).
     pub const SANTA_CRUZ: Self = Self {
         sw: Coord::new(-178_600_000, -632_400_000),
@@ -72,7 +81,7 @@ impl BBox {
 
 impl Default for BBox {
     fn default() -> Self {
-        Self::SANTA_CRUZ
+        Self::AREA_METROPOLITANA
     }
 }
 
@@ -86,10 +95,13 @@ impl fmt::Display for BBox {
 impl FromStr for BBox {
     type Err = String;
 
-    /// `sur,oeste,norte,este` en grados decimales, o los alias `santa-cruz` y
-    /// `gran-santa-cruz`.
+    /// `sur,oeste,norte,este` en grados decimales, o los alias `metropolitana`
+    /// (por defecto), `santa-cruz` (centro) y `gran-santa-cruz`.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
+            "metropolitana" | "area-metropolitana" | "area_metropolitana" => {
+                return Ok(Self::AREA_METROPOLITANA);
+            }
             "santa-cruz" | "santa_cruz" => return Ok(Self::SANTA_CRUZ),
             "gran-santa-cruz" | "gran_santa_cruz" => return Ok(Self::GRAN_SANTA_CRUZ),
             _ => {}

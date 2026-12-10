@@ -81,8 +81,11 @@ fn writes_graph_and_manifest() {
         m["source"]["sha256"],
         alerta_build::hex(&alerta_build::sha256_file(&input).unwrap())
     );
-    assert_eq!(m["bbox"]["south"], -17.86);
-    assert_eq!(m["bbox"]["east"], -63.1);
+    // Por defecto, el área metropolitana (S33).
+    assert_eq!(m["bbox"]["south"], -18.2715);
+    assert_eq!(m["bbox"]["west"], -63.5272);
+    assert_eq!(m["bbox"]["north"], -17.0356);
+    assert_eq!(m["bbox"]["east"], -62.7486);
     assert_eq!(m["osrm"], Value::Null);
     assert!(String::from_utf8_lossy(&o.stdout).contains("nodos=4"));
 }
@@ -228,7 +231,7 @@ fn places_writes_an_explicit_empty_collection_with_fallback_snapshot() {
         "fuente": "© colaboradores de OpenStreetMap (ODbL)",
         "fechaFuente": "2025-12-08T00:00:00Z",
         "origenFechaFuente": "option",
-        "bbox": [-63.24, -17.86, -63.1, -17.72],
+        "bbox": [-63.5272, -18.2715, -62.7486, -17.0356],
         "conteo": { "suburb": 0, "neighbourhood": 0, "quarter": 0 },
         "features": []
     }));
@@ -284,6 +287,48 @@ fn assert_summary(output: &Output, summary: &str) {
     assert!(seconds.parse::<u64>().is_ok());
     assert_eq!(tenths.len(), 1);
     assert!(tenths.as_bytes()[0].is_ascii_digit());
+}
+
+/// S33: sin `--bbox`, el grafo cubre el área metropolitana (Santa Cruz de la Sierra,
+/// Warnes, Cotoca, La Guardia y Porongo), no solo el centro. El origen que quedaba
+/// `FueraDeRed` (L167, −17,875633, −63,163750) y una calle de Warnes entran; una vía
+/// al norte del rectángulo queda fuera.
+#[test]
+fn default_bbox_covers_the_metropolitan_area() {
+    let dir = TempDir::new("cli-metro");
+    let mut o = Osm::new(TS);
+    o.node(1, deg(-17.875633, -63.163750), &[])
+        .node(2, deg(-17.8760, -63.1630), &[])
+        .node(3, deg(-17.4500, -63.1700), &[])
+        .node(4, deg(-17.4510, -63.1700), &[])
+        .node(5, deg(-18.2715, -63.5272), &[])
+        .node(6, deg(-18.2700, -63.5260), &[])
+        .node(7, deg(-17.0300, -63.1800), &[])
+        .node(8, deg(-17.0290, -63.1800), &[]);
+    o.way(10, &[1, 2], &[("highway", "residential")])
+        .way(20, &[3, 4], &[("highway", "primary")])
+        .way(30, &[5, 6], &[("highway", "tertiary")])
+        .way(40, &[7, 8], &[("highway", "residential")]);
+    let input = o.write(dir.path(), "metro.osm.pbf");
+    let out = dir.path().join("metro.graph");
+    let o = alerta_build(&["--input", s(&input), "--output", s(&out)]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    let m: Value = serde_json::from_slice(
+        &std::fs::read(dir.path().join("metro.graph.manifest.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        m["bbox"],
+        json!({ "south": -18.2715, "west": -63.5272, "north": -17.0356, "east": -62.7486 })
+    );
+    // Vías 10 (sur de la ciudad), 20 (Warnes) y 30 (esquina suroeste, borde incluido).
+    assert_eq!(m["counts"]["drivableWays"], 3);
+    assert_eq!(m["counts"]["segments"], 3);
+    let g = Graph::from_bytes(&std::fs::read(&out).unwrap()).unwrap();
+    for id in [1, 2, 3, 4, 5, 6] {
+        assert!(g.node_index(id).is_some(), "nodo {id} dentro del área");
+    }
+    assert!(g.node_index(7).is_none(), "nodo 7 al norte del área");
 }
 
 #[test]

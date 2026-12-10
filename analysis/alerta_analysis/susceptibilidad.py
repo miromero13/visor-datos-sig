@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import platform
 import time
 from collections.abc import Sequence
@@ -18,7 +19,9 @@ import numpy as np
 import rasterio
 import shapely
 from rasterio.enums import Resampling
+from rasterio.errors import WindowError
 from rasterio.warp import reproject, transform_bounds
+from rasterio.windows import Window
 from rasterio.warp import transform as warp_transform
 
 from . import __version__, ahp, fuentes, red
@@ -85,7 +88,7 @@ class Options:
     graph: Path
     pbf: Path
     s2_classes: Path
-    dem_url: str = COPERNICUS_DEM["url"]
+    dem_url: str | Sequence[str] | None = None  # None: las teselas GLO-30 que cubren el área (dem_urls)
     impervious_window_m: float = 50.0
     tpi_radius_m: float = 500.0
     sample_step_m: float = 10.0
@@ -149,32 +152,74 @@ def impervious_grid(classes_path: Path, bbox, res: float = 20.0) -> tuple[Grid, 
     return grid, built, tags
 
 
-def dem_grid(url: str, bbox, margin_m: float, res: float = 30.0) -> tuple[Grid, np.ndarray, dict]:
-    """Ventana del COG GLO-30 (EPSG:4326) reproyectada a UTM 20S a 30 m (bilineal), con margen."""
-    deg = margin_m / 111_000.0 + 0.005
+def _dem_margin_deg(margin_m: float) -> float:
+    return margin_m / 111_000.0 + 0.005
+
+
+def _tile_name(lat: int, lon: int) -> str:
+    ns = "N" if lat >= 0 else "S"
+    ew = "E" if lon >= 0 else "W"
+    return f"{ns}{abs(lat):02d}_00_{ew}{abs(lon):03d}_00"
+
+
+def dem_urls(bbox, margin_deg: float = 0.0) -> list[str]:
+    """Teselas GLO-30 de 1° (nombradas por su esquina suroeste) que tocan el rectángulo más el margen, de norte a
+    sur y de oeste a este. El centro usa solo S18 W064; el área metropolitana (S33), cuatro."""
+    w, s, e, n = bbox
+    w, s, e, n = w - margin_deg, s - margin_deg, e + margin_deg, n + margin_deg
+    lats = range(math.floor(s), max(math.floor(s), math.ceil(n) - 1) + 1)
+    lons = range(math.floor(w), max(math.floor(w), math.ceil(e) - 1) + 1)
+    return [COPERNICUS_DEM["url_template"].format(tile=_tile_name(la, lo)) for la in reversed(lats) for lo in lons]
+
+
+def dem_grid(urls: str | Sequence[str], bbox, margin_m: float, res: float = 30.0) -> tuple[Grid, np.ndarray, dict]:
+    """Ventana de los COG GLO-30 (EPSG:4326) reproyectada a UTM 20S a 30 m (bilineal), con margen. Con varias
+    teselas, cada una se reproyecta aparte y llena los píxeles que las anteriores dejaron sin dato; una tesela
+    que no toca el área se omite."""
+    deg = _dem_margin_deg(margin_m)
     w, s, e, n = bbox
     grid = analysis_grid((w - deg, s - deg, e + deg, n + deg), res=res)
     dst = np.full((grid.height, grid.width), np.nan, dtype=np.float32)
-    path = url if url.startswith("/") else f"/vsicurl/{url}"
-    with rasterio.Env(**GDAL_HTTP_ENV), rasterio.open(path) as src:
-        left, bottom, right, top = transform_bounds(grid.crs, src.crs, *_grid_bounds(grid), densify_pts=21)
-        win = src.window(left - 0.002, bottom - 0.002, right + 0.002, top + 0.002).round_offsets().round_lengths()
-        data = src.read(1, window=win).astype(np.float32)
-        nodata = src.nodata
-        if nodata is not None:
-            data[data == nodata] = np.nan
-        reproject(
-            data,
-            dst,
-            src_transform=src.window_transform(win),
-            src_crs=src.crs,
-            src_nodata=np.nan,
-            dst_transform=grid.transform,
-            dst_crs=grid.crs,
-            dst_nodata=np.nan,
-            resampling=Resampling.bilinear,
-        )
-        info = {"crs": str(src.crs), "res_grados": list(src.res), "ventana_px": [int(win.width), int(win.height)]}
+    tiles = []
+    info: dict = {}
+    for url in [urls] if isinstance(urls, str) else list(urls):
+        path = url if url.startswith("/") else f"/vsicurl/{url}"
+        with rasterio.Env(**GDAL_HTTP_ENV), rasterio.open(path) as src:
+            left, bottom, right, top = transform_bounds(grid.crs, src.crs, *_grid_bounds(grid), densify_pts=21)
+            win = src.window(left - 0.002, bottom - 0.002, right + 0.002, top + 0.002).round_offsets().round_lengths()
+            try:
+                win = win.intersection(Window(0, 0, src.width, src.height))
+            except WindowError:
+                continue
+            if win.width <= 0 or win.height <= 0:
+                continue
+            data = src.read(1, window=win).astype(np.float32)
+            nodata = src.nodata
+            if nodata is not None:
+                data[data == nodata] = np.nan
+            part = np.full_like(dst, np.nan)
+            reproject(
+                data,
+                part,
+                src_transform=src.window_transform(win),
+                src_crs=src.crs,
+                src_nodata=np.nan,
+                dst_transform=grid.transform,
+                dst_crs=grid.crs,
+                dst_nodata=np.nan,
+                resampling=Resampling.bilinear,
+            )
+            fill = np.isnan(dst) & np.isfinite(part)
+            dst[fill] = part[fill]
+            del part
+            info.setdefault("crs", str(src.crs))
+            info.setdefault("res_grados", list(src.res))
+            tiles.append({"archivo": url, "ventana_px": [int(win.width), int(win.height)]})
+    if not tiles:
+        raise RuntimeError("DEM: ninguna tesela toca el área")
+    info["teselas"] = tiles
+    if len(tiles) == 1:
+        info["ventana_px"] = tiles[0]["ventana_px"]
     return grid, dst.astype(np.float64), info
 
 
@@ -264,7 +309,8 @@ def run_susceptibilidad(opts: Options, log=print) -> dict:
     times["impermeabilidad_s"] = round(time.monotonic() - t, 2)
 
     t = time.monotonic()
-    dem_g, dem, dem_info = dem_grid(opts.dem_url, opts.bbox, opts.tpi_radius_m)
+    urls = opts.dem_url or dem_urls(opts.bbox, _dem_margin_deg(opts.tpi_radius_m) + 0.002)
+    dem_g, dem, dem_info = dem_grid(urls, opts.bbox, opts.tpi_radius_m)
     r_tpi = max(1, int(round(opts.tpi_radius_m / dem_g.transform.a)))
     tpi_grid = dem - box_mean(dem, r_tpi)
     tpi = mean_by_index(sample(dem_g, tpi_grid, sx, sy), sidx, len(ids))
@@ -380,7 +426,15 @@ def run_susceptibilidad(opts: Options, log=print) -> dict:
                 "atribucion": s2_tags.get("attribution"),
                 "metadatos": "alerta-s2-construido.json (escenas, fechas y licencia)",
             },
-            "dem": {**COPERNICUS_DEM, "url_leida": opts.dem_url, **dem_info, **fuentes.head(opts.dem_url)},
+            "dem": {
+                **COPERNICUS_DEM,
+                "url_leida": [urls] if isinstance(urls, str) else list(urls),
+                **dem_info,
+                "teselas": [
+                    {**tile, **(fuentes.head(tile["archivo"]) if not tile["archivo"].startswith("/") else {})}
+                    for tile in dem_info["teselas"]
+                ],
+            },
         },
         "atribucion": "; ".join(
             [OSM_LICENSE["attribution"], s2_tags.get("attribution") or "", COPERNICUS_DEM["attribution"]]

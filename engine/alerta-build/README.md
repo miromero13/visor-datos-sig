@@ -63,7 +63,7 @@ cargo run --release -p alerta-build --example route -- santa-cruz.graph -17.7834
 
 | Opción | Efecto |
 |---|---|
-| `--bbox S,O,N,E` | Rectángulo de recorte (por defecto `-17.86,-63.24,-17.72,-63.1`). |
+| `--bbox S,O,N,E` | Rectángulo de recorte; por defecto el área metropolitana (S33) `-18.2715,-63.5272,-17.0356,-62.7486`: unión de los límites OSM de Santa Cruz de la Sierra, Warnes, Cotoca, La Guardia y Porongo, redondeada hacia afuera. Acepta los alias `metropolitana` (el mismo valor por defecto), `santa-cruz` (el centro anterior, `-17.86,-63.24,-17.72,-63.1`) y `gran-santa-cruz` (`-17.98,-63.36,-17.5,-63`). `servicios` usa el mismo valor por defecto. |
 | `--places` | Escribe también `<output>.places.geojson`; no cambia el grafo, el esquema del manifiesto ni el resumen de la corrida. |
 | `--speed clase=kmh` | Cambia la velocidad por defecto de una clase (repetible). Un `_link` sin valor propio usa el de su clase base. |
 | `--snapshot-date FECHA` | Fecha de la instantánea si el `.pbf` no trae `osmosis_replication_timestamp`. |
