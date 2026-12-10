@@ -170,6 +170,12 @@ export function useSala({ ordenes = false, duplicados: conDuplicados = false, hi
   const [grafoNoDisponible, setGrafoNoDisponible] = useState(false);
   const [conexion, setConexion] = useState<EstadoConexion>("conectando");
   const [anuncio, setAnuncio] = useState("");
+  // P12: live announcements clear themselves after 6 s so they never stay stuck over the map.
+  useEffect(() => {
+    if (!anuncio) return;
+    const timer = window.setTimeout(() => setAnuncio(""), 6000);
+    return () => window.clearTimeout(timer);
+  }, [anuncio]);
   const [nuevos, setNuevos] = useState<string[]>([]);
   /** Incident changed by someone else (hub): the open detail reloads when it is the same id. */
   const [cambio, setCambio] = useState<{ id: string; n: number } | null>(null);

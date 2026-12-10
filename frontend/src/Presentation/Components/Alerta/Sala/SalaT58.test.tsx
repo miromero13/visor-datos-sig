@@ -1,12 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { SalaDeSituacion } from "./SalaDeSituacion";
+import { SalaDeSituacion, VISTA_CIUDAD_SALA } from "./SalaDeSituacion";
 import { engine, liveMarkers, resetEngine } from "@/test/maplibreMock";
 import { resetSignalr, signalr } from "@/test/signalrMock";
 import { alertaCoreMock, resetCore } from "@/test/alertaCoreMock";
 import { cacheEnMemoria } from "@/Infrastructure/Storage/grafoCache";
-import { SANTA_CRUZ_CENTER } from "@/Infrastructure/Maps/photon";
 import { CLAVE_TEMA } from "@/Presentation/Hooks/useTemaAlerta";
 import type { AlertaCoreModule } from "@/Infrastructure/Engine/motorEscenarios";
 
@@ -460,7 +459,7 @@ describe("Sala T58: paleta, teclado del mapa y capas", () => {
     expect(map.zoomIn).toHaveBeenCalledTimes(1);
     expect(map.zoomOut).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(region, { key: "0" });
-    expect(map.easeTo).toHaveBeenLastCalledWith({ center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 12 });
+    expect(map.easeTo).toHaveBeenLastCalledWith(VISTA_CIUDAD_SALA);
   });
 
   it("recomputes the accessibility to hospitals after a validation and says it in the feed", async () => {

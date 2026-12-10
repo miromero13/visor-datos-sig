@@ -1,12 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { SalaDeSituacion } from "./SalaDeSituacion";
+import { SalaDeSituacion, VISTA_CIUDAD_SALA } from "./SalaDeSituacion";
 import { engine, resetEngine } from "@/test/maplibreMock";
 import { resetSignalr, signalr } from "@/test/signalrMock";
 import { alertaCoreMock, resetCore } from "@/test/alertaCoreMock";
 import { cacheEnMemoria } from "@/Infrastructure/Storage/grafoCache";
-import { SANTA_CRUZ_CENTER } from "@/Infrastructure/Maps/photon";
 import { LIMITES_BOLIVIA, ZOOM_MINIMO_BOLIVIA } from "@/Infrastructure/Maps/mapServer";
 import { CLAVE_TEMA } from "@/Presentation/Hooks/useTemaAlerta";
 import type { AlertaCoreModule } from "@/Infrastructure/Engine/motorEscenarios";
@@ -505,7 +504,7 @@ describe("Sala de situación: mapa a pantalla completa y paneles flotantes (T41a
     fireEvent.click(screen.getByRole("button", { name: "Alejar" }));
     expect(map.zoomOut).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Volver a Santa Cruz" }));
-    expect(map.easeTo).toHaveBeenCalledWith({ center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 12 });
+    expect(map.easeTo).toHaveBeenCalledWith(VISTA_CIUDAD_SALA);
   });
 
   it("announces the location problems of the map controls in the Sala live status", async () => {

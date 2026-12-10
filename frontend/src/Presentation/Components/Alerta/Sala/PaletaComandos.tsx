@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from "react";
-import type { IncidenteEquipo } from "@/Application/Services/alertaEquipo";
+import { textoLugar, type IncidenteEquipo } from "@/Application/Services/alertaEquipo";
 import { nombreCuadrilla, type OrdenEquipo } from "@/Application/Services/alertaCuadrillas";
 import { ADDRESS_SEARCH_MIN_LENGTH, searchAddresses, type AddressResult } from "@/Infrastructure/Maps/photon";
 import { horaLaPaz } from "./Conexion/horaLaPaz";
@@ -14,7 +14,7 @@ export interface AccionPaleta { id: string; etiqueta: string; atajo?: string; ej
 /** A current restriction (`GET /api/restricciones/vigentes?geometria=1`), with the street name when the Sala knows it. */
 export interface RestriccionPaleta { idTramo: number; tipo: string; factor: number | null; hasta: string | null; geometria?: GeoJSON.LineString | null; nombre?: string | null }
 /** A street segment of the C2 search (`GET /api/tramos/buscar`). */
-export interface CallePaleta { idTramo: number; nombre: string; clase?: string | null; distanciaM?: number | null; geometria?: GeoJSON.LineString | null }
+export interface CallePaleta { idTramo: number; nombre: string; barrio?: string | null; clase?: string | null; distanciaM?: number | null; geometria?: GeoJSON.LineString | null }
 export interface ServicioPaleta { id: string; nombre: string; tipo: string; lat: number; lon: number }
 /** A crew (C7 `GET /api/cuadrillas/en-turno`, or the active Cuadrilla accounts until then). */
 export interface CuadrillaPaleta { idCuenta: string; nombre: string | null; codigo?: string | null; estado?: string | null; lat?: number | null; lon?: number | null }
@@ -66,6 +66,16 @@ const resaltar = (texto: string, tokens: string[]): ReactNode =>
   partesResaltadas(texto, tokens).map((p, i) => (p.marca ? <mark key={i} className="bg-transparent font-bold text-[var(--a-acento)]">{p.texto}</mark> : p.texto));
 
 const ESTADO_CUADRILLA: Record<string, string> = { EnRuta: "en ruta", EnTurno: "en turno", SinConexion: "sin conexión" };
+const CLASE_VIA_ES: Record<string, string> = {
+  motorway: "Autopista", motorway_link: "Enlace de autopista",
+  trunk: "Vía troncal", trunk_link: "Enlace troncal",
+  primary: "Avenida principal", primary_link: "Enlace principal",
+  secondary: "Avenida secundaria", secondary_link: "Enlace secundario",
+  tertiary: "Calle colectora", tertiary_link: "Enlace colector",
+  residential: "Calle residencial", unclassified: "Calle local",
+  service: "Vía de servicio", living_street: "Calle peatonal",
+};
+const textoClaseVia = (clase: string | null | undefined) => (clase ? CLASE_VIA_ES[clase.toLowerCase()] ?? clase : null);
 const factorTexto = (factor: number) => (factor / 1000).toLocaleString("es-BO", { maximumFractionDigits: 2 });
 const tipoRestriccion = (r: RestriccionPaleta) => (r.tipo === "Bloqueo" ? "Bloqueo" : r.factor !== null ? `Penalización ×${factorTexto(r.factor)}` : "Penalización");
 
@@ -163,9 +173,21 @@ export function PaletaComandos({
     const deAcciones = acciones
       .filter((a) => coincide(tokens, a.etiqueta))
       .map((a): Resultado => ({ clave: `accion-${a.id}`, etiqueta: a.etiqueta, atajo: a.atajo, ejecutar: a.ejecutar }));
-    const reporte = (i: IncidenteEquipo): Resultado => ({ clave: `incidente-${i.id}`, etiqueta: `${i.codigoSeguimiento} · ${i.tipo ?? "Sin tipo"}`, detalle: i.estado, ejecutar: () => onAbrirIncidente(i.id) });
+    const reporte = (i: IncidenteEquipo): Resultado => {
+      const lugar = textoLugar(i.calle, i.barrio);
+      return {
+        clave: `incidente-${i.id}`,
+        etiqueta: `${i.codigoSeguimiento} · ${i.tipo ?? "Sin tipo"}${lugar ? ` · ${lugar}` : ""}`,
+        detalle: i.estado,
+        ejecutar: () => onAbrirIncidente(i.id),
+      };
+    };
     // The state too, so «rechazado» or «resuelto» browse the other reports (T58).
-    const camposIncidente = [(i: IncidenteEquipo) => i.codigoSeguimiento, (i: IncidenteEquipo) => i.tipo, (i: IncidenteEquipo) => i.categoria, (i: IncidenteEquipo) => i.descripcion, (i: IncidenteEquipo) => i.estado];
+    const camposIncidente = [
+      (i: IncidenteEquipo) => i.codigoSeguimiento, (i: IncidenteEquipo) => i.tipo, (i: IncidenteEquipo) => i.categoria,
+      (i: IncidenteEquipo) => i.calle, (i: IncidenteEquipo) => i.barrio,
+      (i: IncidenteEquipo) => i.descripcion, (i: IncidenteEquipo) => i.estado,
+    ];
     const pendientes = filtrar(incidentes.filter((i) => i.estado === "Pendiente"), ...camposIncidente).map(reporte);
     const otros = conConsulta ? filtrar(incidentes.filter((i) => i.estado !== "Pendiente"), ...camposIncidente).map(reporte) : [];
     const deRestricciones = filtrar(restricciones, (r) => r.nombre, (r) => `tramo ${r.idTramo}`, tipoRestriccion).map((r): Resultado => ({
@@ -177,8 +199,8 @@ export function PaletaComandos({
     const deCalles = conConsulta && calles.estado === "listo"
       ? calles.items.slice(0, MAX_POR_GRUPO).map((c): Resultado => ({
         clave: `calle-${c.idTramo}`,
-        etiqueta: c.nombre,
-        detalle: [c.clase, typeof c.distanciaM === "number" ? `a ${Math.round(c.distanciaM)} m` : null].filter(Boolean).join(" · ") || undefined,
+        etiqueta: textoLugar(c.nombre, c.barrio) ?? c.nombre,
+        detalle: [textoClaseVia(c.clase), typeof c.distanciaM === "number" ? `a ${Math.round(c.distanciaM)} m` : null].filter(Boolean).join(" · ") || undefined,
         ejecutar: () => onVerCalle?.(c),
       }))
       : [];

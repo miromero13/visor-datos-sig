@@ -100,4 +100,18 @@ describe("OrdenesPreventivasModal", () => {
     expect(onCerrar).toHaveBeenCalledTimes(1);
     expect(enviados()).toEqual([]);
   });
+
+  it("excludes offline crews from the default proposal (P8) and never preselects when every crew is offline", async () => {
+    const onCerrar = vi.fn();
+    const onEnviadas = vi.fn();
+    const { rerender } = render(<OrdenesPreventivasModal abierto onCerrar={onCerrar} onEnviadas={onEnviadas} idsSinConexion={["c-beto"]} />);
+    const selector = (await screen.findByRole("combobox", { name: "Cuadrilla para Canal Isuto" })) as HTMLSelectElement;
+    // c-beto has 0 orders but is offline, so c-ana (2 orders, online) is proposed by default.
+    expect(selector.value).toBe("c-ana");
+    expect(screen.getAllByRole("option", { name: /sin conexión/ }).length).toBeGreaterThan(0);
+
+    rerender(<OrdenesPreventivasModal abierto onCerrar={onCerrar} onEnviadas={onEnviadas} idsSinConexion={["c-ana", "c-beto"]} />);
+    expect(screen.getByText(/Las cuadrillas disponibles están sin conexión/)).toBeInTheDocument();
+    expect(selector.value).toBe("");
+  });
 });

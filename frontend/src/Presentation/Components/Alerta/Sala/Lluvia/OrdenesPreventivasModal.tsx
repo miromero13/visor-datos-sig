@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { crearOrdenPreventiva, obtenerPrioridades, type ElementoPriorizado, type PrioridadesLluvia } from "@/Application/Services/alertaClima";
 import { ApiError } from "@/Application/Services/alertaEquipo";
 import { PRIORIDADES_ORDEN, listarCuadrillas, type CuadrillaDisponible } from "@/Application/Services/alertaCuadrillas";
@@ -10,6 +10,8 @@ interface OrdenesPreventivasModalProps {
   onCerrar: () => void;
   /** Called with the notice text after one or more orders were created. */
   onEnviadas: (mensaje: string) => void;
+  /** Account IDs of crews currently offline (`SinConexion`, P8): never proposed by default. */
+  idsSinConexion?: string[];
 }
 
 type Carga = { estado: "cargando" } | { estado: "listo"; prioridades: PrioridadesLluvia; cuadrillas: CuadrillaDisponible[]; aviso: string } | { estado: "error"; mensaje: string };
@@ -25,7 +27,7 @@ const ordenes = (n: number) => (n === 1 ? "1 orden" : `${n} órdenes`);
  * `GET /api/cuadrillas/cuentas` (the least busy by default), and one `POST /api/clima/alerta/ordenes-preventivas` per
  * checked row, in order. A failure says exactly how many were created; the created rows leave the list.
  */
-export function OrdenesPreventivasModal({ abierto, onCerrar, onEnviadas }: OrdenesPreventivasModalProps) {
+export function OrdenesPreventivasModal({ abierto, onCerrar, onEnviadas, idsSinConexion }: OrdenesPreventivasModalProps) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const titulo = useId();
   const [carga, setCarga] = useState<Carga>({ estado: "cargando" });
@@ -60,7 +62,10 @@ export function OrdenesPreventivasModal({ abierto, onCerrar, onEnviadas }: Orden
   }, [abierto]);
 
   const listo = carga.estado === "listo" ? carga : null;
-  const menosOcupada = listo?.cuadrillas.reduce<CuadrillaDisponible | null>((a, c) => (!a || c.ordenesAbiertas < a.ordenesAbiertas ? c : a), null)?.idCuenta ?? "";
+  const sinConexion = useMemo(() => new Set(idsSinConexion ?? []), [idsSinConexion]);
+  const enLinea = listo?.cuadrillas.filter((c) => !sinConexion.has(c.idCuenta)) ?? [];
+  const menosOcupada = enLinea.reduce<CuadrillaDisponible | null>((a, c) => (!a || c.ordenesAbiertas < a.ordenesAbiertas ? c : a), null)?.idCuenta ?? "";
+  const todasSinConexion = Boolean(listo && listo.cuadrillas.length > 0 && enLinea.length === 0);
   const filas = (listo?.prioridades.items ?? []).filter((e) => !creados.has(clave(e)));
   const cuadrillaDe = (e: ElementoPriorizado) => cuadrillaPor[clave(e)] ?? menosOcupada;
   const seleccion = filas.filter((e) => marcados.has(clave(e)) && cuadrillaDe(e));
@@ -106,6 +111,9 @@ export function OrdenesPreventivasModal({ abierto, onCerrar, onEnviadas }: Orden
       {carga.estado === "error" && <p role="alert" className={sala.error}>{carga.mensaje}</p>}
       {listo && !listo.prioridades.items.length && <p className="m-0 text-sm">{listo.prioridades.mensaje}</p>}
       {listo && listo.aviso && listo.prioridades.items.length > 0 && <p role="status" className={`m-0 text-sm ${sala.muted}`}>{listo.aviso}</p>}
+      {todasSinConexion && listo && listo.prioridades.items.length > 0 && (
+        <p role="status" className={`m-0 text-sm ${sala.muted}`}>Las cuadrillas disponibles están sin conexión: elegí una manualmente o esperá a que reconecten.</p>
+      )}
       {listo && filas.length > 0 && (
         <div>
           {filas.map((e) => {
@@ -123,7 +131,12 @@ export function OrdenesPreventivasModal({ abierto, onCerrar, onEnviadas }: Orden
                 <select aria-label={`Cuadrilla para ${e.nombre}`} className={`${sala.control} h-8 text-[12.5px]`} value={cuadrillaDe(e)}
                   disabled={!listo.cuadrillas.length} onChange={(ev) => setCuadrillaPor((previo) => ({ ...previo, [k]: ev.target.value }))}>
                   {!listo.cuadrillas.length && <option value="">Sin cuadrillas</option>}
-                  {listo.cuadrillas.map((c) => <option key={c.idCuenta} value={c.idCuenta}>{textoOpcionCuadrilla(c)}</option>)}
+                  {todasSinConexion && <option value="">Elegir cuadrilla…</option>}
+                  {listo.cuadrillas.map((c) => (
+                    <option key={c.idCuenta} value={c.idCuenta}>
+                      {sinConexion.has(c.idCuenta) ? `${textoOpcionCuadrilla(c)} · sin conexión` : textoOpcionCuadrilla(c)}
+                    </option>
+                  ))}
                 </select>
               </div>
             );

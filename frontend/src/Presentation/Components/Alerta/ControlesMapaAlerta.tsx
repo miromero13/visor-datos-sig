@@ -21,6 +21,8 @@ interface Props {
   map: GLMap | null;
   /** MapLibre module of the page (from `useBaseMap`): draws the «Mi ubicación» dot as a DOM marker that survives style swaps. */
   lib: MapLibreModule | null;
+  /** Center of «Volver a Santa Cruz»; defaults to `SANTA_CRUZ_CENTER`. */
+  centroInicio?: [number, number];
   /** Zoom of «Volver a Santa Cruz»: the page's start zoom. */
   zoomInicio: number;
   /** Shows a message in the page's own announcement area (location problems). */
@@ -42,7 +44,7 @@ const dentroDeBolivia = (lon: number, lat: number) => {
  * tilted 3D view, «Mi ubicación», full screen and back to Santa Cruz. They replace MapLibre's built-in ones (hidden on
  * each page). Below lg the buttons form two columns so the group fits above the bottom sheet.
  */
-export function ControlesMapaAlerta({ map, lib, zoomInicio, onAviso, className = "" }: Props) {
+export function ControlesMapaAlerta({ map, lib, centroInicio, zoomInicio, onAviso, className = "" }: Props) {
   const [bearing, setBearing] = useState(0);
   const [pitch, setPitch] = useState(0);
   const [ubicando, setUbicando] = useState(false);
@@ -163,7 +165,7 @@ export function ControlesMapaAlerta({ map, lib, zoomInicio, onAviso, className =
         {...titulo("Volver a Santa Cruz")}
         className={BOTON}
         disabled={!map}
-        onClick={() => map?.easeTo({ center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: zoomInicio })}
+        onClick={() => map?.easeTo({ center: centroInicio ?? [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: zoomInicio })}
       >
         <House size={18} aria-hidden="true" />
       </button>

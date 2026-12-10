@@ -32,7 +32,6 @@ import { useEnvioDemorado, type EnvioDemorado } from "@/Presentation/Hooks/useEn
 import { useCuadrillasEnTurno } from "@/Presentation/Hooks/useCuadrillasEnTurno";
 import { incidentesEn, restriccionesEn, useLineaTiempo } from "@/Presentation/Hooks/useLineaTiempo";
 import { useAccesibilidadSala } from "@/Presentation/Hooks/useAccesibilidadSala";
-import { SANTA_CRUZ_CENTER } from "@/Infrastructure/Maps/photon";
 import { LIMITES_BOLIVIA, ZOOM_MINIMO_BOLIVIA } from "@/Infrastructure/Maps/mapServer";
 import { useTemaAlerta } from "@/Presentation/Hooks/useTemaAlerta";
 import { estiloMapaDe, estiloTema } from "../temaAlerta";
@@ -88,6 +87,8 @@ const AnalisisPanel = lazy(() => import("./AnalisisPanel"));
 type Vista = "bandeja" | "ordenes" | "analisis" | "lluvia";
 const TITULO_VISTA: Record<Vista, string> = { bandeja: "Bandeja de reportes", ordenes: "Órdenes de cuadrilla", analisis: "Análisis espacial", lluvia: "Lluvia: elementos priorizados" };
 const HORA_SANTA_CRUZ = new Intl.DateTimeFormat("es-BO", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/La_Paz" });
+/** D15 (plan phase 16): initial framing of the whole city between the floating panels, including Plan 3000. */
+export const VISTA_CIUDAD_SALA = { center: [-63.168, -17.792] as [number, number], zoom: 11.4 };
 /** Camera padding so `easeTo` centres in the map area the floating panels leave visible (design 01). */
 const PADDING_ESCRITORIO = { left: 392, right: 352, top: 84, bottom: 76 };
 const ESCRITORIO = "(min-width: 1024px)";
@@ -161,6 +162,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const tramosArea = useTramosArea(enVivo ? vistaMapa : null);
   const versionArea = tramosArea.area ? `${tramosArea.area.idInstantanea}:${tramosArea.area.idArchivoGrafo}` : null;
   const conTarjetaRef = useRef(false);
+  const validarActualRef = useRef<(() => void) | null>(null);
   const [movil, setMovil] = useState<"bandeja" | "eventos">("bandeja");
   const [paletaAbierta, setPaletaAbierta] = useState(false);
   const [capasAbiertas, setCapasAbiertas] = useState(false);
@@ -194,8 +196,8 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
   const enVivoRef = useRef(enVivo);
   enVivoRef.current = enVivo;
   const { map, lib, error: mapError, styleVersion } = useBaseMap(containerRef, {
-    center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat],
-    zoom: 12,
+    center: VISTA_CIUDAD_SALA.center,
+    zoom: VISTA_CIUDAD_SALA.zoom,
     // Both styles come from the self-hosted map server; the overlays are drawn again on every `styleVersion`.
     theme: estiloMapaDe(tema),
     maxBounds: LIMITES_BOLIVIA,
@@ -241,8 +243,24 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
         setSeleccionado(String(hit.properties.id));
         return;
       }
+      if (!actual) return;
+      // P12: without an active pending card, clicking a restricted segment opens the «Validados» tab.
+      if (!conTarjetaRef.current) {
+        const capasRestriccion = ["sala-restricciones-line", "sala-restricciones-penalizadas-line"].filter((id) => !actual.getLayer || actual.getLayer(id));
+        const hitRestriccion = capasRestriccion.length
+          ? actual.queryRenderedFeatures([screen.x, screen.y], { layers: capasRestriccion }).find((h) => typeof h.properties?.idTramo === "number")
+          : undefined;
+        if (hitRestriccion) {
+          contextoTriaje.current++;
+          setVista("bandeja");
+          setPestana("validados");
+          setSeleccionado(null);
+          setOrdenSeleccionada(null);
+          setServicioSeleccionado(null);
+        }
+        return;
+      }
       // Phase 12: direct click on any street adds or removes it from the active report card.
-      if (!conTarjetaRef.current || !actual) return;
       const tramoHit = buscarTramosEnPixel(actual, screen)[0];
       if (tramoHit) {
         setAvisoMapa("");
@@ -531,7 +549,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     setServicioSeleccionado(null);
   };
   const verPunto = (lat: number, lon: number) => map?.easeTo({ center: [lon, lat], zoom: 17 });
-  const centrar = () => map?.easeTo({ center: [SANTA_CRUZ_CENTER.lon, SANTA_CRUZ_CENTER.lat], zoom: 12 });
+  const centrar = () => map?.easeTo({ center: VISTA_CIUDAD_SALA.center, zoom: VISTA_CIUDAD_SALA.zoom });
   const verCuadrilla = (c: { lat?: number | null; lon?: number | null; estadoAhora?: string; estado?: string | null }) => {
     if (!map || typeof c.lat !== "number" || typeof c.lon !== "number") return;
     contextoTriaje.current++;
@@ -661,7 +679,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     const centro = mapRef.current?.getCenter?.();
     try {
       const items = await buscarTramos(centro ? { q: consulta, lat: centro.lat, lon: centro.lng } : { q: consulta }, signal);
-      return items.map((t) => ({ idTramo: t.idTramo, nombre: t.nombre, clase: t.clase, distanciaM: t.distanciaM ?? null, geometria: t.geometria }));
+      return items.map((t) => ({ idTramo: t.idTramo, nombre: t.nombre, barrio: t.barrio ?? null, clase: t.clase, distanciaM: t.distanciaM ?? null, geometria: t.geometria }));
     } catch (causa) {
       // Without a published graph (503) there are no streets to offer; that is not an error of the palette.
       if (causa instanceof ApiError && causa.status === 503) return [];
@@ -671,6 +689,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
 
   const restriccionesPaleta: RestriccionPaleta[] = (s.vigentes ?? []).map((r: RestriccionVigente) => ({ idTramo: r.idTramo, tipo: r.tipo, factor: r.factor, hasta: r.hasta, geometria: r.geometria ?? null }));
   const acciones: AccionPaleta[] = [
+    ...(conTarjeta && activo && enVivo && puedeValidar ? [{ id: "validar-actual", etiqueta: "Validar reporte actual", atajo: "V", ejecutar: () => validarActualRef.current?.() }] : []),
     ...(!enVivo ? [{ id: "en-vivo", etiqueta: "Volver a en vivo", atajo: "G", ejecutar: linea.volverEnVivo }] : []),
     ...(revisa && linea.datos ? [{ id: "repetir", etiqueta: "Repetir las últimas 6 horas", ejecutar: () => { if (!linea.reproduciendo) linea.alternarRepetir(); } }] : []),
     ...(revisa && enVivo ? [{ id: "preventivas", etiqueta: "Revisar órdenes preventivas por lluvia", ejecutar: () => setPreventivasAbierto(true) }] : []),
@@ -685,6 +704,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
     { id: "centrar", etiqueta: "Volver a Santa Cruz", ejecutar: centrar },
     { id: "escenarios", etiqueta: "Abrir la Mesa de escenarios", ejecutar: () => navigate("/panel/escenarios") },
     ...(administra ? [{ id: "admin", etiqueta: "Abrir Administración", ejecutar: () => navigate("/panel/admin") }] : []),
+    { id: "mapa-publico", etiqueta: "Abrir el Mapa público", ejecutar: () => navigate("/") },
     ...(hub.estado === "desconectado" ? [{ id: "reconectar", etiqueta: "Reconectar en vivo", ejecutar: () => void hub.reintentar() }] : []),
     { id: "atajos", etiqueta: "Ver atajos de teclado", atajo: "?", ejecutar: () => setAyudaAbierta(true) },
   ];
@@ -729,6 +749,12 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
         "[&_.maplibregl-ctrl-top-left]:hidden"
       }
     >
+      <a
+        href="#bandeja-de-reportes"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:border focus:border-[var(--a-acento)] focus:bg-[var(--a-panel)] focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--a-acento)] focus:shadow-[var(--a-sombra)]"
+      >
+        Saltar a la bandeja
+      </a>
       <div ref={containerRef} tabIndex={0} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--a-acento)]"
         role="region" aria-label="Mapa de incidentes pendientes y activos" aria-describedby="sala-mapa-teclado" />
       <p id="sala-mapa-teclado" className="sr-only">Con el foco en el mapa: flechas para moverlo, + y − para acercar o alejar, 0 para volver a Santa Cruz.</p>
@@ -770,7 +796,7 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
           </div>
         </div>
 
-        <div className={`${sala.glass} pointer-events-auto flex flex-wrap items-center gap-3 px-3 py-2 text-sm lg:ml-auto lg:flex-nowrap`}>
+        <div className={`${sala.glass} pointer-events-auto flex flex-wrap items-center gap-2.5 px-3 py-2 text-sm lg:ml-auto lg:flex-nowrap`}>
           <button type="button" className={`${boton} lg:w-[220px]`} onClick={() => setPaletaAbierta(true)}>
             <span className={`flex-1 text-left ${sala.muted}`}>Buscar o ejecutar…</span><kbd className={tecla}>⌘K</kbd>
           </button>
@@ -778,13 +804,18 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
             Capas <kbd className={tecla}>L</kbd>
           </button>
           <button type="button" className={boton} aria-label="Atajos de teclado" onClick={() => setAyudaAbierta(true)}>?</button>
-          <Link to="/panel/escenarios" className={`${sala.muted} underline`}>Mesa de escenarios</Link>
-          {administra && <Link to="/panel/admin" className={`${sala.muted} underline`}>Administración</Link>}
-          <Link to="/" className={`${sala.muted} underline`}>Mapa público</Link>
           <BotonTema />
           <details className="relative">
             <summary className={`cursor-pointer rounded-lg border ${sala.bordeFuerte} px-3 py-1.5`}>Tu cuenta</summary>
-            <div className={`${sala.panel} ${sala.texto} absolute right-0 z-20 mt-2 w-[min(440px,90vw)] p-1 shadow-[var(--a-sombra)]`}>{children}</div>
+            <div className={`${sala.panel} ${sala.texto} absolute right-0 z-20 mt-2 w-[min(440px,90vw)] p-2 shadow-[var(--a-sombra)]`}>
+              {/* D13: panel links live inside «Tu cuenta» (and ⌘K) so the top bar stays like the prototype and leaves room for the rain island. */}
+              <nav aria-label="Otros paneles" className="mb-2 flex flex-wrap gap-3 border-b border-[var(--a-borde)] px-2 pb-2 pt-1 text-xs">
+                <Link to="/panel/escenarios" className={`${sala.muted} underline hover:text-[var(--a-texto)]`}>Mesa de escenarios</Link>
+                {administra && <Link to="/panel/admin" className={`${sala.muted} underline hover:text-[var(--a-texto)]`}>Administración</Link>}
+                <Link to="/" className={`${sala.muted} underline hover:text-[var(--a-texto)]`}>Mapa público</Link>
+              </nav>
+              {children}
+            </div>
           </details>
         </div>
       </header>
@@ -909,6 +940,8 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
                 avisoMapa={avisoMapa}
                 toqueMapa={toque}
                 versionArea={versionArea}
+                validarRef={validarActualRef}
+                duplicados={pares ? 1 + pares.filter((p) => p.a.id === activo.id || p.b.id === activo.id).length : 0}
                 onProgramar={programar}
                 errorEnvio={errorActivo ? {
                   accion: errorActivo.envio.accion,
@@ -1033,9 +1066,16 @@ export function SalaDeSituacion({ cuenta, children, dependenciasMotor, conectado
         }}
       />
       <AtajosSala abierta={ayudaAbierta} onCerrar={() => setAyudaAbierta(false)} />
-      {revisa && <OrdenesPreventivasModal abierto={preventivasAbierto} onCerrar={() => setPreventivasAbierto(false)} onEnviadas={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }} />}
+      {revisa && (
+        <OrdenesPreventivasModal
+          abierto={preventivasAbierto}
+          onCerrar={() => setPreventivasAbierto(false)}
+          onEnviadas={(mensaje) => { s.setAnuncio(mensaje); s.recargar(); }}
+          idsSinConexion={(crews.cuadrillas ?? []).filter((c) => c.estadoAhora === "SinConexion").map((c) => c.idCuenta)}
+        />
+      )}
 
-      <ControlesMapaAlerta map={map} lib={lib} zoomInicio={12} onAviso={s.setAnuncio}
+      <ControlesMapaAlerta map={map} lib={lib} centroInicio={VISTA_CIUDAD_SALA.center} zoomInicio={VISTA_CIUDAD_SALA.zoom} onAviso={s.setAnuncio}
         className={`absolute bottom-[calc(55dvh+1rem)] right-2 z-10 lg:right-[352px] ${conLineaTiempo ? "lg:bottom-[176px]" : "lg:bottom-[88px]"}`} />
 
       {conLineaTiempo && (

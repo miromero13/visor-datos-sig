@@ -84,7 +84,7 @@ describe("PaletaComandos groups", () => {
     await waitFor(() => expect(screen.getByRole("group", { name: "Calles" })).toBeTruthy());
     expect(buscarCalles).toHaveBeenCalledTimes(1);
     expect((buscarCalles.mock.calls[0] as unknown[])[0]).toBe("canoto");
-    expect(opciones("Calles")).toEqual(["Avenida Cañotoprimary · a 350 m"]);
+    expect(opciones("Calles")).toEqual(["Avenida CañotoAvenida principal · a 350 m"]);
     fireEvent.click(screen.getByRole("option", { name: /Avenida Cañoto/ }));
     expect(onVerCalle).toHaveBeenCalledWith(expect.objectContaining({ idTramo: 41, nombre: "Avenida Cañoto" }));
     expect(onCerrar).toHaveBeenCalled();

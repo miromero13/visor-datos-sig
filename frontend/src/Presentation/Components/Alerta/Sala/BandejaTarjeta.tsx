@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import {
   fusionar, obtenerDetalle, obtenerFoto, rechazar, textoLugar, validar,
   type DetalleIncidente, type IncidenteEquipo, type PropiedadesTramo, type SolicitudValidacion, type TipoRestriccion, type TramoBuscado, type TramosGeoJson,
@@ -37,6 +37,10 @@ interface BandejaTarjetaProps {
   toqueMapa: ToqueMapa | null;
   /** Graph version of the area hit layer (`idInstantanea:idArchivoGrafo`): changing it clears map picks. */
   versionArea?: string | null;
+  /** Optional ref filled with the active card's validate handler for the ⌘K «Validar reporte actual» action (P12). */
+  validarRef?: MutableRefObject<(() => void) | null>;
+  /** Number of duplicate reports linked to this report in the queue (P12 «×N» badge). */
+  duplicados?: number;
   /**
    * Delayed send (D2, T58): Validar, Rechazar and Fusionar go to the Sala, which sends them after the 8 s «Deshacer» notice.
    * Without it the card sends at once.
@@ -81,7 +85,7 @@ function sugeridos(detalle: DetalleIncidente): OpcionTramo[] {
  * and Validar V / Rechazar R (three reasons) / Siguiente J. Only real fields: what the API does not know says «a verificar».
  */
 export function BandejaTarjeta(props: BandejaTarjetaProps) {
-  const { incidente, catalogo, cambio, conectado, enVivo, ahora, atajos, onHecho, onAviso, onSiguiente, onTramos, eligiendo, onEligiendo, motor, avisoMapa, toqueMapa, versionArea, onProgramar, errorEnvio } = props;
+  const { incidente, catalogo, cambio, conectado, enVivo, ahora, atajos, onHecho, onAviso, onSiguiente, onTramos, avisoMapa, toqueMapa, versionArea, validarRef, duplicados = 0, onProgramar, errorEnvio } = props;
   const [detalle, setDetalle] = useState<DetalleIncidente | null>(null);
   const [errorCarga, setErrorCarga] = useState("");
   const [foto, setFoto] = useState<{ url: string; fuente: string; etiqueta: string } | { error: string } | null>(null);
@@ -322,6 +326,12 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
     vigencia: elegirVigencia,
   }, atajos);
 
+  useEffect(() => {
+    if (!validarRef) return;
+    validarRef.current = validarReporte;
+    return () => { validarRef.current = null; };
+  });
+
   const tecla = (t: string, primaria = false) => <kbd className={primaria ? bandeja.teclaPrimaria : bandeja.tecla}>{t}</kbd>;
   const sugerencia = detalle?.sugerenciaFusion ?? null;
   const minutosDuplicado = sugerencia ? Math.round(Math.abs(Date.parse(incidente.fechaReporte) - Date.parse(sugerencia.fechaReporte)) / 60_000) : 0;
@@ -336,6 +346,11 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
     <article aria-label={`Incidente ${codigo}`} className={bandeja.tarjeta}>
       <div className="flex items-baseline gap-2">
         <span className={bandeja.codigo}>{codigo}</span>
+        {(duplicados > 1 || sugerencia) && (
+          <span aria-label={`${Math.max(duplicados, 2)} reportes agrupables`} className="rounded-full bg-[var(--a-acento)]/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--a-acento)]">
+            {`×${Math.max(duplicados, 2)}`}
+          </span>
+        )}
         <span className={bandeja.tipo}>{cambiaTipo ? tipoCatalogo?.nombre ?? incidente.tipo : incidente.tipo ?? "Incidente"}</span>
         <span className={bandeja.hace}>{hace(incidente.fechaReporte, ahora)}</span>
       </div>
@@ -389,9 +404,6 @@ export function BandejaTarjeta(props: BandejaTarjetaProps) {
             punto={{ lat: incidente.lat, lon: incidente.lon }}
             error={faltanTramos}
             campoRef={campoTramo}
-            eligiendo={eligiendo}
-            onEligiendo={onEligiendo}
-            motor={motor}
             avisoMapa={avisoMapa}
           />}
           <div className={bandeja.rotulo}><span>Restricción para el ruteo</span></div>
