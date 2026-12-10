@@ -50,6 +50,21 @@ describe("pedirRuta (plan §5.2)", () => {
     await expect(pedirRuta(origen, destino)).resolves.toEqual({ resultado: "FueraDeRed", motor: "grafo", osrmRespondio: false, fechaInstantaneaOsm: null, punto: "destino", nearestCm: 41250 });
   });
 
+  it("keeps the OSRM route and flags sinCoberturaIncidentes when outside graph coverage", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(osrmOk())
+      .mockResolvedValueOnce(json(200, { data: { motor: "osrm", resultado: "Ruta", fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00", ruta: null, sinCoberturaIncidentes: true, punto: "destino", nearest_cm: 41250 } })));
+    await expect(pedirRuta(origen, destino)).resolves.toEqual({
+      resultado: "Ruta",
+      motor: "osrm",
+      osrmRespondio: true,
+      fechaInstantaneaOsm: "2026-12-07T21:21:35+00:00",
+      ruta: { geometria: osrmLine, distanciaM: 9860, duracionS: 855 },
+      sinCoberturaIncidentes: true,
+      puntoFuera: "destino",
+    });
+  });
+
   it("renews the session once on 401 and explains a lost session", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(osrmOk())

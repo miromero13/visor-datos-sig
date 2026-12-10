@@ -11,7 +11,7 @@ export interface Punto { lat: number; lon: number }
 export interface RutaDibujada { geometria: GeoJSON.LineString; distanciaM: number; duracionS: number }
 interface Comun { motor: "osrm" | "grafo"; fechaInstantaneaOsm: string | null; osrmRespondio: boolean }
 export type ResultadoRuta =
-  | (Comun & { resultado: "Ruta"; ruta: RutaDibujada })
+  | (Comun & { resultado: "Ruta"; ruta: RutaDibujada; sinCoberturaIncidentes?: boolean; puntoFuera?: "origen" | "destino" })
   | (Comun & { resultado: "SinRuta" })
   | (Comun & { resultado: "FueraDeRed"; punto: "origen" | "destino"; nearestCm: number | null });
 
@@ -20,6 +20,7 @@ interface RutaApi {
   resultado: "Ruta" | "SinRuta" | "FueraDeRed";
   fechaInstantaneaOsm: string | null;
   ruta: { geometria: GeoJSON.LineString; distanciaM: number; duracionS: number } | null;
+  sinCoberturaIncidentes?: boolean;
   punto?: "origen" | "destino";
   nearest_cm?: number | null;
 }
@@ -58,7 +59,9 @@ export async function pedirRuta(desde: Punto, hasta: Punto, signal?: AbortSignal
   if (data.resultado === "SinRuta") return { ...comun, resultado: "SinRuta" };
   const ruta = data.motor === "grafo" && data.ruta ? { geometria: data.ruta.geometria, distanciaM: data.ruta.distanciaM, duracionS: data.ruta.duracionS } : osrm;
   if (!ruta) throw new Error(fallo);
-  return { ...comun, resultado: "Ruta", ruta };
+  return data.sinCoberturaIncidentes
+    ? { ...comun, resultado: "Ruta", ruta, sinCoberturaIncidentes: true, ...(data.punto ? { puntoFuera: data.punto } : {}) }
+    : { ...comun, resultado: "Ruta", ruta };
 }
 
 const SANTA_CRUZ_OFFSET_MS = -4 * 3600 * 1000; // America/La_Paz, UTC−4 all year
