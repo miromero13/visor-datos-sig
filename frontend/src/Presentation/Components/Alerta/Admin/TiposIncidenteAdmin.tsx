@@ -5,7 +5,7 @@ import { TipoIncidenteForm } from "./TipoIncidenteForm";
 
 /**
  * «Tipos de incidente» of the administration (T34, T35, D41): every type of `GET /api/admin/tipos-incidente` with its
- * saved default duration, penalty factor and radius, one form per type, grouped by category.
+ * saved default duration, penalty factor, radius and priority, one form per type, grouped by category.
  */
 export function TiposIncidenteAdmin() {
   const [tipos, setTipos] = useState<TipoAdmin[] | null>(null);
@@ -24,8 +24,8 @@ export function TiposIncidenteAdmin() {
       <h2 className="m-0 text-lg font-semibold">Tipos de incidente</h2>
       <p className={`m-0 text-sm ${ui.tenue}`}>
         Canal desbordado y sumidero tapado no se pueden validar hasta que cargues su factor de penalización y su radio. El factor va
-        en milésimas: 1000 = sin recargo, 2000 = el doble de tiempo de viaje. Cada campo muestra el valor guardado; un campo vacío no
-        cambia el valor guardado. Cada cambio de vigencia queda registrado. Para recalibrar la vigencia, mirá el tiempo observado en
+        en milésimas: 1000 = sin recargo, 2000 = el doble de tiempo de viaje. Si dejás el factor, el radio o la vigencia en blanco,
+        se mantiene el valor guardado. Cada cambio de vigencia queda registrado. Para recalibrar la vigencia, mirá el tiempo observado en
         «Métricas».
       </p>
       {error && <p role="alert" className={ui.error}>{error}</p>}
