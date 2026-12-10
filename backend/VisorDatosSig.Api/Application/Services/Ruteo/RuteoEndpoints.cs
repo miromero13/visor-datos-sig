@@ -11,9 +11,10 @@ public sealed record PuntoRuta(double? Lat, double? Lon);
 /// <summary>
 /// Body of <c>POST /api/rutas</c>. <see cref="Osrm"/> is the geometry the client got from OSRM: an encoded polyline
 /// (precision <see cref="OsrmPrecision"/>, 5 by default, 6 for <c>polyline6</c>) or a GeoJSON LineString; without it the
-/// graph computes the route (OSRM did not answer, §5.2 step 4).
+/// graph computes the route (OSRM did not answer, §5.2 step 4). When <see cref="PreferirGrafo"/> is true, the API runs
+/// the road graph directly inside coverage and keeps <see cref="Osrm"/> as out-of-coverage fallback.
 /// </summary>
-public sealed record RutaRequest(PuntoRuta? Origen, PuntoRuta? Destino, JsonElement? Osrm, int? OsrmPrecision, string? Canal);
+public sealed record RutaRequest(PuntoRuta? Origen, PuntoRuta? Destino, JsonElement? Osrm, int? OsrmPrecision, string? Canal, bool? PreferirGrafo = null);
 
 /// <summary>
 /// GeoJSON of the segments of the loaded graph. The geometry comes from the loaded graph file itself
@@ -136,10 +137,62 @@ public static class RuteoEndpoints
 
             string motor, resultado;
             object data;
-            if (osrm is not null && !CruceRestricciones.Cruza(osrm, estado.Restricciones.Where(r => r.VigenteEn(ahora)).Select(r => r.IdTramo), grafo.Geometria, options.ToleranciaMetros))
+            var origenCoord = ACoord(request.Origen!);
+            var destinoCoord = ACoord(request.Destino!);
+            SnapResult snapOrigen, snapDestino;
+            try
+            {
+                snapOrigen = grafo.Grafo.Snap(origenCoord, options.MaxAjusteCm);
+                snapDestino = grafo.Grafo.Snap(destinoCoord, options.MaxAjusteCm);
+            }
+            catch (AlertaException exception)
+            {
+                logger.LogError(exception, "AlertaRuta: el motor falló. Codigo={Codigo}", exception.Code);
+                return Problem(503, MotorFallo);
+            }
+
+            var fueraPunto = snapOrigen.Status != SnapStatus.Ok ? "origen"
+                : snapDestino.Status != SnapStatus.Ok ? "destino"
+                : null;
+            var fueraNearestCm = snapOrigen.Status != SnapStatus.Ok ? snapOrigen.NearestCm
+                : snapDestino.Status != SnapStatus.Ok ? snapDestino.NearestCm
+                : null;
+
+            if (fueraPunto is not null)
+            {
+                if (osrm is not null)
+                {
+                    (motor, resultado) = (MotoresRuta.Osrm, ResultadosRuta.Ruta);
+                    data = new
+                    {
+                        motor,
+                        resultado,
+                        fechaInstantaneaOsm = fechaOsm,
+                        ruta = (object?)null,
+                        sinCoberturaIncidentes = true,
+                        punto = fueraPunto,
+                        nearest_cm = fueraNearestCm
+                    };
+                }
+                else
+                {
+                    (motor, resultado) = (MotoresRuta.Grafo, ResultadosRuta.FueraDeRed);
+                    data = new
+                    {
+                        motor,
+                        resultado,
+                        fechaInstantaneaOsm = fechaOsm,
+                        ruta = (object?)null,
+                        sinCoberturaIncidentes = true,
+                        punto = fueraPunto,
+                        nearest_cm = fueraNearestCm
+                    };
+                }
+            }
+            else if (osrm is not null && request.PreferirGrafo != true && !CruceRestricciones.Cruza(osrm, estado.Restricciones.Where(r => r.VigenteEn(ahora)).Select(r => r.IdTramo), grafo.Geometria, options.ToleranciaMetros))
             {
                 (motor, resultado) = (MotoresRuta.Osrm, ResultadosRuta.Ruta);
-                data = new { motor, resultado, fechaInstantaneaOsm = fechaOsm, ruta = (object?)null };
+                data = new { motor, resultado, fechaInstantaneaOsm = fechaOsm, ruta = (object?)null, sinCoberturaIncidentes = false };
             }
             else
             {
@@ -147,7 +200,7 @@ public static class RuteoEndpoints
                 try
                 {
                     using var restricciones = grafo.Grafo.Restrictions(estado.Restricciones.Select(x => x.ParaMotor()).ToList(), ahora.ToUnixTimeSeconds());
-                    r = grafo.Grafo.RoutePoints(ACoord(request.Origen!), ACoord(request.Destino!), options.MaxAjusteCm, RoutingAlgorithm.AStar, restricciones);
+                    r = grafo.Grafo.RoutePoints(origenCoord, destinoCoord, options.MaxAjusteCm, RoutingAlgorithm.AStar, restricciones);
                 }
                 catch (AlertaException exception)
                 {
@@ -155,28 +208,46 @@ public static class RuteoEndpoints
                     return Problem(503, MotorFallo);
                 }
 
-                motor = MotoresRuta.Grafo;
                 switch (r.Status)
                 {
                     case RouteStatus.Ok:
-                        resultado = ResultadosRuta.Ruta;
-                        data = new { motor, resultado, fechaInstantaneaOsm = fechaOsm, ruta = RutaDto(r.Route!) };
+                        (motor, resultado) = (MotoresRuta.Grafo, ResultadosRuta.Ruta);
+                        data = new { motor, resultado, fechaInstantaneaOsm = fechaOsm, ruta = RutaDto(r.Route!), sinCoberturaIncidentes = false };
                         break;
                     case RouteStatus.SinRuta:
-                        resultado = ResultadosRuta.SinRuta;
-                        data = new { motor, resultado, fechaInstantaneaOsm = fechaOsm, ruta = (object?)null };
+                        (motor, resultado) = (MotoresRuta.Grafo, ResultadosRuta.SinRuta);
+                        data = new { motor, resultado, fechaInstantaneaOsm = fechaOsm, ruta = (object?)null, sinCoberturaIncidentes = false };
                         break;
                     default:
-                        resultado = ResultadosRuta.FueraDeRed;
-                        data = new
+                        var punto = r.Status == RouteStatus.OrigenFueraDeRed ? "origen" : "destino";
+                        if (osrm is not null)
                         {
-                            motor,
-                            resultado,
-                            fechaInstantaneaOsm = fechaOsm,
-                            ruta = (object?)null,
-                            punto = r.Status == RouteStatus.OrigenFueraDeRed ? "origen" : "destino",
-                            nearest_cm = r.NearestCm
-                        };
+                            (motor, resultado) = (MotoresRuta.Osrm, ResultadosRuta.Ruta);
+                            data = new
+                            {
+                                motor,
+                                resultado,
+                                fechaInstantaneaOsm = fechaOsm,
+                                ruta = (object?)null,
+                                sinCoberturaIncidentes = true,
+                                punto,
+                                nearest_cm = r.NearestCm
+                            };
+                        }
+                        else
+                        {
+                            (motor, resultado) = (MotoresRuta.Grafo, ResultadosRuta.FueraDeRed);
+                            data = new
+                            {
+                                motor,
+                                resultado,
+                                fechaInstantaneaOsm = fechaOsm,
+                                ruta = (object?)null,
+                                sinCoberturaIncidentes = true,
+                                punto,
+                                nearest_cm = r.NearestCm
+                            };
+                        }
                         break;
                 }
             }

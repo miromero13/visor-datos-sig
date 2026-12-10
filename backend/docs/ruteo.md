@@ -86,33 +86,43 @@ restricción se guarda contra la instantánea del grafo cargado. `ExpirarAsync` 
   "destino": { "lat": -17.8320, "lon": -63.1260 },
   "osrm": "<polilínea codificada> | { \"type\": \"LineString\", \"coordinates\": [[lon, lat], …] }",
   "osrmPrecision": 5,
-  "canal": "App"
+  "canal": "App",
+  "preferirGrafo": false
 }
 ```
 
 - `osrm` es opcional (5 = `polyline`, 6 = `polyline6`; también se acepta un
   `Feature` con geometría LineString). Sin `osrm` (OSRM no respondió, §5.2 paso 4)
   calcula el grafo.
-- Con `osrm`: si la geometría **no recorre** ningún tramo con una restricción vigente
-  responde `motor: "osrm"`. Se mide en UTM 20S: un tramo cuenta como recorrido si un
-  punto de su interior (muestreado cada `máx(1 m, tolerancia / 2)`, dejando
-  `tolerancia` en cada extremo) queda a `Ruteo__ToleranciaMetros` (15) o menos de un
-  tramo de la ruta que va en la misma dirección (±30°). Cruzar un tramo o doblar en uno
-  de sus nodos no cuenta; en la duda se calcula con el grafo.
-- Si la recorre, calcula con `alerta-core` (A*, mismo costo que Dijkstra) con todas
-  las restricciones vigentes; ajusta origen y destino a la red a
-  `Ruteo__MaxAjusteMetros` (250) o menos.
+- `preferirGrafo` es opcional (por defecto `false`): cuando es `true` y ambos extremos
+  están dentro de la cobertura del grafo, calcula directo con `alerta-core` aunque se
+  haya enviado `osrm` (que queda como respaldo fuera de cobertura).
+- Cobertura: primero se ajusta origen y destino contra el grafo a `Ruteo__MaxAjusteMetros`
+  (250) o menos. Si alguno queda fuera de cobertura y el cliente envió `osrm`, responde
+  `motor: "osrm"`, `resultado: "Ruta"`, `sinCoberturaIncidentes: true`, `punto` y
+  `nearest_cm` para que el viaje siga disponible avisando que no hay datos de cortes;
+  sin `osrm` responde `FueraDeRed`.
+- Dentro de cobertura y con `osrm`: si `preferirGrafo` no es `true` y la geometría
+  **no cruza ni recorre** ningún tramo con restricción vigente responde `motor: "osrm"`
+  con `sinCoberturaIncidentes: false`. Se mide en UTM 20S: un tramo cuenta como afectado
+  si la ruta intersecta su interior (recortado 1 m en cada extremo para no disparar por
+  solo compartir un nodo) o si un punto de su interior (recortado `mín(tol/3, 4 m)` en
+  cada extremo) queda a `Ruteo__ToleranciaMetros` (15) o menos en la misma dirección
+  (±30°).
+- Si lo cruza o recorre, calcula con `alerta-core` (A*, mismo costo que Dijkstra) con
+  todas las restricciones vigentes.
 
 Respuesta (`data`; siempre con la fecha de la instantánea OSM del grafo cargado):
 
 ```json
-{ "motor": "osrm", "resultado": "Ruta", "fechaInstantaneaOsm": "2026-12-07T21:21:35+00:00", "ruta": null }
-{ "motor": "grafo", "resultado": "Ruta", "fechaInstantaneaOsm": "…",
+{ "motor": "osrm", "resultado": "Ruta", "fechaInstantaneaOsm": "2026-12-07T21:21:35+00:00", "ruta": null, "sinCoberturaIncidentes": false }
+{ "motor": "osrm", "resultado": "Ruta", "fechaInstantaneaOsm": "…", "ruta": null, "sinCoberturaIncidentes": true, "punto": "origen", "nearest_cm": <cm> }
+{ "motor": "grafo", "resultado": "Ruta", "fechaInstantaneaOsm": "…", "sinCoberturaIncidentes": false,
   "ruta": { "geometria": { "type": "LineString", "coordinates": [[lon, lat], …] },
             "distanciaM": <metros>, "duracionS": <segundos>,
             "tramos": [{ "idTramo": <IdTramo>, "desdeNodo": <IdNodo>, "hastaNodo": <IdNodo> }] } }
-{ "motor": "grafo", "resultado": "SinRuta", "fechaInstantaneaOsm": "…", "ruta": null }
-{ "motor": "grafo", "resultado": "FueraDeRed", "fechaInstantaneaOsm": "…", "ruta": null,
+{ "motor": "grafo", "resultado": "SinRuta", "fechaInstantaneaOsm": "…", "ruta": null, "sinCoberturaIncidentes": false }
+{ "motor": "grafo", "resultado": "FueraDeRed", "fechaInstantaneaOsm": "…", "ruta": null, "sinCoberturaIncidentes": true,
   "punto": "origen", "nearest_cm": <cm> }
 ```
 

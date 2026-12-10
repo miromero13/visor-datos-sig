@@ -172,14 +172,16 @@ public static class GeometriaOsrm
 }
 
 /// <summary>
-/// Does a route geometry run along any of the given segments? Measured in UTM 20S. A segment counts as crossed when a
-/// point of its interior lies within the tolerance of a piece of the route that runs in the same direction (within
-/// 30°, either way). The segment is sampled every <c>max(1 m, tol / 2)</c> leaving out <c>tol</c> at each end; a
-/// segment shorter than <c>2 · tol</c> is tested at its midpoint. A route that only crosses the segment or turns at one
-/// of its end nodes does not count; doubtful cases (very acute junctions) fall on the safe side (graph route).
+/// Does a route geometry run along or cross any of the given segments? Measured in UTM 20S. A segment counts as crossed
+/// when: (a) any piece of the route intersects the interior of the segment (trimmed 1 m at each end so merely sharing an
+/// endpoint node does not trigger), OR (b) an interior sample of the segment lies within the tolerance of a piece of the
+/// route running in the same direction (within 30°, either way). A route that only touches an end node at an angle does
+/// not count; crossing through the interior or entering the segment does.
 /// </summary>
 public static class CruceRestricciones
 {
+    private const double RecorteInterseccionM = 1.0;
+
     public static bool Cruza(IReadOnlyList<(double Lat, double Lon)> ruta, IEnumerable<long> tramos, IReadOnlyDictionary<long, Coord[]> geometria, double toleranciaM)
     {
         if (ruta.Count == 0) return false;
@@ -191,6 +193,7 @@ public static class CruceRestricciones
             if (!geometria.TryGetValue(tramo, out var coords)) continue;
             var puntos = coords.Select(Utm20S.Proyectar).ToArray();
             if (puntos.Max(p => p.X) < minX || puntos.Min(p => p.X) > maxX || puntos.Max(p => p.Y) < minY || puntos.Min(p => p.Y) > maxY) continue;
+            if (CruzaInterior(puntos, linea)) return true;
             foreach (var (muestra, direccion) in Muestras(puntos, toleranciaM))
                 if (CercaYParalela(muestra, direccion, linea, toleranciaM)) return true;
         }
@@ -198,6 +201,63 @@ public static class CruceRestricciones
     }
 
     private static readonly double Cos30 = Math.Cos(Math.PI / 6);
+
+    /// <summary>True when any segment of <paramref name="linea"/> intersects the interior of <paramref name="puntos"/> (trimmed by 1 m at each end).</summary>
+    private static bool CruzaInterior((double X, double Y)[] puntos, (double X, double Y)[] linea)
+    {
+        if (puntos.Length < 2 || linea.Length < 2) return false;
+        var recortada = RecortarExtremos(puntos, RecorteInterseccionM);
+        if (recortada.Length < 2) return false;
+        for (var i = 1; i < recortada.Length; i++)
+        {
+            var a = recortada[i - 1];
+            var b = recortada[i];
+            for (var j = 1; j < linea.Length; j++)
+                if (SegmentosSeCruzan(a, b, linea[j - 1], linea[j])) return true;
+        }
+        return false;
+    }
+
+    private static (double X, double Y)[] RecortarExtremos((double X, double Y)[] puntos, double recorteM)
+    {
+        var acumulado = new double[puntos.Length];
+        for (var i = 1; i < puntos.Length; i++) acumulado[i] = acumulado[i - 1] + Distancia(puntos[i - 1], puntos[i]);
+        var largo = acumulado[^1];
+        if (largo <= 0) return [];
+        var inicio = Math.Min(recorteM, largo * 0.25);
+        var fin = Math.Max(largo - recorteM, largo * 0.75);
+        if (fin <= inicio) return [];
+
+        var result = new List<(double X, double Y)> { PuntoA(puntos, acumulado, inicio).Punto };
+        for (var i = 1; i < puntos.Length - 1; i++)
+            if (acumulado[i] > inicio && acumulado[i] < fin) result.Add(puntos[i]);
+        result.Add(PuntoA(puntos, acumulado, fin).Punto);
+        return result.ToArray();
+    }
+
+    private static bool SegmentosSeCruzan((double X, double Y) a, (double X, double Y) b, (double X, double Y) c, (double X, double Y) d)
+    {
+        const double eps = 1e-9;
+        static double Cross((double X, double Y) o, (double X, double Y) p, (double X, double Y) q) =>
+            (p.X - o.X) * (q.Y - o.Y) - (p.Y - o.Y) * (q.X - o.X);
+        static bool EnCaja((double X, double Y) p, (double X, double Y) q, (double X, double Y) r) =>
+            r.X >= Math.Min(p.X, q.X) - eps && r.X <= Math.Max(p.X, q.X) + eps &&
+            r.Y >= Math.Min(p.Y, q.Y) - eps && r.Y <= Math.Max(p.Y, q.Y) + eps;
+
+        var d1 = Cross(a, b, c);
+        var d2 = Cross(a, b, d);
+        var d3 = Cross(c, d, a);
+        var d4 = Cross(c, d, b);
+
+        if (((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) &&
+            ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps)))
+            return true;
+        if (Math.Abs(d1) <= eps && EnCaja(a, b, c)) return true;
+        if (Math.Abs(d2) <= eps && EnCaja(a, b, d)) return true;
+        if (Math.Abs(d3) <= eps && EnCaja(c, d, a)) return true;
+        if (Math.Abs(d4) <= eps && EnCaja(c, d, b)) return true;
+        return false;
+    }
 
     /// <summary>Some piece of the route is within the tolerance of <paramref name="p"/> and runs within 30° of <paramref name="direccion"/>.</summary>
     private static bool CercaYParalela((double X, double Y) p, (double X, double Y) direccion, (double X, double Y)[] linea, double toleranciaM)
@@ -226,14 +286,15 @@ public static class CruceRestricciones
         var acumulado = new double[puntos.Length];
         for (var i = 1; i < puntos.Length; i++) acumulado[i] = acumulado[i - 1] + Distancia(puntos[i - 1], puntos[i]);
         var largo = acumulado[^1];
-        if (largo <= 2 * toleranciaM)
+        var margen = Math.Min(toleranciaM / 3.0, 4.0);
+        if (largo <= 2 * margen)
         {
             yield return PuntoA(puntos, acumulado, largo / 2);
             yield break;
         }
-        var paso = Math.Max(1.0, toleranciaM / 2);
-        for (var s = toleranciaM; s < largo - toleranciaM; s += paso) yield return PuntoA(puntos, acumulado, s);
-        yield return PuntoA(puntos, acumulado, largo - toleranciaM);
+        var paso = Math.Max(1.0, toleranciaM / 3.0);
+        for (var s = margen; s < largo - margen; s += paso) yield return PuntoA(puntos, acumulado, s);
+        yield return PuntoA(puntos, acumulado, largo - margen);
     }
 
     private static ((double X, double Y) Punto, (double X, double Y) Direccion) PuntoA((double X, double Y)[] puntos, double[] acumulado, double s)

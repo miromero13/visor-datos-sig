@@ -205,6 +205,10 @@ public sealed class GrafoVigenteServiceTests(ITestOutputHelper output)
         Assert.False(CruceRestricciones.Cruza([(-17.78045, -63.18), (-17.78045, -63.178)], [60], geometria, 15));
         // Only touching node 50 (where 60 starts) on the way along 61.
         Assert.False(CruceRestricciones.Cruza([(-17.781, -63.179), (-17.78, -63.18)], [60], geometria, 15));
+        // Crossing the interior of 60 perpendicularly (at 90 deg) MUST count as crossed.
+        Assert.True(CruceRestricciones.Cruza([(-17.7803, -63.179), (-17.7797, -63.179)], [60], geometria, 15));
+        // Entering along 60 near its start (within 10 m of node 50) MUST count as crossed.
+        Assert.True(CruceRestricciones.Cruza([(-17.78, -63.18), (-17.78, -63.1799)], [60], geometria, 15));
         // Unknown segments are ignored.
         Assert.False(CruceRestricciones.Cruza([(-17.78, -63.18), (-17.78, -63.178)], [999], geometria, 15));
     }

@@ -298,4 +298,24 @@ public sealed class IncidenteRuteoTests
         Assert.Equal(EstadosIncidente.Resuelto, host.Incidentes.Get(id)!.Estado);
         Assert.DoesNotContain(host.Restricciones.Filas, r => r.Activa);
     }
+
+    [Fact]
+    public void Twin_carriageway_detection_includes_parallel_carriageway_and_ignores_perpendicular_or_connected_segments()
+    {
+        static Coord C(double lat, double lon) => new((int)Math.Round(lat * 1e7), (int)Math.Round(lon * 1e7));
+        // Primary carriageway along -17.78000 (east-west); twin carriageway ~16 m south (-17.780145).
+        // Connected continuation shares the east endpoint; perpendicular side street crosses at 90 deg.
+        var geometria = new Dictionary<long, Coord[]>
+        {
+            [100] = [C(-17.78000, -63.18000), C(-17.78000, -63.17800)],
+            [101] = [C(-17.780145, -63.17800), C(-17.780145, -63.18000)],
+            [102] = [C(-17.78000, -63.17800), C(-17.78000, -63.17600)],
+            [103] = [C(-17.78050, -63.17900), C(-17.77950, -63.17900)],
+            [104] = [C(-17.78050, -63.18000), C(-17.78050, -63.17800)], // parallel but ~55 m away
+        };
+
+        var tramos = IncidenteService.ConCalzadasGemelas(geometria, 100, -17.78005, -63.17900);
+
+        Assert.Equal(new long[] { 100, 101 }, tramos);
+    }
 }

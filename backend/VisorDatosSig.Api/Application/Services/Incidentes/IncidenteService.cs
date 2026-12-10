@@ -180,11 +180,72 @@ public sealed class IncidenteService(
         };
     }
 
+    private static readonly double Cos20 = Math.Cos(20.0 * Math.PI / 180.0);
+    private const double RadioCalzadaGemelaM = 25.0;
+
     private IReadOnlyList<long> Ajustar(GrafoCargado grafo, double lat, double lon)
     {
         var maxCm = (uint)Math.Clamp(Math.Round(options.MaxAjusteMetros * 100), 0, uint.MaxValue);
         var snap = grafo.Grafo.Snap(new Coord((int)Math.Round(lat * 1e7), (int)Math.Round(lon * 1e7)), maxCm);
-        return snap is { Status: SnapStatus.Ok, Snap: { } s } ? [s.SegmentId] : [];
+        return snap is { Status: SnapStatus.Ok, Snap: { } s }
+            ? ConCalzadasGemelas(grafo.Geometria, s.SegmentId, lat, lon, RadioCalzadaGemelaM)
+            : [];
+    }
+
+    /// <summary>
+    /// Returns <paramref name="principal"/> plus any parallel twin carriageway within <paramref name="maxDistanciaM"/>
+    /// (divided avenues modeled as two separate OSM ways: parallel within 20° and not sharing an endpoint with
+    /// <paramref name="principal"/>).
+    /// </summary>
+    internal static IReadOnlyList<long> ConCalzadasGemelas(
+        IReadOnlyDictionary<long, Coord[]> geometria,
+        long principal,
+        double lat,
+        double lon,
+        double maxDistanciaM = RadioCalzadaGemelaM)
+    {
+        var result = new List<long> { principal };
+        if (!geometria.TryGetValue(principal, out var baseCoords) || baseCoords.Length < 2) return result;
+        var basePuntos = baseCoords.Select(Utm20S.Proyectar).ToArray();
+        var baseDir = (X: basePuntos[^1].X - basePuntos[0].X, Y: basePuntos[^1].Y - basePuntos[0].Y);
+        var baseLen = Math.Sqrt(baseDir.X * baseDir.X + baseDir.Y * baseDir.Y);
+        if (baseLen <= 0) return result;
+
+        var p = Utm20S.Proyectar(lat, lon);
+        var dLat = maxDistanciaM / 110_000.0 * 1.2;
+        var dLon = maxDistanciaM / (111_320.0 * Math.Max(0.1, Math.Cos(lat * Math.PI / 180))) * 1.2;
+        var baseStart = baseCoords[0];
+        var baseEnd = baseCoords[^1];
+
+        foreach (var (idTramo, coords) in geometria)
+        {
+            if (idTramo == principal || coords.Length < 2) continue;
+            // Exclude consecutive continuations or branches meeting at the same node.
+            if (coords[0].Equals(baseStart) || coords[0].Equals(baseEnd) || coords[^1].Equals(baseStart) || coords[^1].Equals(baseEnd))
+                continue;
+
+            double minLat = double.MaxValue, maxLat = double.MinValue, minLon = double.MaxValue, maxLon = double.MinValue;
+            foreach (var c in coords)
+            {
+                minLat = Math.Min(minLat, c.LatE7 / 1e7); maxLat = Math.Max(maxLat, c.LatE7 / 1e7);
+                minLon = Math.Min(minLon, c.LonE7 / 1e7); maxLon = Math.Max(maxLon, c.LonE7 / 1e7);
+            }
+            if (lat < minLat - dLat || lat > maxLat + dLat || lon < minLon - dLon || lon > maxLon + dLon) continue;
+
+            var puntos = coords.Select(Utm20S.Proyectar).ToArray();
+            var dir = (X: puntos[^1].X - puntos[0].X, Y: puntos[^1].Y - puntos[0].Y);
+            var len = Math.Sqrt(dir.X * dir.X + dir.Y * dir.Y);
+            if (len <= 0) continue;
+            var cos = Math.Abs(dir.X * baseDir.X + dir.Y * baseDir.Y) / (len * baseLen);
+            if (cos < Cos20) continue;
+
+            var minima = double.MaxValue;
+            for (var i = 0; i + 1 < puntos.Length; i++) minima = Math.Min(minima, DistanciaASegmento(p, puntos[i], puntos[i + 1]));
+            if (minima <= maxDistanciaM) result.Add(idTramo);
+        }
+
+        result.Sort();
+        return result;
     }
 
     internal static IReadOnlyList<long> DentroDelRadio(GrafoCargado grafo, double lat, double lon, double radioM)

@@ -435,4 +435,73 @@ public sealed class RuteoEndpointTests
         Assert.Equal(HttpStatusCode.BadRequest, invalida.StatusCode);
         Assert.Equal("desde debe ser una fecha ISO 8601, por ejemplo 2026-12-09T12:00:00Z.", await AlertaHost.Detail(invalida));
     }
+
+    [Fact]
+    public async Task Out_of_coverage_points_with_osrm_return_osrm_route_flagged_sinCoberturaIncidentes()
+    {
+        await using var host = await RuteoHost.StartAsync(seed: r => r.Add(10, 60, RestrictionKind.Bloqueo, Ahora.AddHours(-1), Ahora.AddHours(1)));
+        var token = await host.Ciudadano();
+        var fuera = (-17.7900, -63.1799); // > 250 m outside dos_caminos
+
+        // Origin outside graph, OSRM does not cross any restriction -> OSRM route kept with sinCoberturaIncidentes=true.
+        var osrmLejos = RuteoHost.Linea(fuera, Destino);
+        var origenFuera = await RuteoHost.Data(await host.Ruta(token, Cuerpo(fuera, Destino, osrmLejos)));
+        Assert.Equal("osrm", origenFuera.GetProperty("motor").GetString());
+        Assert.Equal("Ruta", origenFuera.GetProperty("resultado").GetString());
+        Assert.True(origenFuera.GetProperty("sinCoberturaIncidentes").GetBoolean());
+        Assert.Equal("origen", origenFuera.GetProperty("punto").GetString());
+        Assert.InRange(origenFuera.GetProperty("nearest_cm").GetInt64(), 25_001, 120_000);
+
+        // Destination outside graph, even when OSRM crosses a restriction inside the graph -> falls back to OSRM instead of FueraDeRed.
+        var osrmPor60YFuera = RuteoHost.Linea(Origen, Nodo50, Nodo51, (-17.7900, -63.1781));
+        var destinoFuera = await RuteoHost.Data(await host.Ruta(token, Cuerpo(Origen, (-17.7900, -63.1781), osrmPor60YFuera)));
+        Assert.Equal("osrm", destinoFuera.GetProperty("motor").GetString());
+        Assert.Equal("Ruta", destinoFuera.GetProperty("resultado").GetString());
+        Assert.True(destinoFuera.GetProperty("sinCoberturaIncidentes").GetBoolean());
+        Assert.Equal("destino", destinoFuera.GetProperty("punto").GetString());
+    }
+
+    [Fact]
+    public async Task PreferirGrafo_uses_graph_inside_coverage_and_falls_back_to_osrm_outside_coverage()
+    {
+        await using var host = await RuteoHost.StartAsync(seed: r => r.Add(10, 61, RestrictionKind.Bloqueo, Ahora.AddHours(-1), Ahora.AddHours(1)));
+        var token = await host.Ciudadano();
+        var linea = RuteoHost.Linea(Nodo50, Nodo51);
+
+        var conGrafo = await RuteoHost.Data(await host.Ruta(token, new
+        {
+            origen = RuteoHost.Punto(Nodo50.Lat, Nodo50.Lon),
+            destino = RuteoHost.Punto(Nodo51.Lat, Nodo51.Lon),
+            osrm = linea,
+            canal = "App",
+            preferirGrafo = true
+        }));
+        Assert.Equal("grafo", conGrafo.GetProperty("motor").GetString());
+        Assert.Equal("Ruta", conGrafo.GetProperty("resultado").GetString());
+        Assert.False(conGrafo.GetProperty("sinCoberturaIncidentes").GetBoolean());
+
+        var fuera = (-17.7900, -63.1799);
+        var fueraConOsrm = await RuteoHost.Data(await host.Ruta(token, new
+        {
+            origen = RuteoHost.Punto(fuera.Item1, fuera.Item2),
+            destino = RuteoHost.Punto(Destino.Lat, Destino.Lon),
+            osrm = RuteoHost.Linea(fuera, Destino),
+            canal = "App",
+            preferirGrafo = true
+        }));
+        Assert.Equal("osrm", fueraConOsrm.GetProperty("motor").GetString());
+        Assert.Equal("Ruta", fueraConOsrm.GetProperty("resultado").GetString());
+        Assert.True(fueraConOsrm.GetProperty("sinCoberturaIncidentes").GetBoolean());
+    }
+
+    [Fact]
+    public async Task An_osrm_route_crossing_a_blocked_segment_perpendicularly_is_replaced_by_the_graph_route()
+    {
+        await using var host = await RuteoHost.StartAsync(seed: r => r.Add(10, 60, RestrictionKind.Bloqueo, Ahora.AddHours(-1), Ahora.AddHours(1)));
+        var osrmCruce = RuteoHost.Linea(Origen, (-17.7803, -63.179), (-17.7797, -63.179), Destino);
+        var data = await RuteoHost.Data(await host.Ruta(await host.Ciudadano(), Cuerpo(Origen, Destino, osrmCruce)));
+        Assert.Equal("grafo", data.GetProperty("motor").GetString());
+        Assert.Equal("Ruta", data.GetProperty("resultado").GetString());
+        Assert.Equal([61L, 62L], RuteoHost.Tramos(data));
+    }
 }
