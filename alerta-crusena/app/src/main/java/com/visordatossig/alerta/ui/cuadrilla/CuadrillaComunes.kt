@@ -579,7 +579,15 @@ internal fun TarjetaRuta(detail: OrderDetailUi, grande: Boolean, onRecalcular: (
                     RouteFormat.summary(found.distanceM, found.durationS)?.let {
                         Text(it, fontSize = if (grande) 40.sp else 22.sp, lineHeight = if (grande) 44.sp else 26.sp, fontWeight = FontWeight.Black)
                     }
-                    Text(RouteFormat.motor(found.motor), color = cs.onSurfaceVariant, fontSize = if (grande) 16.sp else 13.sp)
+                    Text(RouteFormat.motor(found.motor, found.withoutIncidentCoverage), color = cs.onSurfaceVariant, fontSize = if (grande) 16.sp else 13.sp)
+                    if (found.withoutIncidentCoverage) {
+                        Surface(color = c.aviso, shape = RoundedCornerShape(12.dp), border = BorderStroke(2.dp, c.avisoBorde)) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(RouteMessages.NO_COVERAGE_BADGE, color = c.onAviso, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(found.coverageWarning ?: RouteMessages.outsideCoverage(null), color = c.onAviso, fontSize = 13.sp)
+                            }
+                        }
+                    }
                     found.offline?.let { off ->
                         Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(12.dp), border = BorderStroke(2.dp, c.info)) {
                             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

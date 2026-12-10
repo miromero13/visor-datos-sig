@@ -1,6 +1,7 @@
 package com.visordatossig.alerta.route
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -99,5 +100,8 @@ class RouteCardTest {
         assertEquals(RouteMessages.NO_COVERAGE_BADGE, card.badge)
         assertEquals(RouteMessages.outsideCoverage("destino"), card.warning)
         assertEquals("15 min", card.eta)
+        assertFalse(card.detail.orEmpty().contains("no pasa por ningún tramo afectado", ignoreCase = true))
+        assertEquals("Ruta calculada por OSRM (sin verificación de incidentes).", card.detail)
+        assertFalse(RouteFormat.motor("osrm", withoutIncidentCoverage = true).contains("no pasa por ningún tramo afectado", ignoreCase = true))
     }
 }

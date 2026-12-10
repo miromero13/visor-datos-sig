@@ -261,6 +261,32 @@ class NavegacionViewModelTest {
     }
 
     @Test
+    fun incidentSeenDuringCooldownStillTriggersImmediateRerouteAt10Seconds() {
+        val detour = listOf(A, offset(A, 0.0, 200.0), C)
+        routes.on("GET", "/api/public/incidentes", incidentes(), incidentes(B), incidentes(B))
+        routes.on("POST", "/api/rutas", grafo(L), grafo(detour))
+        val vm = started()
+        vm.drainSpeech()
+
+        check(vm)
+        assertEquals(1, posts())
+
+        // A los 6 s (ej. al volver a la app) aparece el incidente B en plena espera de 10 s.
+        clock.ms = t0 + 6_000
+        check(vm)
+        assertEquals(1, posts())
+
+        // A los 10 s el incidente B todavía debe disparar el recálculo rápido con preferirGrafo=true.
+        clock.ms = t0 + 10_000
+        check(vm)
+        assertEquals(2, posts())
+        val lastPost = routes.requests.last { it.method == "POST" && it.path == "/api/rutas" }
+        val body = ApiJson.parseToJsonElement(lastPost.body.readUtf8()).jsonObject
+        assertEquals("true", body["preferirGrafo"]!!.jsonPrimitive.content)
+        assertEquals(detour, vm.ui.value.route)
+    }
+
+    @Test
     fun outOfCoverageRouteShowsCoverageWarningWithoutFailingNavigation() {
         val outOfCoverage = found.copy(
             withoutIncidentCoverage = true,

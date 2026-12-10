@@ -36,7 +36,7 @@ data class RouteCard(
                     outcome.motor == "osrm" -> "Ruta habitual · sin tramos afectados"
                     else -> null
                 },
-                detail = RouteFormat.motor(outcome.motor),
+                detail = RouteFormat.motor(outcome.motor, outcome.withoutIncidentCoverage),
                 warning = if (outcome.withoutIncidentCoverage) {
                     outcome.coverageWarning ?: RouteMessages.outsideCoverage(null)
                 } else null,

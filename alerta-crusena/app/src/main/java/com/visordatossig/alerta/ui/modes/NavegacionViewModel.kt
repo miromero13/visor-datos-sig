@@ -89,9 +89,10 @@ data class NavUi(
 
 /**
  * Viaje en auto (S26): sigue al GPS sobre la ruta, dice las maniobras, detecta fuera de ruta (> 40 m por 8 s o
- * contramano) y pide otra ruta desde la posición, y cada 45 s (y al volver a la app o a tener red) revisa los incidentes
+ * contramano) y pide otra ruta desde la posición, y cada 15 s (y al volver a la app o a tener red) revisa los incidentes
  * validados sobre la ruta y vuelve a pedir `POST /api/rutas`: si la API evita un incidente o un corte nuevo, cambia sola.
- * Pedidos de ruta: uno cada 30 s salvo fuera de ruta (uno cada 10 s); un 429 hace esperar (30 s, 60 s, … 5 min).
+ * Pedidos de ruta: uno cada 15 s salvo fuera de ruta o incidente nuevo en la ruta (uno cada 10 s); un 429 hace esperar
+ * (30 s, 60 s, … 5 min).
  */
 @HiltViewModel
 class NavegacionViewModel @Inject constructor(
@@ -177,7 +178,7 @@ class NavegacionViewModel @Inject constructor(
         if (off) rerouteFromHere()
     }
 
-    /** Chequeo en vivo ya (sin esperar los 45 s); los pedidos de ruta siguen respetando sus límites. */
+    /** Chequeo en vivo ya (sin esperar los 15 s); los pedidos de ruta siguen respetando sus límites. */
     fun checkNow(): Job = viewModelScope.launch { liveCheck() }
 
     /** Al volver a la app o a tener red; dos avisos seguidos (los dos a la vez al abrir) hacen un solo chequeo. */
@@ -352,10 +353,11 @@ class NavegacionViewModel @Inject constructor(
         }
         if (route !== current) return
         val hits = IncidentsOnRoute.match(nearby, current.line, from)
-        val hasNewHit = hits.any { seenRouteIncidents.add(it.incident.id) }
+        val hasNewHit = hits.any { it.incident.id !in seenRouteIncidents }
         val now = clock.millis()
         if (policy.canRequest(now, offRoute = hasNewHit) && routeLock.tryLock()) {
             try {
+                hits.forEach { seenRouteIncidents.add(it.incident.id) }
                 policy.onRequest(now)
                 when (val outcome = fetchRoute(origin, preferGraph = hits.isNotEmpty())) {
                     is NavFetch.Found -> if (route === current) {
@@ -363,7 +365,9 @@ class NavegacionViewModel @Inject constructor(
                         if (reason != null) {
                             speak(Instructions.REROUTE_CUT)
                             switchTo(outcome.route, notice = Instructions.REROUTE_CUT)
-                        } else if (current.withoutIncidentCoverage != outcome.route.withoutIncidentCoverage) {
+                        } else if (current.withoutIncidentCoverage != outcome.route.withoutIncidentCoverage ||
+                            current.coverageWarning != outcome.route.coverageWarning
+                        ) {
                             route = current.copy(
                                 withoutIncidentCoverage = outcome.route.withoutIncidentCoverage,
                                 coverageWarning = outcome.route.coverageWarning,
